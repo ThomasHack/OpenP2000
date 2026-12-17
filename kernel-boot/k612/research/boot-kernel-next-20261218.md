@@ -46,25 +46,18 @@ attach is down from 0.94 s to 0.39 s (the 5,4 read timing) [H].
   (Bluetooth LE Secure Connections). Expected: up to 0.38 s off every start [I]. Kernel log
   check: the 0.104 → 0.481 gap disappears; `initcall_debug` would show `jent_mod_init` in
   microseconds.
-- **0018 `usb: musb: ark1668 glue: sleep through the VBUS power-up wait`** (install builds). In
-  the controller's probe (right after `ark_musb_init`, process context) the 300 ms wait sleeps;
-  the `mode` sysfs path (under `musb->lock`) still busy-waits. On its own this frees the CPU
-  during 2 x 0.3 s for whatever is runnable then (the deferred initramfs unpack, possibly the
-  0.124 s wait at 2.106), and the Wi-Fi watcher's re-bind of usb1 no longer spins for 0.31 s.
-  Expected 0-0.15 s at boot [I]. Side effect: the hub thread can now handle the first bus's
-  connect while the second controller waits, so the stick (and the phone) may enumerate a few
-  hundred ms earlier than before [I]; check that stick, Wi-Fi and phone still enumerate.
-  If anything later instantiates the DRBG (for example a Bluetooth LE pairing), the 0.38 s
-  test runs then, once.
+- **musb VBUS wait sleeping in the probe: written, then withdrawn in review (not in the tree).**
+  `musb_init_controller` registers the host controller (`musb_host_setup`) before it calls
+  `set_mode`. With a sleep there, the hub thread may enumerate the Wi-Fi and Bluetooth device
+  while its power is still settling and before the driver is marked initialised. The busy wait
+  prevents that. Expected gain was only 0-0.15 s [I].
 - **Initramfs uncompressed inside the xz zImage** (`install/nand.fragment`). The gzip cpio
   (1,191,224 B for a 2,344,448 B cpio) was compressed twice. zImage-install-nand-mcutx
-  3,979,253 → 3,651,005 B (-328,248 B, with 0017/0018; 412 KB to spare instead of 84 KB) [V].
+  3,979,253 → 3,651,005 B (-328,248 B, measured with 0017 and the withdrawn musb patch; 412 KB to spare instead of 84 KB) [V].
   The kernel's gzip inflate at boot goes; U-Boot reads 8 % fewer bytes (`kernel_size` is the
   file size, `uboot-recovery.md:579`); xz decompresses 1.15 MB more output. Net 0.1-0.2 s [I].
   The .config changes, so the kernel id changes: the root image must carry this kernel's
   `p2000-kmod` tar.
-- **Test stick only: `initcall_debug` and a 256 KiB kernel log** (`install/nand.fragment`):
-  names every initcall's and probe's time (section 8). Drop for a release.
 
 Baseline check: `install/build.sh MCU_TX=1 NAND=1` from 9ddbb6d reproduces the released
 zImage byte for byte (`32a59159…`) [V], so the sizes above compare like with like.
@@ -183,7 +176,5 @@ cut the interrupts, but this is not on the start-up path: leave it until a CPU p
   the 0.116 s after af_alg, `ubi_init`, every probe's time (`probe of … returned … after … usecs`).
 - With 0017: no 0.38 s gap before `NET: Registered PF_ALG`; no `DRBG: Continuing without
   Jitter RNG` or `jitterentropy: Initialization failed` line unless something pairs over LE.
-- With 0018: the time from `e0100000.usb: host mode` to `usb-storage 1-1:1.0` (stick) and the
-  init line `USB storage present` still after it.
 - `/sys/kernel/debug/ark_nand_ro/status` `read_timing*` counters after a boot.
 - A video of ACC on → splash for U-Boot + decompression.

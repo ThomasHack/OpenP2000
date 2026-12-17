@@ -1,0 +1,65 @@
+# The media host's answer to the screen SETUP (2026-12-18, wave 2 "hostready")
+
+Offline work only; nothing here ran on the unit. Labels: [car] read from car logs,
+[qemu] measured offline (armhf under qemu on the build machine, not the Cortex-A5),
+[est] estimate, [inf] inferred.
+
+## Problem
+
+Speed test 1 (wave 1 build, run5) [car]: livi-gst-host started at 14.91 s (Output::warm_up);
+the phone's screen SETUP came at 24.28 s and its answer at 27.14 s (2.87 s; core's
+`ANSWER_TIMEOUT` is 4 s, then `dataPort=0` and no picture).
+
+## Where the time goes
+
+- `livi-output` `process::run` calls `ensure_init()` (gst::init: the plugin registry) **before**
+  it connects to core. Core queues commands until the connection, so every answer waits for
+  GStreamer's start. OP_LISTEN itself only binds the receiver socket and replies (video.rs
+  `open_receiver`): answering at bind time (candidate c) is already the case.
+- The NAND root had no registry (`GST_REGISTRY=none` in release builds; `~/.cache` is in the
+  RAM overlay), so the first GStreamer start of every boot scanned all 39 plugins in
+  gst-plugin-scanner [car config].
+- [qemu, 0.5.0 root] full scan: 123 files / 38.7 MB mapped, 364 ms; with the image registry
+  (below): 31 files / 9.8 MB, of which 5.6 MB is what any start maps (GStreamer, GLib) and 4.2 MB
+  the two device plugins and their libraries (libgstcodecs, libgstvideo, libgudev, libv4l2, ...),
+  which the decoder pipeline needs anyway; fully cached start 106 ms.
+- [car] CPU to 44 s: idle 2.6 s; ~0.14 s CPU per MB read from NAND; 49 MB read in all.
+  rc1 (host started on demand at 28.46 s, after Bluetooth): first answer ~34.7 s, 6.3 s after
+  spawn. run5 (started at 14.91 s, beside Bluetooth and PipeWire): 12.2 s [inf: both are the
+  host's start under load; no host log was collected, so the split between registry scan, NAND
+  reads and CPU contention is not measured].
+- [inf] The scan also paged in the audio plugins' libraries early. With a registry those are read
+  at the first audio SETUP instead, inside the host's single main loop: hence OP_PREPARE below.
+
+## Changes
+
+1. `rootfs-nand/gst-registry.sh` (build.sh step 2, `GST_REGISTRY=image`, default; release on):
+   the root's own registry, made by the image's GStreamer under qemu, **without** the plugins
+   that declare device dependencies (v4l2codecs: `/dev/media*`; video4linux2: `/dev/video*`).
+   GStreamer scans those on the unit at every boot, with its devices, so the decoder can never be
+   hidden by a container-made entry; the build stops if v4l2codecs is not seen with its
+   dependency or the registry names it. All plugin files get the image's fixed time first
+   (mksquashfs `-all-time`); `check` proves a start with the registry scans exactly those two.
+   A corrupt, truncated or stale registry costs a rescan (GStreamer's own size/mtime check),
+   never a wrong answer. Nothing is written to flash; the registry is bound to the image by
+   construction. Considered and not done: a unit-made registry kept in p2000-state (171 KB of
+   the ~244 KiB free; a build id binding; one more file in `NAND_STATE_COPY`); with all files at
+   one fixed time, size+mtime would not tell two builds apart.
+2. LIVI: core logs when the host connected and how long each receiver/audio answer took, with the
+   host's state when asked; the host logs up, GStreamer initialised (registry reused / updated /
+   rebuilt, plugin count, hardware H.264 decoder present), connected, each screen answer.
+3. LIVI: OP_PREPARE (0xf0) at the CarPlay control connection: the host loads the plugins of the
+   first streams once (no element, no streaming device), after Bluetooth is up and ~1.7 s before
+   the screen SETUP [car run5]. `LIVI_GST_PREPARE=0` turns it off.
+
+Not changed: candidate (d), `ANSWER_TIMEOUT`. [car rc1] the phone accepted a 4.24 s SETUP answer
+(it tore down at 36.2 s only after `dataPort=0`), so a longer wait while the host is still
+starting (say 8 s, only when it has not connected yet) looks harmless up to at least 4.2 s;
+beyond that the phone's RTSP timeout is unknown. Proposal only.
+
+## What to look for on the car
+
+`output.log`: `GStreamer initialised in N s ... registry updated ... hardware H.264: v4l2slh264dec`
+(updated = the two device plugins scanned; `rebuilt` or `NO hardware H.264 decoder` is a fault).
+`livi-core.log`: `media host connected, N s after its start` (expect well before 20 s) and
+`media host answered the screen receiver in N ms ... (host connected when asked)`.

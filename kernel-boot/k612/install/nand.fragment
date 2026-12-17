@@ -91,3 +91,12 @@ CONFIG_UBIFS_FS_LZO=y
 # CONFIG_UBIFS_FS_XATTR is not set
 # CONFIG_UBIFS_ATIME_SUPPORT is not set
 # CONFIG_UBIFS_FS_AUTHENTICATION is not set
+
+# ---- the built-in initramfs, uncompressed inside the xz zImage ------------------
+# The zImage is xz (KERNEL_XZ): a gzip initramfs inside it is compressed twice. xz
+# cannot shrink the gzip stream, and the kernel inflates it again at every start
+# (initramfs unpack). Stored as a plain cpio, xz packs it itself: the zImage gets
+# smaller (less for U-Boot to read from NAND at every cold start, kernel_size is the
+# file size) and the gzip inflate goes (research/boot-kernel-next-20261218.md).
+# install/verify.sh accepts both forms and checks the chain cpio -> Image -> zImage.
+CONFIG_INITRAMFS_COMPRESSION_NONE=y

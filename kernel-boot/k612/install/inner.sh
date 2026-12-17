@@ -66,6 +66,13 @@ grep -q 'coldboot\.o' "$S/arch/arm/mach-arkmicro/Makefile" ||
 grep -q 'p2000,tx-gate' "$S/drivers/tty/serial/amba-pl011.c" ||
   (cd "$S" && patch -s -p1 < /k612/patches/install-mcu-tx-gate.patch) || die "install-mcu-tx-gate.patch does not apply"
 grep -q 'p2000,tx-gate' "$S/drivers/tty/serial/amba-pl011.c" || die "tx gate missing"
+# Start-up time (research/boot-kernel-next-20261218.md), in every install build,
+# applied once like the gate: 0017 runs the Jitter RNG's power-up health test at
+# its first use instead of at boot.
+grep -q 'jent_powerup_test' "$S/crypto/jitterentropy-kcapi.c" ||
+  (cd "$S" && patch -s -p1 < /k612/patches/0017-crypto-jitterentropy-power-up-test-at-first-use.patch) ||
+  die "0017-crypto-jitterentropy-power-up-test-at-first-use.patch does not apply"
+grep -q 'jent_powerup_test' "$S/crypto/jitterentropy-kcapi.c" || die "0017 missing"
 # The install device trees (the second includes the first, which includes the spike's).
 cp /k612/ark1668-p2000-spike.dts /k612/ark1668-p2000-install.dts /k612/install/ark1668-p2000-install-mcutx.dts "$S/$D/"
 # The OpenP2000 boot splash the install device tree includes with /incbin/
@@ -405,6 +412,13 @@ make -s -C "$S" O="$O" -j1 W=1 drivers/tty/serial/amba-pl011.o > $OUTD/w1-pl011.
 make -s -C "$S" O="$O" -j1 drivers/tty/serial/amba-pl011.o > /tmp/pl011.log 2>&1 ||
   { cat /tmp/pl011.log >&2; die "amba-pl011.c does not build"; }
 grep -c 'p2000_tx_gate' "$S/drivers/tty/serial/amba-pl011.c" > $OUTD/pl011-gate-count.txt
+# The start-up patches, the same way (verify: empty logs).
+for f in crypto/jitterentropy-kcapi; do
+  n=${f##*/}
+  make -s -C "$S" O="$O" -j1 W=1 $f.o > $OUTD/w1-$n.log 2>&1 || { cat $OUTD/w1-$n.log >&2; die "$f.c does not build"; }
+  [ ! -s $OUTD/w1-$n.log ] || { cat $OUTD/w1-$n.log >&2; die "$f.c: W=1 warnings"; }
+  make -s -C "$S" O="$O" -j1 $f.o > /tmp/$n.log 2>&1 || { cat /tmp/$n.log >&2; die "$f.c does not build"; }
+done
 NANDDTB=
 if [ "$VARIANT" = nand ]; then
   # The NAND driver alone with W=1 (and -Werror), as coldboot.c; the log must stay empty.

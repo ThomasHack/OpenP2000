@@ -100,14 +100,29 @@ has_name() {
 	esac
 	return 1
 }
-# ready NAME LOG TEST [DECISECONDS]: wait until the shell test TEST succeeds while NAME
+# ready NAME LOG TEST [DECISECONDS [log]]: wait until the shell test TEST succeeds while NAME
 # is alive (bounded, polled every 0.1 s); report started / exited / not ready.
+# With "log", TEST costs a program (has_name: a dbus-send, libdbus and libsystemd, and a bus
+# connection for dbus-daemon to serve) and runs only once NAME has written to LOG, or else once
+# a second. bluetoothd and avahi-daemon write their first line from main() before they take
+# their bus name (bluetoothd: "Bluetooth daemon 5.82", then its D-Bus connection; avahi:
+# "Found user 'avahi'"), so the name is not asked for while the daemon is still being loaded
+# from NAND: on the unit that was one dbus-send per 0.1 s for most of the 3.1-3.7 s the step
+# took, on the single core, while bluetoothd and avahi were loading (research/
+# boot-btwait-20261218.md). The once a second keeps a daemon that logs nothing correct. The
+# first line is recorded when seen ("NAME logging"; avahi's is looked at once bluetoothd is ready).
 ready() {
-	n=$1; l=$2; t=$3; max=${4:-100}; i=0
-	while alive "$n" && ! eval "$t" && [ "$i" -lt "$max" ]; do sleep 0.1; i=$((i + 1)); done
+	n=$1; l=$2; t=$3; max=${4:-100}; i=0 ok= seen=
+	while alive "$n" && [ "$i" -lt "$max" ]; do
+		if [ "${5:-}" = log ] && [ -z "$seen" ] && [ -s "$l" ]; then seen=1; stamp "$n logging"; fi
+		if [ "${5:-}" != log ] || [ -n "$seen" ] || [ $(((i + 1) % 10)) = 0 ]; then
+			eval "$t" && { ok=1; break; }
+		fi
+		sleep 0.1; i=$((i + 1))
+	done
 	if ! alive "$n"; then
 		rm -f "$RUN/$n.pid"; say "warning: $n exited right after start, see $l"; stamp "$n exited (see $l)"; return 1
-	elif ! eval "$t"; then
+	elif [ -z "$ok" ] && ! eval "$t"; then
 		say "warning: $n running but not ready after $((max / 10)) s (pid $(pidf "$RUN/$n.pid"), log $l)"; stamp "$n not ready"; return 0
 	fi
 	say "$n started (pid $(pidf "$RUN/$n.pid"), log $l)"; stamp "$n ready"
@@ -171,8 +186,8 @@ start_bt() {
 		mkdir -p /run/avahi-daemon && chown avahi:avahi /run/avahi-daemon
 	fi
 	bg avahi /tmp/avahi-daemon.log avahi-daemon --no-chroot --no-rlimits -f /etc/avahi/avahi-daemon.conf; a=$?
-	[ "$b" = 0 ] && ready bluetoothd /tmp/bluetoothd.log 'has_name org.bluez' 50
-	[ "$a" = 0 ] && ready avahi /tmp/avahi-daemon.log 'has_name org.freedesktop.Avahi' 50
+	[ "$b" = 0 ] && ready bluetoothd /tmp/bluetoothd.log 'has_name org.bluez' 50 log
+	[ "$a" = 0 ] && ready avahi /tmp/avahi-daemon.log 'has_name org.freedesktop.Avahi' 50 log
 	stamp "bt up"
 	return 0
 }

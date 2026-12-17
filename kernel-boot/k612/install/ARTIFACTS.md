@@ -16,9 +16,19 @@
 > new `branding/bootlogo.jpg` is 10,611 bytes (`3b721bee…`); the next NAND root moves a flash
 > state's `var/lib/openmmi/*.conf` to `var/lib/openp2000/` once (`install/nand-root.sh` state_migrate).
 
-## OpenP2000 0.5.0-alpha first release candidate (built 2026-12-17; offline only, NOT run on the unit)
+## OpenP2000 0.5.0-alpha first release candidate (built 2026-12-17; run on the car, wireless CarPlay failed)
 
-Built, not confirmed on the car. `release/build-release.sh` of commit `989694d3` (branch
+**On the car (2026-12-17, flashed from a stick).**
+- It booted fine, and the pairing prompt now shows on any page.
+- After a cold start, wireless CarPlay never showed a picture. The phone joined the Wi-Fi, then its
+  Bluetooth went off and the session ended. Switching the phone's Bluetooth and Wi-Fi off and on
+  helped.
+- Two stick dumps (kept outside the repository) show the screen SETUP answered with `dataPort=0`
+  4 s after it arrived. With `LIVI_CAMERAS=0` (patch 0019) the media host was started only by that
+  request, too late for the 4 s answer timeout.
+- Fixed in patch 0019 (`Output::warm_up`), for the next candidate.
+
+Built from: `release/build-release.sh` of commit `989694d3` (branch
 `release/0.5.0`), Apple Silicon Mac, Docker Desktop arm64, 1,503 s, exit 0, every gate passed.
 
 - **What is in it, against 0.4.0-alpha.**

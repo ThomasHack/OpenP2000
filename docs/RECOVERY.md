@@ -334,7 +334,14 @@ procedure.
 
 - **Settings and phone pairings of OpenP2000.** They live in the state
   partition (`p2000-state`, at the end of the flash). No stick mode writes
-  it, and by the code reading the vendor's full update leaves it alone too.
+  it, and the vendor's full update leaves it alone too: after a round trip
+  through the original system (17 December 2026) the settings and the old
+  pairing were still there. If the phone paired with the original system in
+  between, the kept pairing no longer matches the phone and it has to pair
+  again; 0.4.0-alpha cannot do that from the screen (see
+  [STATUS.md](STATUS.md)). The SSH host key changes: the old one was in the
+  original system's user data, which the vendor update erases, so check the
+  new fingerprint on the unit's screen before you trust it.
 - **User data of the original system** (mtd7). Sections A, B, C1 and C2 do
   not touch it. The vendor's full update (C3) erases it.
 - **The boot logo** (mtd8), the first picture at power-on. Installing

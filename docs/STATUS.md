@@ -34,13 +34,14 @@ a release's notes say otherwise, that exact image has not been run on a car
 | Music, Siri and phone calls | Confirmed on the car | Through the car's audio and microphone. Calls and Siri keep the single CPU core close to full load. |
 | Call echo cancellation | Confirmed on the car | The `aecm` profile of [audio/aec3-spa](../audio/aec3-spa/README.md): on a test call the far end heard no echo. |
 | Reverse view | Confirmed on the car | Appears in reverse gear, guide lines follow the steering wheel, parking sensors are drawn. My car's camera gave no signal (it may be broken), so the live camera picture is not confirmed. |
+| Pairing a phone from the screen | Not working in 0.4.0-alpha; fix built, not yet confirmed on the car | The Amber interface showed no pairing prompt, so the unit declined every pairing request after 10 s (seen on 17 December 2026 with a phone that had to pair again). The next build shows the phone's name and code with Decline and Pair (knob and touch) and keeps the phone's link up while it pairs. Simulator and offline tests only. See [the note](../kernel-boot/k612/research/stock-round-trip-20261217.md). |
 | Car settings kept across power-offs | Confirmed on the car | Saved in a small guarded state partition in NAND, together with the phone pairing: CarPlay reconnects after a cold start without pairing again. On in every release image. |
 | Night mode | Confirmed on the car | The UI follows the car's headlights. |
 | Kernel boot splash | Confirmed on the car | OpenP2000's own picture instead of kernel text. |
 | Recovery of the original kernel from a USB stick | Confirmed on the car | Run once on the unit. |
 | Graphic equalizer | Confirmed on the car | 16 bands, sent to the original MCU, which drives the unit's audio DSP. Depends on the DSP option being fitted. On in every release image. |
 | Ready signal and car settings sent to the MCU at start | Confirmed on the car | At each start the unit sends the MCU the original firmware's ready command (13/59) and the saved car settings. On in every release image. |
-| SSH access page | Confirmed on the car | Off by default. Switch on or off and generate a password on the unit's screen. See [SSH.md](SSH.md). |
+| SSH access page | Confirmed on the car | Off by default. Switch on or off and generate a password on the unit's screen. See [SSH.md](SSH.md). In 0.4.0-alpha switching it on can leave the page on "working" for good, although SSH is on (seen on 17 December 2026); the fix is built, not yet confirmed on the car. |
 | Web interface | Confirmed on the car | A switch in Settings starts a small web server on the unit's own Wi-Fi, with a pairing code. The address is `http://openp2000.local` or `http://192.168.43.1`: plain http only, `https://` does not connect. Its test signal (pink noise) and its equalizer (Apply, Undo, Reset, shared with the screen) are confirmed on the car. Measuring with the phone's microphone needs https and does not work. Per-band editing and the left/right sweep auto-tune (measured through the unit) are confirmed on build r5; the result is saved and shared with the screen. |
 | Call echo cancellation fixed at Low | Confirmed on the car (build r6) | On build r5 the Call quality page's every profile above Low overloaded the CPU and delayed the call audio, while Low worked well. Build r6 runs only the `aecm` (Low) profile and removes the page; a call on r6 with it worked on the car. Call settings saved by r5 (noise suppression, voice level, microphone boost) are now ignored. |
 | UI and CarPlay on upstream LIVI 10.7.0 (OpenP2000 0.2.0) | Confirmed on the car | Build r5: boot, About, CarPlay after a cold start, music, Siri, calls, knob, night mode, reverse view, kept settings and pairing, equalizer and SSH all checked again after the rebase. |
@@ -99,6 +100,12 @@ a release's notes say otherwise, that exact image has not been run on a car
   the car.
 - With a phone already paired, CarPlay can come up over the first-start
   setup screen.
+- 0.4.0-alpha cannot pair a phone from the screen (no pairing prompt). A
+  pairing kept from before keeps working. After the original system has run,
+  the kept pairing may no longer match the phone; pairing again then needs
+  the next build. After many refused attempts the Bluetooth controller once
+  stopped taking connections until it was switched off and on over SSH;
+  the cause is not known. See [the note](../kernel-boot/k612/research/stock-round-trip-20261217.md).
 - Touch input: untested.
 - The live reverse camera picture is not confirmed (no camera signal in my
   car).

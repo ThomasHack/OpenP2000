@@ -100,15 +100,16 @@ cryptok() { python3 -I -W ignore -c '
 import sys, crypt; pw, h = sys.argv[1], sys.argv[2]
 sys.exit(0 if crypt.crypt(pw, h) == h else 1)' "$1" "$2"; }
 
-# the stub Dropbear: records its arguments, runs a sleeper as the listener;
-# "owner.credential" in it marks a password-capable (owner) build
+# the stub Dropbear: records its arguments, runs a sleeper as the listener
+# that, like the real Dropbear in the background, keeps the stdout it was
+# given; "owner.credential" in it marks a password-capable (owner) build
 mkdir -p "$T/stub"
 cat > "$T/stub/dropbear" <<EOF
 #!/bin/sh
 # owner.credential
 echo "DROPBEAR \$*" >> "$T/trace"
 while [ \$# -gt 0 ]; do [ "\$1" = -P ] && pf=\$2; shift; done
-sleep 1000 > /dev/null 2>&1 &
+sleep 1000 2> /dev/null &
 echo \$! > "\$pf"; echo \$! >> "$T/stubpids"
 EOF
 chmod 755 "$T/stub/dropbear"
@@ -247,6 +248,16 @@ secret "$(cat "$T/run/p2000-ssh/password.hash")"
 world; P5=$(h newpass); secret "$P5"; h on; h off; printf 'x' | dd of="$T/state/ssh/hostkey" bs=1 seek=80 conv=notrunc 2> /dev/null; h on
 [ -f "$T/state/ssh/hostkey.bad" ] && "$T/p2000-sshkey" check "$T/state/ssh/hostkey" && alive && grep -q "saved host key is damaged" "$T/kmsg" &&
 	ok "a damaged saved host key: kept aside, a new one made (Dropbear never gets a bad key)" || bad "damaged host key"
+secret "$(od -An -tx1 -j19 -N32 "$T/state/ssh/hostkey" | tr -d ' \n')"
+
+# the UI reads the helper's stdout to its end: the Dropbear that "on" starts
+# must not hold it open (it did, and Settings > SSH access stayed on "working")
+world; P6=$(h newpass); secret "$P6"; rm -f "$T/on.done"
+( h on | cat > /dev/null; echo done > "$T/on.done" ) &
+i=0; while [ ! -e "$T/on.done" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+[ -e "$T/on.done" ] && alive &&
+	ok "on, read to the end as the UI reads it: done at once, Dropbear running (it does not keep the helper's stdout)" ||
+	bad "on read to the end: still open after 5 s (Dropbear holds the helper's stdout)"
 secret "$(od -An -tx1 -j19 -N32 "$T/state/ssh/hostkey" | tr -d ' \n')"
 
 # the interface

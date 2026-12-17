@@ -735,3 +735,19 @@ both zImages (xz → Image, initramfs cpio, appended DTB) and both module images
 
 So on the default kernel nothing changes at the MCU wire, and the only behaviour change is the
 autostart's wording.
+
+## 0.5.0-alpha.speedtest2 (2026-12-18, test build, not a release)
+
+Second set of start-up changes (`../research/boot-wave2-20261218.md`) on the first set. Built by
+`release/build-release.sh` from 6121a59 (branch `perf/wave2`, local): exit 0, 1,714 s, all gates.
+**Built, not on the car.**
+
+| File | Bytes | SHA-256 |
+| --- | --- | --- |
+| zImage | 3,652,125 | `bae737963cd971a96fd84567a7085863d6b0d9ad23a6bbe49ea1a5a1d25ec15b` |
+| rootfs.img | 82,575,360 (630 of 688 PEBs) | `960c7ec151da5379e8a27170b663425f1416b5c6fa267bab675e8bd0836a6609` |
+| update | 20 | `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e` |
+
+Checked in the image itself: the GStreamer registry is there (162,266 B, 37 plugin files, neither
+device plugin named); the UI was linked with the order file (1616 of 1619 sections); the media host
+carries the plugin preloading. Offline before the build: ten script suites, 994 LIVI host tests.

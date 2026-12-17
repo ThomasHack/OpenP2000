@@ -62,7 +62,17 @@
 #         (default none = version 0) adds /etc/openp2000/ota-version: addons older than it are
 #         refused. research/ota-updates.md, "Implementation (offline)". Default image: neither
 #         file (checked).
-#         GST_REGISTRY=<file> (default none) adds root/.cache/gstreamer-1.0/registry.armv8l.bin
+#         GST_REGISTRY=image (the default) makes the GStreamer plugin registry of THIS root in
+#         the build (rootfs-nand/gst-registry.sh, the image's own GStreamer under qemu) and adds
+#         it as root/.cache/gstreamer-1.0/registry.armv8l.bin (root:root 0600, directories 0700),
+#         so that livi-gst-host's first start at boot scans 2 plugins instead of all ~39 (the RAM
+#         overlay forgot the registry at every boot; research/hostready-20261218.md). The plugins
+#         that declare device dependencies (v4l2codecs, video4linux2) are left out of it, so
+#         GStreamer scans them on the unit, with its decoder present, at every boot; a registry
+#         naming v4l2codecs is refused, and gst-registry.sh check proves that a start with it
+#         scans those plugins and nothing else (all files get the image's fixed time first).
+#         GST_REGISTRY=none: no registry (as up to 0.5.0).
+#         GST_REGISTRY=<file> adds root/.cache/gstreamer-1.0/registry.armv8l.bin
 #         (root:root 0600, directories 0700): a GStreamer plugin registry made ON THE UNIT by the
 #         previous image (copied off read-only), so livi-gst-host and the device monitor skip
 #         the plugin scan at every boot (the RAM overlay forgot it). Never one made in a
@@ -146,10 +156,10 @@ OTA_VERSION=${OTA_VERSION:-}
 [ -z "$OTA_PUBKEY" ] || printf '%s' "$OTA_PUBKEY" | grep -qx '[0-9a-f]\{64\}' || { echo "OTA_PUBKEY is not 64 lowercase hex digits (a PUBLIC key)" >&2; exit 1; }
 [ -z "$OTA_VERSION" ] || printf '%s' "$OTA_VERSION" | grep -qx '[1-9][0-9]\{0,14\}' || { echo "OTA_VERSION is a positive integer" >&2; exit 1; }
 OTA_KEYFILE=etc/openp2000/ota-pubkey.ed25519
-GST_REGISTRY=${GST_REGISTRY:-none}
+GST_REGISTRY=${GST_REGISTRY:-image}
 GST_REGFILE=root/.cache/gstreamer-1.0/registry.armv8l.bin
 gst_reg_sum=none
-if [ "$GST_REGISTRY" != none ]; then
+if [ "$GST_REGISTRY" != none ] && [ "$GST_REGISTRY" != image ]; then
 	[ -s "$GST_REGISTRY" ] || { echo "GST_REGISTRY $GST_REGISTRY is missing or empty" >&2; exit 1; }
 	strings "$GST_REGISTRY" | grep -qx v4l2slh264dec || { echo "GST_REGISTRY names no v4l2slh264dec: not made on the unit with the decoder (refused)" >&2; exit 1; }
 	gst_reg_sum=$(shasum -a 256 "$GST_REGISTRY" | cut -d' ' -f1)
@@ -204,7 +214,7 @@ sum=$(shasum -a 256 "$SRC_SQSH" | cut -d' ' -f1)
 kmod_sum=none; [ "$KMOD_SQSH" = none ] || kmod_sum=$(shasum -a 256 "$KMOD_SQSH" | cut -d' ' -f1)
 ktar_sum=none; [ "$KMOD_TAR" = none ] || ktar_sum=$(shasum -a 256 "$KMOD_TAR" | cut -d' ' -f1)
 # inputs that may be "none" are mounted from an empty directory
-mnt_of() { if [ "$1" = none ]; then echo "$SCR/empty"; else dirname "$1"; fi; }
+mnt_of() { if [ "$1" = none ] || [ "$1" = image ]; then echo "$SCR/empty"; else dirname "$1"; fi; }
 for i in $TOOLS $UBITOOLS $ARMBASE; do docker image inspect "$i" >/dev/null 2>&1 || { echo "docker image $i missing" >&2; exit 1; }; done
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
@@ -359,11 +369,17 @@ docker run --rm -v "$VOL":/w -v "$(dirname "$SRC_SQSH")":/src:ro -v "$(mnt_of "$
 	ls $K > /w/kernel-ids
 	cat /w/root/etc/p2000-root-nand'
 echo "== 2/5 ldconfig + iconvconfig with the image's own armhf binaries"
-docker run --rm --platform linux/arm/v7 -v "$VOL":/w "$ARMBASE" sh -ec '
+docker run --rm --platform linux/arm/v7 -v "$VOL":/w -v "$HERE":/t:ro -e GST_REGISTRY="$GST_REGISTRY" "$ARMBASE" sh -ec '
 	chroot /w/root /sbin/ldconfig
 	chroot /w/root /usr/sbin/iconvconfig
 	# ldconfig'"'"'s own speed-up cache records inode numbers and times: not reproducible, unused at run time
-	rm -f /w/root/var/cache/ldconfig/aux-cache'
+	rm -f /w/root/var/cache/ldconfig/aux-cache
+	# the root'"'"'s own GStreamer registry, after ldconfig (GST_REGISTRY=image; gst-registry.sh)
+	if [ "$GST_REGISTRY" = image ]; then
+		sh /t/gst-registry.sh make /w/root "$(cat /w/mkfs-time)"
+		sh /t/gst-registry.sh check /w/root
+		{ echo gst_registry=image; echo "gst_registry_sha256=$(sha256sum < /w/root/root/.cache/gstreamer-1.0/registry.armv8l.bin | cut -d" " -f1)"; } >> /w/root/etc/p2000-root-nand
+	fi'
 echo "== 3/5 mksquashfs $SQSH_COMP -b $SQSH_BLOCK"
 docker run --rm -v "$VOL":/w -e SQSH_COMP="$SQSH_COMP" -e SQSH_BLOCK="$SQSH_BLOCK" -e STOCK_DIR="$STOCK_DIR" \
 	-e DSP_EQ="$DSP_EQ" -e DSP_FLAG="$DSP_FLAG" -e MCU_READY="$MCU_READY" -e MCU_FLAG="$MCU_FLAG" -e STATE_FLASH="$STATE_FLASH" -e STATE_FLAG="$STATE_FLAG" \
@@ -491,7 +507,9 @@ img_pebs=$((img_bytes / PEB))
 	else
 		echo "MCU ready switch  none (MCU_READY=0: only a stick's p2000-mcu-ready.enable enables the frame)"
 	fi
-	if [ "$GST_REGISTRY" != none ]; then
+	if [ "$GST_REGISTRY" = image ]; then
+		echo "gst registry      /$GST_REGFILE made in the build for this root (gst-registry.sh; v4l2codecs and video4linux2 scanned on the unit)"
+	elif [ "$GST_REGISTRY" != none ]; then
 		echo "gst registry      /$GST_REGFILE from $GST_REGISTRY sha256 $gst_reg_sum (made on the unit)"
 	else
 		echo "gst registry      none (scanned at every boot, kept in RAM)"

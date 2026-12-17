@@ -77,6 +77,14 @@ a release's notes say otherwise, that exact image has not been run on a car
   screen shows frequencies set from the web page under its own fixed band
   names.
 - The Wi-Fi access point has sometimes failed to come up after a cold start.
+- On builds up to `c21f102`, the Wi-Fi sometimes stopped taking connections
+  until a reset (no wireless CarPlay, no SSH; wired CarPlay still worked;
+  seen on 17 December 2026, no logs). The likely cause in the code: the
+  Wi-Fi driver gave up a receive request on each USB error, and the watcher
+  could not see it. Kernel patch 0016 retries those requests, and the
+  watcher now rebinds the driver when the radio looks deaf. Built and tested
+  offline, not yet confirmed on the car. See
+  [the note](../kernel-boot/k612/research/wifi-deaf-20261217.md).
 - The access point runs at 20 MHz; the wider 80 MHz channel is not set up
   in OpenP2000 yet.
 - A Wi-Fi country saved in the web interface is applied at the next start.

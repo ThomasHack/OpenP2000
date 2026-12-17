@@ -13,6 +13,18 @@ the About page shows `0.3.0-alpha`. An empty `release/STAGE` ends that.
 
 ## Unreleased
 
+- **Wi-Fi that stops taking connections until a reset.** The Wi-Fi driver
+  dropped a receive request on every USB error, and four of them left the
+  radio deaf: wireless CarPlay and SSH were gone while the access point
+  still looked up (seen on the car, no logs). Kernel patch 0016 submits
+  such requests again. The Wi-Fi watcher now also checks the radio itself:
+  receive errors that keep rising, or a phone on Bluetooth that nothing
+  joins within 90 s, rebind the driver. Its step budget is fresh again
+  600 s after the last step instead of once per boot, and hostapd and
+  udhcpd are protected from the out-of-memory killer. Built and tested
+  offline, not yet confirmed on the car
+  (`kernel-boot/k612/research/wifi-deaf-20261217.md`).
+
 - **Pairing a phone from the screen.** 0.4.0-alpha had no pairing prompt:
   the unit declined every pairing request after 10 s, so a new phone, or a
   phone that had paired with the original system in between, could not

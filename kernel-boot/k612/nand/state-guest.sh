@@ -69,7 +69,10 @@ allhash() { echo "$(others) $(statehash)"; }
 tool() { p2000-statefs "$@" > /tmp/tool.out 2>&1; rc=$?; sed 's/^/  t: /' /tmp/tool.out; return $rc; }
 stop_sync() {
 	i=0
-	while pgrep -f "p2000-state flash-sync" > /dev/null && [ $i -lt 50 ]; do pkill -f "p2000-state flash-sync"; usleep 100000; i=$((i + 1)); done
+	# (the guest's BusyBox may have no pgrep/pkill: ps and kill)
+	while p=$(ps | grep '[p]2000-state flash-sync' | awk '{print $1}') && [ -n "$p" ] && [ $i -lt 50 ]; do
+		kill $p 2>/dev/null; usleep 100000; i=$((i + 1))
+	done
 }
 reboot_state() {	# what a restart does to the flash state: everything unmounted, UBI detached
 	stop_sync
@@ -167,6 +170,15 @@ grep -q Key=00112233 $B/info && [ -f /newroot/var/lib/lockdown/00008030-001A.pli
 	ok "after the restart: Bluetooth bond, lockdown pair record, WirePlumber state, LIVI's phones back; no config.json" || bad "state lost after restart"
 [ -f /newroot/var/lib/bluetooth/00:1A:7D:DA:71:13/cache/AA:BB:CC:DD:EE:FF ] && [ ! -e /newroot/var/lib/bluetooth/00:1A:7D:DA:71:13/cache/12:34:56:78:9A:BC ] &&
 	ok "BlueZ cache: the bonded phone's entry kept, a device only seen dropped at the start (bounded growth)" || bad "cache prune"
+# a file that cannot be copied in (in the root, its place and the place inside it are
+# directories, so cp fails for it however it is called): only that file is missing, the rest
+# of its directory comes file by file (the copy runs one cp per directory)
+reboot_state; newroot enable; mkdir -p /newroot/root/.config/LIVI/cp/pairings.json/pairings.json
+state_flash_up > /tmp/up.out 2>&1; rc=$?
+[ $rc = 0 ] && grep -q "4 files copied in" /tmp/up.out && cmp -s /newroot/root/.config/LIVI/cp/identity.json /r/state/root/root/.config/LIVI/cp/identity.json &&
+	cmp -s /newroot/root/.config/LIVI/cp/accessory-id /r/state/root/root/.config/LIVI/cp/accessory-id && [ "$(stat -c %a /newroot/root/.config/LIVI/cp/identity.json)" = 600 ] &&
+	cmp -s /newroot/root/.config/LIVI/devices.json /r/state/root/root/.config/LIVI/devices.json &&
+	ok "copy-in: a file that cannot be copied costs only itself (its directory then file by file)" || bad "copy fallback: $(cat /tmp/up.out)"
 dir=/mnt; state_restore > /tmp/rs.out 2>&1
 grep -q "not restored (the flash state is in use" /tmp/rs.out && ok "the stick's p2000-state.tar is NOT restored over a flash state in use" || bad "restore over flash: $(cat /tmp/rs.out)"
 rm -f /newroot/root/.config/LIVI/devices.json; NEWROOT=/newroot P2000_STATE_SEEN=root/.config/LIVI/devices.json p2000-state flash-sync-once

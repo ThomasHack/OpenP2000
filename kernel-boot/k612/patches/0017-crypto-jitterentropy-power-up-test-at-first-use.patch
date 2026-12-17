@@ -1,0 +1,129 @@
+crypto: jitterentropy: run the power-up health test at first use, not at boot.
+
+INSTALL BUILD ONLY (applied by install/inner.sh to the spike tree the install
+build copies). Applies to Linux 6.12.118.
+
+jent_mod_init() runs jent_entropy_init(), the Jitter RNG's power-up health
+test (about 1100 timed SHA3-256 and memory-access loops), as a device
+initcall. On the P2000's single Cortex-A5 the kernel log has a 0.377 s gap
+between the last fs/ initcall (squashfs) and af_alg, the crypto initcall
+after jitterentropy (0.5.0-alpha candidate cold starts, 2026-12-17); the
+health test is the likely cause (inferred; initcall_debug would name it).
+CRYPTO_JITTERENTROPY is built in only because BT=y selects ECDH, which
+selects the DRBG, which selects it.
+
+Now the test runs once, under a mutex, before the first jitterentropy_rng
+instance is created (cra_init), with the same hash, flags and oversampling
+rate. Its result is kept: a failed test fails that and every later
+allocation with -EFAULT, which drbg_prepare_hrng() already handles ("DRBG:
+Continuing without Jitter RNG" without FIPS), as it did when the failed
+boot-time test left the algorithm unregistered. With fips=1 the test still
+runs at boot and a failure still panics. The only user on the unit is the
+DRBG behind crypto_get_default_rng() (ECDH key generation for Bluetooth LE
+Secure Connections), so a normal boot may never run the test at all.
+
+diff --git a/crypto/jitterentropy-kcapi.c b/crypto/jitterentropy-kcapi.c
+index a9e9b8f..22c0124 100644
+--- a/crypto/jitterentropy-kcapi.c
++++ b/crypto/jitterentropy-kcapi.c
+@@ -221,6 +221,47 @@ static void jent_kcapi_cleanup(struct crypto_tfm *tfm)
+ 	mutex_unlock(&rng->jent_lock);
+ }
+ 
++/*
++ * P2000: the power-up health test (jent_entropy_init, several hundred ms of
++ * CPU on the unit's Cortex-A5) runs once, before the first instance is
++ * created, instead of at boot. Without FIPS a failed test fails every
++ * allocation (the DRBG then seeds without the Jitter RNG, as when the test
++ * failed at boot and the algorithm was never registered); with fips=1 the
++ * test still runs at boot and a failure still panics (jent_mod_init).
++ */
++static DEFINE_MUTEX(jent_powerup_lock);
++static int jent_powerup_ret = 1;	/* 1: not run yet */
++
++static int jent_powerup_test(void)
++{
++	struct crypto_shash *tfm;
++	int ret;
++
++	mutex_lock(&jent_powerup_lock);
++	if (jent_powerup_ret == 1) {
++		tfm = crypto_alloc_shash(JENT_CONDITIONING_HASH, 0, 0);
++		if (IS_ERR(tfm)) {
++			ret = PTR_ERR(tfm);	/* not a test result: try again next time */
++		} else {
++			SHASH_DESC_ON_STACK(desc, tfm);
++
++			desc->tfm = tfm;
++			crypto_shash_init(desc);
++			ret = jent_entropy_init(CONFIG_CRYPTO_JITTERENTROPY_OSR, 0, desc, NULL);
++			shash_desc_zero(desc);
++			crypto_free_shash(tfm);
++			if (ret)
++				pr_info("jitterentropy: Initialization failed with host not compliant with requirements: %d\n", ret);
++			jent_powerup_ret = ret ? -EFAULT : 0;
++			ret = jent_powerup_ret;
++		}
++	} else {
++		ret = jent_powerup_ret;
++	}
++	mutex_unlock(&jent_powerup_lock);
++	return ret;
++}
++
+ static int jent_kcapi_init(struct crypto_tfm *tfm)
+ {
+ 	struct jitterentropy *rng = crypto_tfm_ctx(tfm);
+@@ -228,6 +269,10 @@ static int jent_kcapi_init(struct crypto_tfm *tfm)
+ 	struct shash_desc *sdesc;
+ 	int size, ret = 0;
+ 
++	ret = jent_powerup_test();
++	if (ret)
++		return ret;
++
+ 	mutex_init(&rng->jent_lock);
+ 
+ 	/*
+@@ -333,33 +378,19 @@ static struct rng_alg jent_alg = {
+ 
+ static int __init jent_mod_init(void)
+ {
+-	SHASH_DESC_ON_STACK(desc, tfm);
+-	struct crypto_shash *tfm;
+-	int ret = 0;
++	int ret;
+ 
+ 	jent_testing_init();
+ 
+-	tfm = crypto_alloc_shash(JENT_CONDITIONING_HASH, 0, 0);
+-	if (IS_ERR(tfm)) {
+-		jent_testing_exit();
+-		return PTR_ERR(tfm);
+-	}
+-
+-	desc->tfm = tfm;
+-	crypto_shash_init(desc);
+-	ret = jent_entropy_init(CONFIG_CRYPTO_JITTERENTROPY_OSR, 0, desc, NULL);
+-	shash_desc_zero(desc);
+-	crypto_free_shash(tfm);
+-	if (ret) {
+-		/* Handle permanent health test error */
+-		if (fips_enabled)
++	if (fips_enabled) {
++		ret = jent_powerup_test();
++		if (ret)
+ 			panic("jitterentropy: Initialization failed with host not compliant with requirements: %d\n", ret);
+-
+-		jent_testing_exit();
+-		pr_info("jitterentropy: Initialization failed with host not compliant with requirements: %d\n", ret);
+-		return -EFAULT;
+ 	}
+-	return crypto_register_rng(&jent_alg);
++	ret = crypto_register_rng(&jent_alg);
++	if (ret)
++		jent_testing_exit();
++	return ret;
+ }
+ 
+ static void __exit jent_mod_exit(void)

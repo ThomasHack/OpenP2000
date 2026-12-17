@@ -28,6 +28,8 @@
 #   otherubi   a UBI image with another volume ("rootfs") in p2000-state: refused
 #   blank      an erase-counter header alone in one block (an interrupted first
 #              format): blank-ubi, that block erased, then formatted
+#   blankdata  an erase-counter header with data behind it: foreign, nothing erased
+#   oursfree   our layout volume: free PEBs not read whole; data behind one: still ours
 #   novol      layout volume without a volume (cut before mkvol): ours-novol, created
 #   cut-ubifs  CYCLES power cuts emulated by UBIFS (debugfs tst_recovery: a
 #              random write of the journal, index, LPT, log or master area is
@@ -56,8 +58,8 @@ set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 K612=$(cd "$HERE/.." && pwd)
 OUT=$K612/../build/k612/nand-state
-SRC=p2000-k612-src
-SCRATCH=p2000-k612-statesim-scratch
+SRC=${K612_SRC_VOLUME:-p2000-k612-src}
+SCRATCH=${K612_STATESIM_SCRATCH:-p2000-k612-statesim-scratch}
 CYCLES=${1:-6}
 mkdir -p "$OUT"
 rm -rf "$OUT/work" && mkdir -p "$OUT/work"

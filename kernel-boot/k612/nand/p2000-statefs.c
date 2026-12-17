@@ -371,6 +371,7 @@ static int block_erased(struct part *p, unsigned int b)
 struct verdict {
 	int cls;
 	unsigned int bad, erased, ec_only, ubi, nonubi, layout_pebs, seqs;
+	unsigned int ec_unread;	/* of ec_only: data area not read (a layout volume decided) */
 	uint32_t image_seq;
 	char vols[256];		/* names found in the layout volume */
 	unsigned int failed;	/* ECC failures while reading */
@@ -408,14 +409,28 @@ static int parse_vtbl(const unsigned char *v, size_t n, char *names, size_t nn, 
 	return 1;
 }
 
+/*
+ * The verdict. A block whose EC header is followed by an empty VID header is
+ * "UBI header only" only if the rest of the block reads erased too; that
+ * whole-block read (63 pages) decides between blank-ubi and foreign, and so
+ * matters only when no layout volume is found: with a valid layout volume
+ * the verdict is ours, ours-novol or foreign from the volume table alone,
+ * whatever such blocks hold (as before 2026-12-18, when every one was read
+ * whole first). So these blocks are remembered and read whole after the
+ * scan, only if no layout volume turned up: the same verdict in every case,
+ * about 570 fewer page reads at every start of a unit whose state partition
+ * has free PEBs (ec_unread counts the ones not read).
+ */
 static void classify(struct part *p, const char *volname, struct verdict *v)
 {
 	struct mtd_ecc_stats s0, s1;
 	unsigned char *pg = malloc(p->info.writesize * 2), *vt = malloc(VTBL_REC * VTBL_RECS);
-	unsigned int b, layout_ok = 0, nvol_seen = 0, blank_only = 1;
+	unsigned int *later = malloc(sizeof(*later) * (p->blocks ? p->blocks : 1));
+	uint32_t *later_vid = malloc(sizeof(*later_vid) * (p->blocks ? p->blocks : 1));
+	unsigned int b, i, nlater = 0, layout_ok = 0, nvol_seen = 0, blank_only = 1;
 	int have_seq = 0;
 
-	if (!pg || !vt)
+	if (!pg || !vt || !later || !later_vid)
 		die("out of memory");
 	memset(v, 0, sizeof(*v));
 	if (ioctl(p->fd, ECCGETSTATS, &s0))
@@ -458,14 +473,9 @@ static void classify(struct part *p, const char *volname, struct verdict *v)
 		}
 		vid = pg + vid_off;
 		if (all_ff(vid, 64)) {
-			/* EC header only (a free PEB); the rest of the block must be erased */
-			pread_all(p, p->buf, p->info.erasesize, base);
-			if (all_ff(p->buf + vid_off, p->info.erasesize - vid_off))
-				v->ec_only++;
-			else {
-				v->ubi++;
-				blank_only = 0;
-			}
+			/* EC header only (a free PEB); the rest of the block must be erased: read after the scan */
+			later[nlater] = b;
+			later_vid[nlater++] = vid_off;
 			continue;
 		}
 		v->ubi++;
@@ -485,6 +495,20 @@ static void classify(struct part *p, const char *volname, struct verdict *v)
 				}
 				layout_ok = 1;
 			}
+		}
+	}
+	for (i = 0; i < nlater; i++) {
+		if (layout_ok) {
+			v->ec_only++;
+			v->ec_unread++;
+			continue;
+		}
+		pread_all(p, p->buf, p->info.erasesize, (off_t)later[i] * p->info.erasesize);
+		if (all_ff(p->buf + later_vid[i], p->info.erasesize - later_vid[i]))
+			v->ec_only++;
+		else {
+			v->ubi++;
+			blank_only = 0;
 		}
 	}
 	if (ioctl(p->fd, ECCGETSTATS, &s1))
@@ -507,6 +531,8 @@ static void classify(struct part *p, const char *volname, struct verdict *v)
 	}
 	free(pg);
 	free(vt);
+	free(later);
+	free(later_vid);
 }
 
 static void print_verdict(struct part *p, const char *name, const struct verdict *v)
@@ -519,6 +545,8 @@ static void print_verdict(struct part *p, const char *name, const struct verdict
 		printf("; %u blocks of another UBI image", v->seqs);
 	if (v->failed)
 		printf("; %u uncorrectable ECC steps", v->failed);
+	if (v->ec_unread)
+		printf("; %u of the header-only blocks not read whole (the layout volume decides)", v->ec_unread);
 	putchar('\n');
 }
 

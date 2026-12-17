@@ -39,6 +39,12 @@ yet confirmed on the car. Each item says how far it was tested.
   offline, not yet confirmed on the car
   (`kernel-boot/k612/research/wifi-deaf-20261217.md`).
 
+- **No camera scan.** LIVI looked for cameras when CarPlay started and again
+  every 3 s. The unit's reverse camera never shows up there (it has its own
+  driver and view), so the scan is switched off (`LIVI_CAMERAS=0`, LIVI fork
+  patch 0019). The reverse view is unchanged. Tested offline, not yet
+  confirmed on the car.
+
 - **Pairing a phone from the screen.** 0.4.0-alpha had no pairing prompt:
   the unit declined every pairing request after 10 s, so a new phone, or a
   phone that had paired with the original system in between, could not

@@ -14,6 +14,9 @@ To release, add bullets under "Unreleased" and run
 ## Unreleased
 
 - Faster wireless CarPlay start: the phone's pairing check no longer waits 2 s or more for random numbers, and the kernel starts about 0.4 s sooner. *On the car (one logged start).*
+- Faster first CarPlay picture: the media plugin list is made at build time, flash reads wait less, and the screen's start-up code is read in one piece. *Offline.*
+- CarPlay recovers when the Bluetooth service starts late or restarts. *Offline.*
+- The diagnostic dump records video smoothness and the time of the first picture. *Offline.*
 - The diagnostic dump records CPU time and memory faults per process. *On the car.*
 
 ## 0.5.0 (2026-12-17)

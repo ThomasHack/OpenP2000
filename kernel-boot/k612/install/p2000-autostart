@@ -219,6 +219,11 @@ mcu_ready_collect() {
 # the shared main's hook right before "done"
 before_done() { mcu_ready_collect; }
 
+# the uptime with the shell's own read (the shared now() runs cut: one program start per mark
+# and per poll of the background waits). Here and not in the shared script, which is also in
+# the spike kernel whose hash install/build.sh pins (BASE).
+now() { read -r u_ _ < /proc/uptime; echo "$u_"; }
+
 # The shared main() runs these right after its "start" line (status file
 # fresh, lock taken); the shared mark() with that one hook added.
 mark() {

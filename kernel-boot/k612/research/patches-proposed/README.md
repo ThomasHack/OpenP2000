@@ -1,9 +1,9 @@
 # The OpenP2000 fork of LIVI as patches
 
-`openp2000-0001` to `openp2000-0021` are the whole OpenP2000 fork of LIVI
+`openp2000-0001` to `openp2000-0030` are the whole OpenP2000 fork of LIVI
 (https://github.com/f-io/LIVI, by Lasse Heitgres and the LIVI authors, GPL-3.0-or-later)
-as twenty-one topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
-`git format-patch --zero-commit --no-signature 6f08c8c8` from the fork branch `openp2000/perf-next`; do not edit
+as thirty topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
+`git format-patch --zero-commit --no-signature 6f08c8c8` from the fork branch `openp2000/wave2`; do not edit
 them by hand.
 
 ```bash
@@ -34,6 +34,15 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0019 | Fork branch `openp2000/cameras-warmup` (9e5f9dd6, on 0018, tree `3e629185`; first version `openp2000/no-camera-scan` 49a4b2db): `LIVI_CAMERAS=0`, set by `openp2000-carplay`: LIVI's watch for cameras (GStreamer's device monitor and a listing of the video devices every 3 s) is left out. Core still starts the media host at the same moment (`Output::warm_up`): without it, the first 0.5.0 candidate started the host only at the phone's screen SETUP, which got no answer in 4 s (dataPort=0, no picture, the phone dropped the session; seen on the car 2026-12-17). The reverse view does not use it (kernel driver `src/revcam` and the UI's own page). Built and tested offline (450 livi-core and 31 livi-media unit tests). Confirmed on the car with the second 0.5.0 candidate: wireless CarPlay connects after a cold start |
 | 0020 | Fork branch `openp2000/perf-next` (on 0019): the P2000 app build sets `AWS_LC_SYS_NO_JITTER_ENTROPY=1`. aws-lc then seeds only from the kernel (`getrandom`). With its CPU jitter collector, core's first random draw (the key for the phone's pair-verify M1) held the reply 2-8 s on the car. The cost is aws-lc's second entropy source. Measured offline only (`../boot-next-20261218.md`) |
 | 0021 | Fork branch `openp2000/perf-next` (on 0020, tree `092c2b36`): log lines when the Bluetooth profiles are registered and the adapter is powered; the `rfkill` tool runs only for a radio that is soft-blocked or cannot be read. Tested offline |
+| 0022 | Fork branch `openp2000/wave2` (on 0021): the helper waits for a late system bus and a late `org.bluez`, and registers everything again when bluetoothd restarts. With today's start order nothing changes. Tested offline with a real dbus-daemon under qemu |
+| 0023 | The Bonjour publisher and browser wait for Avahi (`-f`), and a keeper restarts the publisher with a backoff. Tested offline |
+| 0024 | Video measurement for the arkfb sink: `[vstats]` lines with frames shown and dropped, rate, longest gap and arrival-to-display times, and one line for the first picture with the uptime. Measurement only. Tested offline |
+| 0025 | Core logs when the media host connected and how long each screen and audio answer took |
+| 0026 | The media host logs its start, GStreamer's start, what happened to the registry and whether a hardware H.264 decoder is registered |
+| 0027 | `OP_PREPARE`: at the CarPlay control connection the host loads the plugins of the first streams. `LIVI_GST_PREPARE=0` turns it off |
+| 0028 | That loading runs on its own thread, so the screen receiver request never waits behind it |
+| 0029 | UI: per-frame log behind `OPENP2000_FRAME_LOG`, CPU time and page faults in the start-up trace |
+| 0030 | UI link order (`platform/p2000/ui-link-order.ld`, tree `d8194af2`): the code run up to the first frame is linked together, so about half as much is read from NAND before it. Frames are byte-identical to 0.5.0's. Measured offline only (`../ui-first-frame-20261218.md`) |
 
 Patches 0001 through 0016 correspond to the fork branch `openp2000/main-pr` (2026-12-16): the branches named above with the author address of 0009 and 0010 set to the GitHub noreply address; same tree (`c5396452`).
 

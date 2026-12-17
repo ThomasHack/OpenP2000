@@ -113,9 +113,14 @@ the page says, and what was not checked here:
 - The page lists the same Google Drive link under several brands. Check that
   the file you download is for your car before you use it.
 - It is a newer package than the one examined above (dated 2022-11-21).
-  Its contents, its kernel and its MCU firmware were not examined for
-  OpenP2000. `make-stick.sh recovery` accepts only the 2022-11-21 kernel, so
-  it may refuse this package's kernel.
+  Its contents and its MCU firmware were not examined for OpenP2000. In the
+  BMW CCC/CIC/NBT download used on 17 December 2026, the kernel is
+  byte-identical to the 2022-11-21 kernel, so `make-stick.sh recovery`
+  accepts it; its root and other files were not compared. The downloads for
+  other car brands were not checked.
+- That BMW download, written with the vendor's full update, brought the
+  tested unit back from OpenP2000 to the original system once, on
+  17 December 2026 ([RECOVERY.md](../RECOVERY.md#c3-the-vendors-own-update-with-your-own-package)).
 - OpenP2000 has no connection to Mr12Volt. The page and its files are
   Mr12Volt's and the vendor's, and may change or disappear.
 

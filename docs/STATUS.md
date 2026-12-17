@@ -58,7 +58,8 @@ a release's notes say otherwise, that exact image has not been run on a car
 | Per-unit Wi-Fi passphrase | Built, not yet confirmed on the car | Each unit makes its own access point passphrase at first start. The images carry none. |
 | Boot logo shown by U-Boot | Offline/simulator only | The tool and the picture exist. The logo partition (mtd8) has not been flashed; the unit still shows the original logo first. |
 | Over-the-air updates | Offline/simulator only | A signed add-on package format (Ed25519, Monocypher) with an update tool, tested in QEMU with simulated NAND including power cuts. No signing key is deployed and nothing has run on the unit. |
-| Restoring the complete original system (kernel and root) from a stick | Offline/simulator only | The stick mode exists. It has never been run on the unit. |
+| Going back to the original system with the vendor's full update package | Confirmed on the car | Run once after an OpenP2000 install, on 17 December 2026: the original system started. It is the vendor's procedure: it rewrites U-Boot and erases the original system's user data. See [RECOVERY.md](RECOVERY.md#c3-the-vendors-own-update-with-your-own-package). |
+| Restoring the complete original system (kernel and root) with OpenP2000's own `recovery-root` stick | Offline/simulator only | The stick mode exists. It has never been run on the unit. |
 | Android Auto | Not working | LIVI supports it, but it is switched off in the P2000 build and no session has been tried. |
 | Touch input | Not working | Untested: my car has no touchscreen. Touch stays a configuration option. |
 
@@ -110,8 +111,10 @@ a release's notes say otherwise, that exact image has not been run on a car
 - Every platform other than BMW CIC (see [COMPATIBILITY.md](COMPATIBILITY.md)).
 - Cars with touchscreens and other hardware revisions.
 - The parts of the "r5" build marked "Built, not yet confirmed on the car".
-- The full recovery of the original system (kernel and root). Only the
-  kernel-only recovery was run on the unit.
+- The full recovery of the original system with OpenP2000's own
+  `recovery-root` stick. On the unit, the kernel-only recovery was run once,
+  and the vendor's full update brought the original system back once after an
+  OpenP2000 install.
 - A power loss during a flash.
 - More than one unit. All tests were on mine.
 

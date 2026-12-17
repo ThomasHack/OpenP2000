@@ -44,7 +44,8 @@ art is a test image. More in [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md).
 >   vendor's own update package, which I cannot give you. Mr12Volt publishes
 >   P2000 packages per car brand on its
 >   [iPhone 17 CarPlay fix page](https://www.mr12volt.com/pages/iphone-17-series-carplay-disconnection-fix)
->   (P2000 only, never a P3000; not tried as a way back from OpenP2000).
+>   (P2000 only, never a P3000). Its BMW package brought my unit back to the
+>   original system once, after an OpenP2000 install.
 > - It has run on one unit in one car. Nobody has tested it on yours.
 > - It comes as is, with no warranty and no promise of support. As far as the
 >   law allows, I accept no liability for damage or loss from installing or

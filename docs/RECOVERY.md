@@ -7,7 +7,10 @@ unit still works.
 
 Nothing here is guaranteed. From the testing on one unit, recovery from a USB
 stick is **expected to work** as long as the unit's boot loaders are intact.
-OpenP2000 never writes them. The [evidence box](#evidence) at the end says
+OpenP2000 never writes them. Going back to the original system with the
+vendor's full update ([C3](#c3-the-vendors-own-update-with-your-own-package))
+worked once on the tested unit after OpenP2000 had been installed. The
+[evidence box](#evidence) at the end says
 exactly what was run on the car and what was only tested offline.
 
 Sources: [uboot-recovery.md](../kernel-boot/k612/research/uboot-recovery.md)
@@ -101,10 +104,13 @@ and start again with the stick in.
   OpenP2000. Without it you cannot go back to the original system.
   Mr12Volt publishes P2000 packages per car brand on its page
   [iPhone 17 series CarPlay disconnection fix](https://www.mr12volt.com/pages/iphone-17-series-carplay-disconnection-fix)
-  (for BMW CIC: "BMW CCC CIC NBT"). P2000 only, never a P3000. That package
-  is newer than the one OpenP2000 was examined against: whether it brings
-  back a unit that runs OpenP2000 has not been tried, and
-  `make-stick.sh recovery` may refuse its kernel. See
+  (for BMW CIC: "BMW CCC CIC NBT"). P2000 only, never a P3000. With the
+  vendor's full update ([C3](#c3-the-vendors-own-update-with-your-own-package)),
+  that BMW download brought the tested unit back from OpenP2000 to the
+  original system once, on 17 December 2026. Its kernel is byte-identical to
+  the 2022-11-21 kernel that `make-stick.sh recovery` accepts; its root and
+  other files were not compared. Downloads for other car brands were not
+  tried. See
   [the vendor firmware notes](vendor-system/FIRMWARE.md#where-to-get-a-package).
 - **A Mac** with this repository. The stick tool,
   `kernel-boot/k612/install/make-stick.sh`, needs macOS (`diskutil`).
@@ -313,8 +319,9 @@ Know what this does. It is the vendor's procedure, not OpenP2000's:
 - It **erases user data**: all settings of the original system, and the SSH
   identity if one was provisioned there.
 - It was run many times on the tested unit before OpenP2000 existed, to flash
-  the original and modified original systems. It has not been run on a unit
-  that had OpenP2000 installed.
+  the original and modified original systems. On 17 December 2026 it was run
+  once on the tested unit with OpenP2000 installed (kernel, root and state
+  partition), and the original system started. That is one run on one unit.
 
 A stick made by hand with only the vendor's `zImage`, the vendor's
 `rootfs.img` and an `update` file containing `kernel` and `filesystem` would,
@@ -434,7 +441,8 @@ what a stick can repair.
 
 ## Evidence
 
-All of this is from **one unit** in one car. Statuses as of 2026-12-09.
+All of this is from **one unit** in one car. Statuses as of 2026-12-09,
+except the row on the vendor's full update (2026-12-17).
 
 | Procedure | Status |
 | --- | --- |
@@ -446,7 +454,7 @@ All of this is from **one unit** in one car. Statuses as of 2026-12-09.
 | `install-root` used to repair a unit that does not start | Not run as a repair. It is the same flash as the install. |
 | `update` renamed to `update.done` by OpenP2000 | **On the car** for the kernel-only and the kernel-and-root install (2026-12-06). |
 | Full recovery of the original system (`recovery-root`) | **Offline only.** Tested on a disk image. Never run on a unit. |
-| The vendor's full update (C3) | Run on the tested unit many times **before** OpenP2000. Not run after an OpenP2000 install. It resets user data. |
+| The vendor's full update (C3) | Run on the tested unit many times **before** OpenP2000. **On the car after an OpenP2000 install: once (2026-12-17).** The original system started. It resets user data. Not run after a failed install or on a unit that does not start. |
 | Boot logo (`logo`, `logo-stock`) | **Offline only** with a real logo. Not flashed. |
 | Power loss during any flash | **Not tested.** |
 | A restart by holding the iDrive knob, followed by a stick flash | My experience in my car. One early test of a held-button restart (2026-12-02) did not flash. Not recorded as a repeated test in the notes. |

@@ -16,6 +16,40 @@
 > new `branding/bootlogo.jpg` is 10,611 bytes (`3b721bee…`); the next NAND root moves a flash
 > state's `var/lib/openmmi/*.conf` to `var/lib/openp2000/` once (`install/nand-root.sh` state_migrate).
 
+## OpenP2000 0.5.0-alpha first release candidate (built 2026-12-17; offline only, NOT run on the unit)
+
+Built, not confirmed on the car. `release/build-release.sh` of commit `989694d3` (branch
+`release/0.5.0`), Apple Silicon Mac, Docker Desktop arm64, 1,503 s, exit 0, every gate passed.
+
+- **What is in it, against 0.4.0-alpha.**
+  - The pairing prompt, shown over any page.
+  - SSH access no longer stays on "working".
+  - The services start lock no longer relies on `mkdir`.
+  - Kernel patch 0016: rtw88 receive URBs are submitted again after an error.
+  - The Wi-Fi watcher's radio check, fresh step budget and OOM guard.
+  - LIVI patch 0019: no camera scan.
+  - The NAND driver's read timing 5,4, set after a self-check.
+- **LIVI fork.** `9a537f96`, the `git am` of the 19 patches on `6f08c8c8`.
+- **Checks in the build logs.**
+  - `kernel-spike.log` has the patch 0016 checks, the new message and the W=1 build with no
+    warnings.
+  - `kernel-install.log` has the watcher tests with the new radio checks, and the NAND read
+    timing tests (89 host checks, read timing 5,4 built in).
+- **Wired CarPlay** is on, according to BUILDINFO (`release/check-wired.sh`).
+- **The NAND root's UI** `/opt/openp2000/openp2000-ui` is `003b28eb…`.
+- **A copy of the files** is kept outside the repository in `.local/releases/0.5.0-alpha-rc1-989694d/`.
+
+| File (`release/out/`) | Bytes | SHA-256 | Note |
+| --- | ---: | --- | --- |
+| `zImage` | 3,979,253 | `32a5915901bb4c7550ca433141584c94f15e181134da7fb125c59099d6dfed63` | NAND install kernel, 83,979 bytes to spare; kernel id `4454ba67…` (unchanged) |
+| `rootfs.img` | 82,444,288 (629 of 688 PEBs) | `0ae7250b18b0c4b0927477cc94f1d9576a45eb9064c23c16a8b333164e6c7406` | static volume `rootfs`, 627 PEBs reserved (limit 664); `check-ubi.py` 50 ok, 0 failed |
+| `update` | 20 | `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e` | `kernel\r\nfilesystem\r\n` |
+| `BUILDINFO` | 10,356 | `1e2fdf1c64daea3ef69b9e216949ececea4da79bcef554ca28bf57d6e8fd8d43` | |
+| `openp2000-0.5.0-alpha-src.tar.gz` | 16,152,418 | `0ebf894e375a9a45f034595cbe4de1f545b037bbc45dd340e00a4f140102353f` | |
+| `openp2000-livi-0.5.0-alpha-src.tar.gz` | 31,527,019 | `2540c71cc529012b253fc34a02405cf0c13ee9104c87b1dd8b31659c4c094a5c` | |
+
+The NAND squashfs is 79,593,472 bytes, `fa10e465…`. All `SHA256SUMS` lines verify.
+
 ## OpenP2000 0.4.0-alpha third release candidate: baked Settings preview emblem (built 2026-12-16; flashed on the car 2026-12-17)
 
 Flashed from a stick on the owner's car on 2026-12-17: it works well (owner's report). `release/build-release.sh` of commit `f9a57517` (branch

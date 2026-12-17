@@ -99,23 +99,25 @@ renice_all() {
 	return 0
 }
 # lock PART: one start of a part at a time (a second waits, then finds it running)
-# Without flock (outside the root): a directory holding the owner's pid, removed at exit; a
-# lock whose owner is gone is taken over.
+# Without flock (outside the root): a file holding the owner's pid, removed at exit; a lock
+# whose owner is gone is taken over. The file is made by the shell itself with noclobber
+# (O_EXCL), not by mkdir: a mkdir can say it made a directory another process made at the
+# same moment (uutils mkdir 0.10, Ubuntu 26.04's default, does), and then two starts both
+# hold the lock and two servers run.
 lock() {
 	if command -v flock > /dev/null 2>&1; then
 		exec 9> "$RUN/start-$1.lock" && flock -w 60 9 || say "warning: could not take the $1 start lock"
 		return 0
 	fi
-	LOCKD=$RUN/start-$1.lockd; i=0
-	while ! mkdir "$LOCKD" 2> /dev/null; do
-		p=$(cat "$LOCKD/pid" 2> /dev/null)
-		if [ -n "$p" ] && ! kill -0 "$p" 2> /dev/null; then rm -rf "$LOCKD"; continue; fi
+	LOCKF=$RUN/start-$1.lockf; i=0
+	while ! (set -C; echo $$ > "$LOCKF") 2> /dev/null; do
+		p=$(cat "$LOCKF" 2> /dev/null)
+		if [ -n "$p" ] && ! kill -0 "$p" 2> /dev/null; then rm -f "$LOCKF"; continue; fi
 		i=$((i + 1))
-		[ "$i" -lt 100 ] || { say "warning: could not take the $1 start lock"; LOCKD=; return 0; }
+		[ "$i" -lt 100 ] || { say "warning: could not take the $1 start lock"; LOCKF=; return 0; }
 		sleep 0.1
 	done
-	echo $$ > "$LOCKD/pid"
-	trap '[ -n "$LOCKD" ] && rm -rf "$LOCKD"' EXIT
+	trap '[ -n "$LOCKF" ] && rm -f "$LOCKF"' EXIT
 }
 
 prepare() {

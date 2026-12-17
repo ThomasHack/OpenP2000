@@ -48,7 +48,7 @@ for c in nice nohup flock pkill pgrep setsid timeout chroot dbus-send; do
 	grep -qw -- "$c" "$T/webpart" && bad "the web part calls $c" || :
 done
 grep -qw 'nice\|nohup\|pkill\|pgrep' "$T/webpart" || ok "no nice, nohup, pkill or pgrep in the web part"
-sed -n '/^lock() {/,/^}/p' "$SVC" | grep -q 'command -v flock' && ok "flock only where it exists (a directory lock otherwise)" || bad "lock() needs flock"
+sed -n '/^lock() {/,/^}/p' "$SVC" | grep -q 'command -v flock' && ok "flock only where it exists (a noclobber file lock otherwise)" || bad "lock() needs flock"
 
 echo "== the outside"
 mkdir -p "$O/bin" "$O/dev" "$O/run" "$O/tmp" "$O/newroot/etc/openp2000" "$O/newroot/var/lib/openp2000" \
@@ -179,7 +179,7 @@ svc status web > "$T/out.4" 2>&1; rc=$?
 pid=$(cat "$PIDF" 2> /dev/null)
 svc start web > "$T/out.5" 2>&1; rc=$?
 [ $rc = 0 ] && [ "$(cat "$PIDF" 2> /dev/null)" = "$pid" ] && grep -q 'already running' "$T/out.5" && ok "a second start leaves it alone" || bad "second start: rc $rc: $(cat "$T/out.5")"
-[ -e "$O/run/openp2000-services/start-web.lockd" ] && bad "the start lock was left behind" || ok "the start lock is released"
+[ -e "$O/run/openp2000-services/start-web.lockf" ] && bad "the start lock was left behind" || ok "the start lock is released"
 
 echo "== stop"
 svc stop web > "$T/out.6" 2>&1; rc=$?
@@ -196,6 +196,19 @@ n=$(cat "$T/out.9" "$T/out.10" | grep -c 'web started'); m=$(cat "$T/out.9" "$T/
 [ $rc = 0 ] && [ $rca = 0 ] && [ "$n" = 1 ] && [ "$m" = 1 ] && alive_pid && ok "two starts at once: one server, the other finds it running" ||
 	bad "two starts: rc $rc $rca, started $n, already $m: $(cat "$T/out.9" "$T/out.10")"
 svc stop web > "$T/out.11" 2>&1
+# again with a mkdir that always says it made the directory, as uutils mkdir 0.10 (Ubuntu
+# 26.04's) does when another process made it at the same moment: the lock must not rely on it
+if [ $MODE = host ]; then
+	realmk=$(readlink "$O/bin/mkdir"); rm "$O/bin/mkdir"
+	printf '#!%s\n"%s" "$@" 2> /dev/null; exit 0\n' "$(command -v sh)" "$realmk" > "$O/bin/mkdir"; chmod 755 "$O/bin/mkdir"
+	svc start web > "$T/out.9b" 2>&1 & a=$!
+	svc start web > "$T/out.10b" 2>&1; rc=$?; wait $a; rca=$?
+	n=$(cat "$T/out.9b" "$T/out.10b" | grep -c 'web started'); m=$(cat "$T/out.9b" "$T/out.10b" | grep -c 'already running')
+	[ $rc = 0 ] && [ $rca = 0 ] && [ "$n" = 1 ] && [ "$m" = 1 ] && alive_pid && ok "two starts at once with a mkdir that always succeeds: still one server" ||
+		bad "two starts, mkdir always succeeds: rc $rc $rca, started $n, already $m: $(cat "$T/out.9b" "$T/out.10b")"
+	svc stop web > "$T/out.11b" 2>&1
+	rm "$O/bin/mkdir"; ln -s "$realmk" "$O/bin/mkdir"
+fi
 
 echo "== a start that fails is an error with its reason"
 printf '#!/bin/sh\necho "openp2000-webui: boom, said the server" >&2\nexit 1\n' > "$WEB"

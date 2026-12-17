@@ -484,6 +484,40 @@ static void ark_wg_oob_ecc(unsigned char *oob, const unsigned char ecc[2][16])
  *    bus could read as all 0xff, which the erased-chunk check would accept. If
  *    the stock read finds fewer erased steps, that is a failed fast read too.
  * What the decoder calls clean or corrects is trusted, as at the stock timing.
+ *
+ * The read delay (read_delay, "onfi" built in, "stock" as a module): the
+ * legacy core waits chip->legacy.chip_delay (stock 65 us) after the read
+ * command 30h and then the data is clocked out, with no look at the chip.
+ * Inside the fast timing, and only there, the delay may be the chip's own
+ * ONFI tR plus 10 us. The danger is not a bad ECC verdict but a GOOD one: a
+ * transfer started before the chip has loaded the page into its register
+ * returns what the register still holds, normally the PREVIOUS page, with
+ * valid ECC. Rules:
+ *  - only for the chip this unit has (READID 01 f1 80 1d), only with an ONFI
+ *    tR from 1 to 25 us, only with the stock 65 us delay and rb_poll=0;
+ *  - the ready bit must have shown itself during the timing self-check: at
+ *    1 us after 30h it says busy, and it says ready within ONFI tR + 5 us
+ *    (that self-check still transfers the data no earlier than 65 us);
+ *  - a second self-check runs the production setting (fast timing, short
+ *    delay) on PAIRS of different pages: page A at stock, page B at stock,
+ *    then A short and B short, so that each short read follows a read of a
+ *    page whose every 1024-byte step differs from it. A transfer that comes
+ *    too early returns the other page and differs from the reference. Reading
+ *    the same page twice would not show it (the register would already hold
+ *    the right data), nor would two pages with an equal step;
+ *  - at run time the ready bit is read once after the short delay; busy
+ *    means the read failed: wait the stock delay, then the fallback below;
+ *  - every failure of a short read ends the fast timing and the short delay
+ *    for the rest of the boot (the same fallback as the timing's), the page
+ *    is read again at the stock timing and 65 us;
+ *  - at rest the delay is the stock 65 us: raw reads, OOB reads (the
+ *    bad-block scan), reset, program, erase and the read-back after a program
+ *    never see the short delay.
+ * What this cannot see: a chip that becomes slower than its ONFI tR + 10 us
+ * after the probe (heat, wear) while the ready bit wrongly says ready at the
+ * same time; both would have to fail. And the self-check proves the delay at
+ * the moment of the probe only; the margin over the rest of the temperature
+ * range rests on the chip's own tR, which is its worst case.
  */
 #define ARK_CR_RD_MASK		0x000ff000u
 #define ARK_CR_RD(trp, treh)	((u32)(trp) << 16 | (u32)(treh) << 12)
@@ -492,6 +526,11 @@ static void ark_wg_oob_ecc(unsigned char *oob, const unsigned char ecc[2][16])
 #define ARK_RT_MIN_TRP		4	/* the fastest step measured clean on the unit */
 #define ARK_RT_MIN_TREH		3
 #define ARK_RT_CHECK_PAGES	4	/* non-blank pages the self-check compares */
+#define ARK_RT_STOCK_DELAY_US	65	/* stock chip->chip_delay */
+#define ARK_RT_DELAY_MARGIN_US	10	/* short delay = ONFI tR + this */
+#define ARK_RT_RB_SLACK_US	5	/* ready seen at most ONFI tR + this after the command */
+#define ARK_RT_TR_MAX_US	25	/* the longest ONFI tR accepted */
+static const u8 ark_rt_delay_id[4] = { 0x01, 0xf1, 0x80, 0x1d };	/* Spansion S34ML01G2 */
 
 /* The outcome of one ECC page read; filled by ark_rt_hw_read. */
 struct ark_page_res {
@@ -504,6 +543,31 @@ struct ark_page_res {
 	unsigned int max_bitflips;	/* worst step */
 	bool dirty;			/* any step not clean */
 	bool timeout;			/* a wait expired */
+	bool not_ready;			/* ARK_RD_SHORT: the ready bit said busy after the delay */
+	bool rb_busy;			/* ARK_RD_MEASURE: busy 1 us after the command */
+	bool rb_late;			/* ARK_RD_MEASURE: not ready within the stock delay */
+	unsigned int ready_us;		/* ARK_RD_MEASURE: command to ready, an upper bound */
+};
+
+/* The delay after the read command, as the hardware side applies it. */
+enum {
+	ARK_RD_STOCK,	/* chip_delay 65 us (at rest) */
+	ARK_RD_MEASURE,	/* self-check: look at the ready bit, data no earlier than 65 us */
+	ARK_RD_SHORT,	/* ONFI tR + 10 us, then the ready bit must say ready */
+};
+
+enum {
+	ARK_DL_STOCK,		/* read_delay=stock */
+	ARK_DL_CHIP,		/* not the chip with READID 01 f1 80 1d */
+	ARK_DL_ONFI,		/* no ONFI tR, or longer than 25 us */
+	ARK_DL_SETUP,		/* rb_poll=1 or chip_delay_us not 65 */
+	ARK_DL_PENDING,		/* self-checks not run */
+	ARK_DL_NO_FAST,		/* the fast timing is not on */
+	ARK_DL_RB_UNPROVEN,	/* the ready bit did not behave during the timing self-check */
+	ARK_DL_CHECK_FAILED,	/* the pair self-check found a difference */
+	ARK_DL_INCONCLUSIVE,	/* too few page pairs */
+	ARK_DL_SHORT,		/* short delay for ECC page reads at the fast timing */
+	ARK_DL_FELL_BACK,	/* ended with the fast timing's fallback */
 };
 
 enum {
@@ -532,6 +596,17 @@ struct ark_rt {
 	unsigned int fallback_failed;	/* and its uncorrectable steps */
 	unsigned long long fast_pages;	/* ECC page reads at the fast timing */
 	unsigned int cr_writes;	/* writes to NAND_CR by this block */
+	/* the read delay */
+	int dstate;
+	int delay_mode;		/* ARK_RD_*, in force in the hardware */
+	unsigned int stock_us, short_us, onfi_tr;
+	bool short_on;		/* ECC page reads at the fast timing use the short delay */
+	unsigned int rb_reads, rb_busy, rb_late, rb_ready_max_us;	/* timing self-check */
+	unsigned int dc_compared, dc_blank, dc_skipped, dc_similar;	/* pair self-check */
+	int dc_page;		/* the page that failed the pair self-check, or -1 */
+	const char *dc_why;
+	unsigned long long short_pages;	/* ECC page reads with the short delay */
+	unsigned int delay_writes;	/* changes of the delay by this block */
 };
 
 /*
@@ -554,6 +629,8 @@ static void ark_rt_hw_cr_write(struct ark_rt *rt, u32 v);
 static int ark_rt_hw_read(struct ark_rt *rt, u8 *buf, u8 *oob, int page, struct ark_page_res *r);
 /* The page lies in a block the bad-block table calls good. */
 static bool ark_rt_hw_usable(struct ark_rt *rt, int page);
+/* The delay after the read command for the reads that follow (ARK_RD_*). */
+static void ark_rt_hw_delay(struct ark_rt *rt, int mode);
 
 static int ark_rt_parse_uint(const char **p, unsigned int *v)
 {
@@ -608,6 +685,10 @@ static void ark_rt_init(struct ark_rt *rt, u32 cr, unsigned int trp, unsigned in
 	rt->sc_page = -1;
 	rt->sc_why = NULL;
 	rt->fallback_page = -1;
+	rt->dstate = ARK_DL_STOCK;
+	rt->delay_mode = ARK_RD_STOCK;
+	rt->stock_us = ARK_RT_STOCK_DELAY_US;
+	rt->dc_page = -1;
 	if (trp == ARK_RT_STOCK_TRP && treh == ARK_RT_STOCK_TREH)
 		rt->state = ARK_RT_STOCK;
 	else if (cr != ARK_NAND_CR_STOCK)
@@ -616,17 +697,55 @@ static void ark_rt_init(struct ark_rt *rt, u32 cr, unsigned int trp, unsigned in
 		rt->state = ARK_RT_PENDING;
 }
 
+/*
+ * The read delay, after nand_scan (ONFI parameters known) and before the
+ * self-checks. asked: read_delay=onfi. Decides only whether the self-checks
+ * may try it; changes nothing in the hardware.
+ */
+static void ark_rt_delay_init(struct ark_rt *rt, bool asked, const u8 *id, unsigned int onfi_tr,
+			      unsigned int stock_us, bool rb_poll)
+{
+	rt->stock_us = stock_us;
+	rt->onfi_tr = onfi_tr;
+	rt->short_us = 0;
+	if (!asked)
+		rt->dstate = ARK_DL_STOCK;
+	else if (memcmp(id, ark_rt_delay_id, sizeof(ark_rt_delay_id)))
+		rt->dstate = ARK_DL_CHIP;
+	else if (!onfi_tr || onfi_tr > ARK_RT_TR_MAX_US)
+		rt->dstate = ARK_DL_ONFI;
+	else if (rb_poll || stock_us != ARK_RT_STOCK_DELAY_US)
+		rt->dstate = ARK_DL_SETUP;
+	else
+		rt->dstate = ARK_DL_PENDING;
+	if (rt->dstate == ARK_DL_PENDING)
+		rt->short_us = onfi_tr + ARK_RT_DELAY_MARGIN_US;
+}
+
+static void ark_rt_delay(struct ark_rt *rt, int mode)
+{
+	if (mode == rt->delay_mode)
+		return;
+	ark_rt_hw_delay(rt, mode);
+	rt->delay_mode = mode;
+	rt->delay_writes++;
+}
+
 /* NAND_CR may be written at all (exact stock value at probe, a fast timing asked for). */
 static bool ark_rt_may_write(const struct ark_rt *rt)
 {
 	return rt->state != ARK_RT_STOCK && rt->state != ARK_RT_CR_UNEXPECTED;
 }
 
-/* The fast or the stock read fields into NAND_CR; nothing else changes. */
+/*
+ * The fast or the stock read fields into NAND_CR; nothing else changes. The
+ * delay follows: short only with the fast fields and the short delay on.
+ */
 static void ark_rt_set(struct ark_rt *rt, bool fast)
 {
 	u32 v, w;
 
+	ark_rt_delay(rt, fast && rt->short_on ? ARK_RD_SHORT : ARK_RD_STOCK);
 	if (!ark_rt_may_write(rt))
 		return;
 	v = ark_rt_hw_cr_read(rt);
@@ -680,8 +799,17 @@ static void ark_rt_selfcheck(struct ark_rt *rt, const int *pages, unsigned int n
 			continue;
 		}
 		ark_rt_set(rt, true);
+		if (rt->dstate == ARK_DL_PENDING)
+			ark_rt_delay(rt, ARK_RD_MEASURE);
 		ret = ark_rt_hw_read(rt, b, b + ARK_PAGE_SIZE, page, &rb);
 		ark_rt_set(rt, false);
+		if (rt->dstate == ARK_DL_PENDING && ret >= 0 && !rb.timeout) {
+			rt->rb_reads++;
+			rt->rb_busy += rb.rb_busy;
+			rt->rb_late += rb.rb_late;
+			if (rb.ready_us > rt->rb_ready_max_us)
+				rt->rb_ready_max_us = rb.ready_us;
+		}
 		why = NULL;
 		if (ret < 0 || rb.timeout)
 			why = "read error or timeout";
@@ -708,12 +836,122 @@ static void ark_rt_selfcheck(struct ark_rt *rt, const int *pages, unsigned int n
 	rt->fast = true;
 }
 
+/* Every 1024-byte data step of a differs from the same step of b. */
+static bool ark_rt_steps_differ(const u8 *a, const u8 *b)
+{
+	return memcmp(a, b, ARK_PAGE_SIZE / 2) && memcmp(a + ARK_PAGE_SIZE / 2, b + ARK_PAGE_SIZE / 2,
+							ARK_PAGE_SIZE / 2);
+}
+
+/* One read with the short delay for the pair self-check; NULL or why it failed. */
+static const char *ark_rt_delay_try(struct ark_rt *rt, int page, const u8 *ref,
+				    const struct ark_page_res *rref, u8 *c)
+{
+	struct ark_page_res r;
+	int ret;
+
+	ark_rt_set(rt, true);
+	ret = ark_rt_hw_read(rt, c, c + ARK_PAGE_SIZE, page, &r);
+	ark_rt_set(rt, false);
+	if (ret < 0 || r.timeout || r.not_ready)
+		return "read error, timeout or not ready";
+	if (r.failed)
+		return "uncorrectable step";
+	if (r.bitflips > rref->bitflips)
+		return "more corrected bits";
+	if (memcmp(ref, c, ARK_PAGE_SIZE + ARK_OOB_SIZE))
+		return "different data";
+	return NULL;
+}
+
+/*
+ * The read delay's self-check, after the timing's: the ready bit must have
+ * shown busy and then ready in every fast read of that check; then pairs of
+ * usable, non-blank pages A, B whose data steps all differ are read at the
+ * stock timing (A, then B) and with the production setting (A, then B), and
+ * must be equal. ARK_RT_CHECK_PAGES pages (two pairs) switch the short delay
+ * on. Failing leaves the delay at stock and the fast timing as it is.
+ * a, b, c: page + OOB.
+ */
+static void ark_rt_delaycheck(struct ark_rt *rt, const int *pages, unsigned int n, u8 *a, u8 *b, u8 *c)
+{
+	struct ark_page_res ra = { 0 }, rb = { 0 }, r;
+	const char *why;
+	unsigned int i;
+	int ret, page, pa = -1;
+
+	if (rt->dstate != ARK_DL_PENDING)
+		return;
+	if (rt->state != ARK_RT_FAST) {
+		rt->dstate = ARK_DL_NO_FAST;
+		return;
+	}
+	if (rt->rb_reads < ARK_RT_CHECK_PAGES || rt->rb_busy != rt->rb_reads || rt->rb_late ||
+	    rt->rb_ready_max_us > rt->onfi_tr + ARK_RT_RB_SLACK_US) {
+		rt->dstate = ARK_DL_RB_UNPROVEN;
+		return;
+	}
+	rt->short_on = true;	/* in force only between ark_rt_set(rt, true) and (rt, false) */
+	for (i = 0; i < n && rt->dc_compared < ARK_RT_CHECK_PAGES; i++) {
+		page = pages[i];
+		if (!ark_rt_hw_usable(rt, page)) {
+			rt->dc_skipped++;
+			continue;
+		}
+		ark_rt_set(rt, false);
+		ret = ark_rt_hw_read(rt, pa < 0 ? a : b, (pa < 0 ? a : b) + ARK_PAGE_SIZE, page, &r);
+		if (ret < 0 || r.failed || r.timeout) {
+			rt->dc_skipped++;
+			continue;
+		}
+		if (ark_rt_blank(pa < 0 ? a : b)) {
+			rt->dc_blank++;
+			continue;
+		}
+		if (pa < 0) {
+			pa = page;
+			ra = r;
+			continue;
+		}
+		if (!ark_rt_steps_differ(a, b)) {
+			rt->dc_similar++;
+			continue;
+		}
+		rb = r;
+		/* the register holds page; A now must not come back as B, then B not as A */
+		why = ark_rt_delay_try(rt, pa, a, &ra, c);
+		if (why) {
+			page = pa;
+		} else {
+			rt->dc_compared++;
+			why = ark_rt_delay_try(rt, page, b, &rb, c);
+		}
+		if (why) {
+			rt->short_on = false;
+			rt->dstate = ARK_DL_CHECK_FAILED;
+			rt->dc_page = page;
+			rt->dc_why = why;
+			return;
+		}
+		rt->dc_compared++;
+		pa = -1;
+	}
+	if (rt->dc_compared < ARK_RT_CHECK_PAGES) {
+		rt->short_on = false;
+		rt->dstate = ARK_DL_INCONCLUSIVE;
+		rt->dc_why = "too few page pairs";
+		return;
+	}
+	rt->dstate = ARK_DL_SHORT;
+}
+
 /*
  * An ECC page read for the MTD core. At the fast timing: an uncorrectable
  * step, a timeout or any error ends the fast timing for this boot, and the
  * page is read again at the stock timing; *fell_back says so. A page with an
  * erased step is read again too, and ends the fast timing only if the stock
- * read disagrees. *r always describes the read whose result is returned.
+ * read disagrees. With the short delay, the ready bit seen busy after it is
+ * a failed read too. *r always describes the read whose result is returned.
  */
 static int ark_rt_read(struct ark_rt *rt, u8 *buf, u8 *oob, int page, struct ark_page_res *r,
 		       bool *fell_back)
@@ -728,9 +966,11 @@ static int ark_rt_read(struct ark_rt *rt, u8 *buf, u8 *oob, int page, struct ark
 	fast_ret = ark_rt_hw_read(rt, buf, oob, page, r);
 	ark_rt_set(rt, false);
 	rt->fast_pages++;
+	if (rt->short_on)
+		rt->short_pages++;
 	erased = r->erased_steps;
 	failed = r->failed;
-	if (fast_ret >= 0 && !failed && !r->timeout) {
+	if (fast_ret >= 0 && !failed && !r->timeout && !r->not_ready) {
 		if (!erased)
 			return fast_ret;
 		ret = ark_rt_hw_read(rt, buf, oob, page, r);
@@ -741,6 +981,10 @@ static int ark_rt_read(struct ark_rt *rt, u8 *buf, u8 *oob, int page, struct ark
 	}
 	rt->fast = false;
 	rt->state = ARK_RT_FELL_BACK;
+	if (rt->short_on) {
+		rt->short_on = false;
+		rt->dstate = ARK_DL_FELL_BACK;
+	}
 	rt->fallbacks++;
 	rt->fallback_page = page;
 	rt->fallback_ret = fast_ret;
@@ -839,6 +1083,39 @@ module_param_cb(read_timing, &ark_read_timing_ops, NULL, 0444);
 MODULE_PARM_DESC(read_timing,
 		 "read timing RD_TRP,RD_TREH for ECC page reads, 4,3 to 15,15, or stock (15,15); default 5,4 built in, stock as a module. Used only after a self-check at probe; stock for the rest of the boot after any uncorrectable or timed-out read at it");
 
+/*
+ * read_delay: "onfi" (ONFI tR + 10 us after the read command, inside the fast
+ * timing only, after its own self-check) or "stock" (65 us). Default onfi
+ * built in, stock as a module, as read_timing. A refused value means stock.
+ */
+static bool rt_delay_onfi = IS_BUILTIN(CONFIG_MTD_NAND_ARK_RO);
+
+static int ark_read_delay_set(const char *val, const struct kernel_param *kp)
+{
+	if (!strcmp(val, "onfi") || !strcmp(val, "onfi\n")) {
+		rt_delay_onfi = true;
+		return 0;
+	}
+	rt_delay_onfi = false;
+	if (!strcmp(val, "stock") || !strcmp(val, "stock\n"))
+		return 0;
+	pr_warn(DRV_NAME ": read_delay=%s refused (onfi or stock): stock delay\n", val);
+	return -EINVAL;
+}
+
+static int ark_read_delay_get(char *buf, const struct kernel_param *kp)
+{
+	return sysfs_emit(buf, "%s\n", rt_delay_onfi ? "onfi" : "stock");
+}
+
+static const struct kernel_param_ops ark_read_delay_ops = {
+	.set = ark_read_delay_set,
+	.get = ark_read_delay_get,
+};
+module_param_cb(read_delay, &ark_read_delay_ops, NULL, 0444);
+MODULE_PARM_DESC(read_delay,
+		 "delay after the read command for ECC page reads at the fast read timing: onfi (the chip's ONFI tR + 10 us, only for READID 01 f1 80 1d with tR <= 25 us, after a self-check on pairs of different pages, with the ready bit checked after it) or stock (65 us); default onfi built in, stock as a module");
+
 struct ark_nfc_stats {
 	u64 pages_read;		/* pages read with ECC */
 	u64 corrected_bits;	/* bit flips corrected in data */
@@ -902,6 +1179,7 @@ struct ark_nfc {
 	struct ark_nfc_stats st;
 	struct ark_rt rt;	/* read timing (ARK-RTIMING block) */
 	unsigned int rt_check_us;	/* duration of its self-check */
+	unsigned int dl_check_us;	/* duration of the read delay's pair self-check */
 	u8 id[8];
 	u8 onfi_sig[4];
 	u32 reg_cr, reg_bch_cr, reg_status, reg_int_mask;	/* at probe */
@@ -1256,6 +1534,46 @@ static int ark_bch_correct(struct ark_nfc *nfc, u8 *data, u8 *ecc, struct ark_pa
 /* ---- page access --------------------------------------------------------- */
 
 /*
+ * The read delay's look at the ready bit, after the core's delay
+ * (ARK-RTIMING block). ARK_RD_MEASURE (the core waited 0 us): the bit 1 us
+ * after the command, then polled in 1 us steps up to the stock delay; then
+ * the rest of the stock delay is waited, counted in those steps (each at
+ * least 1 us) and not by the clock, so the data is transferred no earlier
+ * than at ARK_RD_STOCK, whatever the bit said. ready_us: the larger of the
+ * clock (from before the command, an upper bound) and the step count.
+ * ARK_RD_SHORT: one look; busy fails the read (-EBUSY) after a wait of the
+ * stock delay, so that the next command never meets a busy chip.
+ */
+static int ark_rt_hw_ready(struct ark_nfc *nfc, struct ark_page_res *r, ktime_t t0)
+{
+	const void __iomem *st = nfc->regs + ARK_BCH_NAND_STATUS;
+	unsigned int i, waited, stock = nfc->rt.stock_us;
+	s64 us;
+
+	switch (nfc->rt.delay_mode) {
+	case ARK_RD_MEASURE:
+		udelay(1);
+		r->rb_busy = !(readl(st) & ARK_NAND_STATUS_RB);
+		for (i = 0; i < stock && !(readl(st) & ARK_NAND_STATUS_RB); i++)
+			udelay(1);
+		us = ktime_us_delta(ktime_get(), t0);
+		waited = 1 + i;
+		r->rb_late = i >= stock;
+		r->ready_us = us > 999999 ? 999999 : max_t(unsigned int, us < 0 ? 0 : (unsigned int)us, waited);
+		if (waited < stock)
+			udelay(stock - waited);
+		return 0;
+	case ARK_RD_SHORT:
+		if (readl(st) & ARK_NAND_STATUS_RB)
+			return 0;
+		r->not_ready = true;
+		udelay(stock);
+		return -EBUSY;
+	}
+	return 0;
+}
+
+/*
  * 4.19 ark_nand_read_page_syndrome (same order as stock 0x80321fdc): per
  * 1024-byte step, start the decoder, read the data, jump to the step's 13
  * ECC bytes in OOB, read them, collect the verdict, jump back. Then the
@@ -1274,10 +1592,13 @@ static int ark_read_page_ecc(struct ark_nfc *nfc, u8 *buf, u8 *oob, int page,
 	struct nand_chip *chip = &nfc->chip;
 	struct mtd_info *mtd = nand_to_mtd(chip);
 	u8 ecc[ARK_ECC_BYTES];
+	ktime_t t0 = 0;
 	u8 *p = buf;
 	int i, ret, stat;
 
 	memset(r, 0, sizeof(*r));
+	if (nfc->rt.delay_mode == ARK_RD_MEASURE)
+		t0 = ktime_get();
 	ret = nand_read_page_op(chip, page, 0, NULL, 0);
 	if (ret)
 		return ret;
@@ -1286,6 +1607,9 @@ static int ark_read_page_ecc(struct ark_nfc *nfc, u8 *buf, u8 *oob, int page,
 		r->timeout = true;
 		return ret;
 	}
+	ret = ark_rt_hw_ready(nfc, r, t0);
+	if (ret)
+		return ret;
 
 	for (i = 0; i < chip->ecc.steps; i++, p += ARK_ECC_SIZE) {
 		ark_bch_decode_start(nfc);
@@ -1380,6 +1704,13 @@ static int ark_rt_hw_read(struct ark_rt *rt, u8 *buf, u8 *oob, int page, struct 
 	return ark_read_page_ecc(rt_to_nfc(rt), buf, oob, page, r);
 }
 
+/* The core waits chip_delay after 30h (rb_poll=0); ark_rt_hw_ready looks at the bit. */
+static void ark_rt_hw_delay(struct ark_rt *rt, int mode)
+{
+	rt_to_nfc(rt)->chip.legacy.chip_delay = mode == ARK_RD_SHORT ? rt->short_us :
+						mode == ARK_RD_MEASURE ? 0 : rt->stock_us;
+}
+
 /*
  * Only for the self-check, at probe. The query takes and releases the core's
  * lock and deselects the chip; it is selected again for the reads that
@@ -1404,6 +1735,42 @@ static const char * const ark_rt_state_names[] = {
 	[ARK_RT_FAST] = "fast",
 	[ARK_RT_FELL_BACK] = "stock (fell back after a failed read at the fast timing)",
 };
+
+static const char * const ark_dl_state_names[] = {
+	[ARK_DL_STOCK] = "stock (read_delay=stock)",
+	[ARK_DL_CHIP] = "stock (not the chip 01 f1 80 1d)",
+	[ARK_DL_ONFI] = "stock (no ONFI tR from 1 to 25 us)",
+	[ARK_DL_SETUP] = "stock (rb_poll=1 or chip_delay_us not 65)",
+	[ARK_DL_PENDING] = "stock (self-check not run)",
+	[ARK_DL_NO_FAST] = "stock (the fast read timing is not on)",
+	[ARK_DL_RB_UNPROVEN] = "stock (the ready bit did not behave in the timing self-check)",
+	[ARK_DL_CHECK_FAILED] = "stock (pair self-check failed)",
+	[ARK_DL_INCONCLUSIVE] = "stock (pair self-check inconclusive)",
+	[ARK_DL_SHORT] = "short",
+	[ARK_DL_FELL_BACK] = "stock (fell back with the read timing)",
+};
+
+static int ark_dl_describe(struct ark_nfc *nfc, char *b, size_t n)
+{
+	const struct ark_rt *rt = &nfc->rt;
+	int k;
+
+	if (rt->dstate == ARK_DL_SHORT)
+		k = scnprintf(b, n, "%u us (ONFI tR %u + %u) for ECC page reads at the fast timing", rt->short_us,
+			      rt->onfi_tr, ARK_RT_DELAY_MARGIN_US);
+	else
+		k = scnprintf(b, n, "%u us, %s", rt->stock_us, ark_dl_state_names[rt->dstate]);
+	if (rt->rb_reads)
+		k += scnprintf(b + k, n - k, "; ready bit: busy %u/%u, late %u, ready <= %u us", rt->rb_busy,
+			       rt->rb_reads, rt->rb_late, rt->rb_ready_max_us);
+	if (rt->dc_compared || rt->dc_why)
+		k += scnprintf(b + k, n - k, "; pairs: %u pages equal%s%s%s", rt->dc_compared,
+			       rt->dc_why ? ", " : "", rt->dc_why ? rt->dc_why : "",
+			       rt->dc_page >= 0 ? " at page" : "");
+	if (rt->dc_page >= 0)
+		k += scnprintf(b + k, n - k, " %d", rt->dc_page);
+	return k;
+}
 
 /* One line for the kernel log, the same text in debugfs. */
 static int ark_rt_describe(struct ark_nfc *nfc, char *b, size_t n)
@@ -1439,29 +1806,44 @@ static int ark_rt_describe(struct ark_nfc *nfc, char *b, size_t n)
 static void ark_rt_probe(struct ark_nfc *nfc)
 {
 	struct ark_rt *rt = &nfc->rt;
-	char line[200];
+	const struct onfi_params *onfi = nfc->chip.parameters.onfi;
+	const size_t pg = ARK_PAGE_SIZE + ARK_OOB_SIZE;
+	char line[240];
 	ktime_t t0;
 	u8 *buf;
 
+	ark_rt_delay_init(rt, rt_delay_onfi && rt->state == ARK_RT_PENDING, nfc->id, onfi ? onfi->tR : 0,
+			  chip_delay_us, rb_poll);
 	if (rt->state == ARK_RT_PENDING) {
-		buf = kmalloc(2 * (ARK_PAGE_SIZE + ARK_OOB_SIZE), GFP_KERNEL);
+		buf = kmalloc(3 * pg, GFP_KERNEL);
 		if (buf) {
 			t0 = ktime_get();
 			nand_select_target(&nfc->chip, 0);
 			ark_rt_selfcheck(rt, ark_rt_check_pages, ARRAY_SIZE(ark_rt_check_pages),
-					 buf, buf + ARK_PAGE_SIZE + ARK_OOB_SIZE);
-			nand_deselect_target(&nfc->chip);
+					 buf, buf + pg);
 			nfc->rt_check_us = ktime_us_delta(ktime_get(), t0);
+			t0 = ktime_get();
+			ark_rt_delaycheck(rt, ark_rt_check_pages, ARRAY_SIZE(ark_rt_check_pages),
+					  buf, buf + pg, buf + 2 * pg);
+			nand_deselect_target(&nfc->chip);
+			nfc->dl_check_us = ktime_us_delta(ktime_get(), t0);
 			kfree(buf);
 		} else {
 			rt->state = ARK_RT_INCONCLUSIVE;
 		}
 	}
+	if (rt->dstate == ARK_DL_PENDING)
+		rt->dstate = ARK_DL_NO_FAST;	/* the self-checks did not run */
 	ark_rt_describe(nfc, line, sizeof(line));
 	if (rt->state == ARK_RT_CHECK_FAILED || rt->state == ARK_RT_CR_UNEXPECTED)
 		dev_warn(nfc->dev, "read timing: %s\n", line);
 	else
 		dev_info(nfc->dev, "read timing: %s\n", line);
+	ark_dl_describe(nfc, line, sizeof(line));
+	if (rt->dstate == ARK_DL_CHECK_FAILED || rt->dstate == ARK_DL_RB_UNPROVEN)
+		dev_warn(nfc->dev, "read delay: %s (%u us)\n", line, nfc->dl_check_us);
+	else
+		dev_info(nfc->dev, "read delay: %s (%u us)\n", line, nfc->dl_check_us);
 }
 
 static int ark_nand_read_page(struct nand_chip *chip, u8 *buf, int oob_required, int page)
@@ -1913,6 +2295,24 @@ static int ark_nfc_status_show(struct seq_file *s, void *unused)
 		   nfc->rt.fallback_failed);
 	seq_printf(s, "read_timing_fast_pages=%llu\n", nfc->rt.fast_pages);
 	seq_printf(s, "read_timing_cr_writes=%u\n", nfc->rt.cr_writes);
+	{
+		char line[240];
+
+		ark_dl_describe(nfc, line, sizeof(line));
+		seq_printf(s, "read_delay=%s\n", line);
+	}
+	seq_printf(s, "read_delay_asked=%s\n", rt_delay_onfi ? "onfi" : "stock");
+	seq_printf(s, "read_delay_state=%s\n", ark_dl_state_names[nfc->rt.dstate]);
+	seq_printf(s, "read_delay_us=short %u stock %u onfi_tR %u in_force %u\n", nfc->rt.short_us,
+		   nfc->rt.stock_us, nfc->rt.onfi_tr, nfc->chip.legacy.chip_delay);
+	seq_printf(s, "read_delay_ready_bit=reads %u busy %u late %u ready_max_us %u\n", nfc->rt.rb_reads,
+		   nfc->rt.rb_busy, nfc->rt.rb_late, nfc->rt.rb_ready_max_us);
+	seq_printf(s, "read_delay_selfcheck=compared %u blank %u skipped %u similar %u failed_page %d%s%s us %u\n",
+		   nfc->rt.dc_compared, nfc->rt.dc_blank, nfc->rt.dc_skipped, nfc->rt.dc_similar,
+		   nfc->rt.dc_page, nfc->rt.dc_why ? " why " : "", nfc->rt.dc_why ? nfc->rt.dc_why : "",
+		   nfc->dl_check_us);
+	seq_printf(s, "read_delay_short_pages=%llu\n", nfc->rt.short_pages);
+	seq_printf(s, "read_delay_writes=%u\n", nfc->rt.delay_writes);
 	seq_printf(s, "pages_read=%llu\n", st->pages_read);
 	seq_printf(s, "dirty_pages=%llu\n", st->dirty_pages);
 	seq_printf(s, "corrected_bits=%llu\n", st->corrected_bits);

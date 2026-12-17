@@ -98,7 +98,18 @@ class GateSim:
         self.stop = False
         os.mkfifo(path)
         threading.Thread(target=self.serve, daemon=True).start()
-        threading.Thread(target=self.reader, daemon=True).start()
+        self.reading = threading.Thread(target=self.reader, daemon=True)
+        self.reading.start()
+
+    def finish(self):
+        """Stop the reader before the pty is closed. Its fd number is free again once closed:
+        a reader still in its loop would then read from whatever the next open got that
+        number, such as the stdout pipe of the next subprocess (seen in CI: the next dry
+        run's output went missing)."""
+        self.stop = True
+        self.reading.join(5)
+        if self.reading.is_alive():
+            raise RuntimeError("GateSim reader did not stop")
 
     def pump(self):
         while True:
@@ -262,7 +273,7 @@ def main():
         time.sleep(0.3)
         with sim.lock:
             sim.pump()
-        sim.stop = True
+        sim.finish()
         os.close(master)
         os.close(slave)
         return p.returncode, out, err, sim
@@ -324,7 +335,7 @@ def main():
         time.sleep(0.3)
         with sim.lock:
             sim.pump()
-        sim.stop = True
+        sim.finish()
         os.close(master)
         os.close(slave)
         return p.returncode, out, err, sim

@@ -16,7 +16,12 @@
 > new `branding/bootlogo.jpg` is 10,611 bytes (`3b721bee…`); the next NAND root moves a flash
 > state's `var/lib/openmmi/*.conf` to `var/lib/openp2000/` once (`install/nand-root.sh` state_migrate).
 
-## OpenP2000 0.5.0-alpha.speedtest1, speed test build (built 2026-12-18; NOT run on the car)
+## OpenP2000 0.5.0-alpha.speedtest1, speed test build (built 2026-12-18; works on the car)
+
+**On the car (2026-12-18, flashed from a stick).** The owner reports that it works. One logged
+cold start: pair-verify 0.18 s instead of 2.15-2.8 s, first video frame at the decoder at 27.95 s
+of kernel time. Details: `research/boot-next-20261218.md`. Wired CarPlay, pairing a new phone,
+calls and the reverse view were not reported separately.
 
 Built from: `release/build-release.sh` of commit `e5522fb0` (branch `perf/boot-next`), Apple
 Silicon Mac, Docker Desktop arm64, 1,327 s, exit 0, every gate passed (`check-ubi.py` 50 ok).

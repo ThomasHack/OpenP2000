@@ -136,7 +136,9 @@ diag_cpu() {
 		[ -r "$DIAG_PROC/pressure/$dc_p" ] && { echo "== pressure $dc_p"; cat "$DIAG_PROC/pressure/$dc_p"; }
 	done
 	[ -d "$DIAG_DIR" ] || diag_init
-	for dc_f in "$DIAG_PROC"/[0-9]*/task/[0-9]*/stat; do
+	# per thread (task/*/stat), and per process (*/stat: its own time with its ended threads,
+	# and its reaped children's, which is where the CPU of every program that has exited is)
+	for dc_f in "$DIAG_PROC"/[0-9]*/stat "$DIAG_PROC"/[0-9]*/task/[0-9]*/stat; do
 		read -r dc_l 2>/dev/null < "$dc_f" || continue
 		echo "$dc_f $dc_l"
 	done | awk -v up="$dc_up" '
@@ -149,6 +151,7 @@ diag_cpu() {
 		nf = split(substr(s, RSTART + RLENGTH), r, " ")
 		if (nf < 12) next
 		t = r[11] + r[12]
+		if (a[n - 2] != "task") { if (nf >= 14) { own[tid] = t; kids[tid] = r[13] + r[14]; oname[tid] = comm }; next }
 		if (tid == tgid) pname[tgid] = comm
 		pt[tgid] += t; pmj[tgid] += r[9]; pmn[tgid] += r[7]
 		tt[tid] = t; tmj[tid] = r[9]; tcomm[tid] = comm; tpid[tid] = tgid
@@ -157,11 +160,21 @@ diag_cpu() {
 		d = up * 100; if (d < 1) d = 1
 		for (g in pt) printf "P %09d %5.1f%% %d %d %d %s\n", pt[g], pt[g] * 100 / d, pt[g], pmj[g], pmn[g], (g in pname ? pname[g] : "?")
 		for (i in tt) printf "T %09d %5.1f%% %d %d %s %s (%s)\n", tt[i], tt[i] * 100 / d, tt[i], tmj[i], i, tcomm[i], (tpid[i] in pname ? pname[tpid[i]] : "?")
+		for (g in own) {
+			e = own[g] - pt[g]; if (e < 0) e = 0
+			live += pt[g]; ended += e; reaped += kids[g]
+			if (e + kids[g] > 0) printf "C %09d %d %d %s %s\n", e + kids[g], kids[g], e, g, oname[g]
+		}
+		printf "S live threads %d, ended threads of live processes %d, reaped children %d\n", live, ended, reaped
 	}' > "$DIAG_DIR/.cpu" 2>/dev/null
 	echo "== processes by CPU (pct of the boot so far, ticks, major faults, minor faults, name)"
 	grep '^P ' "$DIAG_DIR/.cpu" | sort -r | sed -n "1,${DIAG_TOP}s/^P [0-9]* //p"
 	echo "== threads by CPU (pct, ticks, major faults, tid, name (process))"
 	grep '^T ' "$DIAG_DIR/.cpu" | sort -r | sed -n "1,${DIAG_TOP}s/^T [0-9]* //p"
+	# what no live thread shows: programs that have exited (in their parent's reaped children;
+	# orphans in init's) and threads that have ended (ticks)
+	echo "== cpu not in a live thread ($(sed -n 's/^S //p' "$DIAG_DIR/.cpu")); by process: reaped children, ended threads, pid, name"
+	grep '^C ' "$DIAG_DIR/.cpu" | sort -r | sed -n "1,${DIAG_TOP}s/^C [0-9]* //p"
 	rm -f "$DIAG_DIR/.cpu"
 }
 

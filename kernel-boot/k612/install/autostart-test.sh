@@ -265,6 +265,12 @@ grep -q "^1.0 audio-wait adapter up after " "$U/run/status" && [ "$(polls_before
 fresh; echo "$PUBLISHED" > "$U/state/log-at-2"; run "$LOGPOLL"
 grep -q "^1.0 audio-wait livi + 8.0 s after " "$U/run/status" && grep -q "^1.0 services-audio ok$" "$U/run/status" &&
 	ok "the Bonjour line alone does not start audio; the livi + 8 s cap still does" || bad "published alone: $(tr '\n' '|' < "$U/run/status")"
+# core's log is read only once LIVI's start is recorded (carplay start returns after poll 5 here)
+fresh; echo "$ADAPTER" > "$U/state/log-at-1"; run "$LOGPOLL
+in_root() { rec \"ROOT \$*\"; case \"\$*\" in \"openp2000-carplay start\") w=0; while [ \"\$(wc -l < \"\$U/run/clock\" 2>/dev/null || echo 0)\" -lt 5 ] && [ \$w -lt 100 ]; do sleep 0.05; w=\$((w + 1)); done; : > \"\$U/state/livi\" ;; esac; }"
+grep -q "^1.0 audio-wait adapter up after " "$U/run/status" && [ "$(polls_before_audio)" -ge 5 ] &&
+	ok "core's log is not read before LIVI's start is recorded; then its adapter line counts" ||
+	bad "log read before LIVI's start: $(polls_before_audio) polls, $(tr '\n' '|' < "$U/run/status")"
 fresh; echo "$CONNECTED" > "$U/state/log-at-3"; run "$LOGPOLL"
 grep -q "^1.0 audio-wait adapter up after " "$U/run/status" && ok "without the adapter line, the phone's connect starts audio" || bad "connect: $(tr '\n' '|' < "$U/run/status")"
 fresh; echo "$SESSION" > "$U/state/log-at-3"; run "$LOGPOLL"

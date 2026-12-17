@@ -30,10 +30,12 @@
 #               10 ms low, 300 ms settle), exactly as at boot. GPIO 117 is
 #               never touched directly (the glue owns it).
 #
-# Bounded: WW_MAX_ACTIONS (6) steps per boot in all, at most WW_MAX_USB (2) of
-# them step 4. When every step that applies has been tried, the next round
-# starts WW_RETRY_S (60 s) later at the earliest; once the cap is reached the
-# watcher only records state changes. Steps 1 and 2 never run while init's
+# Bounded: WW_MAX_ACTIONS (6) steps in one budget, at most WW_MAX_USB (2) of
+# them step 4; a budget lasts until WW_HEAL_S (600 s) after its last step, or
+# after the cap was reached (see the end of this comment). When every step
+# that applies has been tried, the next round starts WW_RETRY_S (60 s) later
+# at the earliest; once the cap is reached the watcher only records state
+# changes until the budget is fresh. Steps 1 and 2 never run while init's
 # own network start is still running (it would race them); steps 3 and 4
 # may (they only make the wlan0 it waits for appear). Nothing here writes
 # NAND or sends anything to the MCU. After a recovery, if the autostart had
@@ -70,6 +72,32 @@
 # joined, no session). No step is taken for it: a drive without the phone looks
 # the same. A station = an AP-STA-CONNECTED line in hostapd's log or a
 # complete ARP entry on wlan0.
+#
+# Up, but deaf (ww_radio_check, 2026-12-17): the checks above can all pass
+# while the radio receives nothing. rtw88 lost a receive URB on every USB
+# error and, with four of them gone, the chip still beaconed, hostapd ran and
+# wlan0 was up, but no phone could join (seen on the car: wireless CarPlay
+# and SSH gone until a reset, wired CarPlay fine). Kernel patch 0016 now
+# submits such URBs again; this is the watcher's side. Every period while
+# healthy, two signs are checked (reads only):
+#   rxerr  patch 0016's "rx: urb error ... (N so far)" count still rising
+#          after WW_RXERR_CHECKS checks in a row: the retries do not get
+#          through;
+#   deaf   a phone connected over Bluetooth (LIVI's "phone connected") and in
+#          WW_DEAF_S no station joined, no CarPlay session started and no
+#          station is in wlan0's ARP table, with no Apple device on a USB
+#          port (a wired session keeps the phone off the Wi-Fi). Once per
+#          Bluetooth connection.
+# Either takes step 3 (rtw88 unbound and bound, a new wlan0, the network step)
+# from the same budget, after a "radio" history line and record (with the
+# filtered kernel log) in the flash state.
+#
+# The budget is not for the whole boot any more: WW_HEAL_S (600 s) after the
+# last step gives a fresh one, and WW_HEAL_S after the cap was
+# reached the steps are tried again, so a unit that is never switched off is
+# not left without Wi-Fi for good. hostapd, udhcpd and the watcher are kept
+# out of the OOM killer's way (oom_score_adj -1000): nothing but the watcher
+# restarts them.
 
 # ---- PARAMETERS ---------------------------------------------------------------
 WW_DEADLINE_S=${WW_DEADLINE_S:-30}
@@ -99,10 +127,14 @@ WW_NETSTUCK_S=${WW_NETSTUCK_S:-60}	# init's network start running this long: stu
 WW_SESSION_S=${WW_SESSION_S:-240}	# no CarPlay session by then: recorded (no step)
 WW_ROOT=${WW_ROOT:-/newroot}		# the Debian root (LIVI's core log in its /tmp)
 WW_PROC=${WW_PROC:-/proc}
+WW_RXERR_CHECKS=${WW_RXERR_CHECKS:-3}	# receive errors still rising after this many checks: rxerr
+WW_DEAF_S=${WW_DEAF_S:-90}		# a phone on Bluetooth this long, nothing on the Wi-Fi: deaf
+WW_HEAL_S=${WW_HEAL_S:-600}		# healthy this long after the last step (or after the cap): a fresh budget
 # ---------------------------------------------------------------------------------
 
 ww_actions=0 ww_usb=0 ww_step=0 ww_gave_up= ww_last= ww_livi_done= ww_retry_at=0 ww_net_before=0
 ww_netwait_at= ww_unstuck= ww_pers= ww_before=0 ww_sess_done=
+ww_nact=0 ww_act_at=0 ww_gave_at=0 ww_rx_last=0 ww_rx_up=0 ww_bt_n= ww_bt_at= ww_bt_sta=0 ww_bt_ses=0 ww_sta_prev=0 ww_ses_prev=0 ww_self= ww_core_size= ww_cp=0 ww_cs=0
 
 ww_up() { wv_u=; read -r wv_u _ 2>/dev/null < /proc/uptime; echo "${wv_u%%.*}"; }
 ww_log() { diag_note "wifi: $*"; }
@@ -225,6 +257,10 @@ ww_core_has() { cat "$WW_ROOT/tmp/livi-core.log.1" "$WW_ROOT/tmp/livi-core.log" 
 # a station joined the access point at some time this boot
 ww_sta_seen() {
 	grep -q 'AP-STA-CONNECTED' "$WW_LOGS/hostapd.log" 2>/dev/null && return 0
+	ww_sta_arp
+}
+# a complete ARP entry on wlan0 now (a station that talked to the unit lately)
+ww_sta_arp() {
 	[ -r "$WW_PROC/net/arp" ] || return 1
 	while read -r wv_a wv_b wv_f wv_c wv_d wv_e; do
 		[ "$wv_e" = wlan0 ] && [ "$wv_f" != 0x0 ] && return 0
@@ -242,6 +278,102 @@ ww_session_check() {
 	ww_log "access point up, but no CarPlay session $WW_SESSION_S s after the start: $wv_w (recorded; no step)"
 	type bl_event > /dev/null 2>&1 || return 0
 	bl_event nosession "$(ww_up)" "$ww_actions" "$ww_usb" "$wv_k" "$wv_w"
+	return 0
+}
+
+# ---- the radio itself (see the top: rxerr, deaf) -------------------------------------
+# the count in patch 0016's newest receive error line (0 without one)
+ww_rxerr_n() {
+	wv_n=$(dmesg 2>/dev/null | grep -a -o 'rx: urb error [-0-9]*, submitted again ([0-9]* so far)' | tail -n 1 | sed 's/.*(\([0-9]*\) so far)/\1/')
+	echo "${wv_n:-0}"
+}
+# ww_core_counts: sets ww_cp and ww_cs, the "phone connected" and "active
+# session" lines in LIVI's core log, in one pass, and only when the log's size
+# changed (it is only rotated when core starts, so it grows during a drive)
+ww_core_counts() {
+	wv_z=$(ls -l "$WW_ROOT/tmp/livi-core.log.1" "$WW_ROOT/tmp/livi-core.log" 2>/dev/null | awk '{ n += $5 } END { print n + 0 }')
+	[ "$wv_z" = "$ww_core_size" ] && return 0
+	ww_core_size=$wv_z
+	set -- $(cat "$WW_ROOT/tmp/livi-core.log.1" "$WW_ROOT/tmp/livi-core.log" 2>/dev/null |
+		awk '/phone connected/ { p++ } /active session/ { s++ } END { print p + 0, s + 0 }')
+	ww_cp=${1:-0} ww_cs=${2:-0}
+}
+ww_sta_count() { wv_c=$(grep -c 'AP-STA-CONNECTED' "$WW_LOGS/hostapd.log" 2>/dev/null); echo "${wv_c:-0}"; }
+# an Apple device on any USB port (a phone in wired CarPlay does not join the Wi-Fi)
+ww_wired_phone() {
+	for wv_v in "$WW_SYS"/bus/usb/devices/*/idVendor; do
+		[ "$(ww_read "$wv_v")" = 05ac ] && return 0
+	done
+	return 1
+}
+# ww_radio_check: with the access point healthy. 0 = nothing seen; 1 = the
+# radio looks deaf, ww_cause (rxerr or deaf) and ww_why set.
+ww_radio_check() {
+	wv_n=$(ww_rxerr_n)
+	if [ "$wv_n" -gt "$ww_rx_last" ]; then ww_rx_up=$((ww_rx_up + 1)); else ww_rx_up=0; fi
+	ww_rx_last=$wv_n
+	if [ "$ww_rx_up" -ge "$WW_RXERR_CHECKS" ]; then
+		ww_rx_up=0
+		ww_cause=rxerr ww_why="the Wi-Fi chip's receive keeps failing ($wv_n USB receive errors so far, still rising after $WW_RXERR_CHECKS checks)"
+		return 1
+	fi
+	# a new Bluetooth connection: from now, against the stations and sessions
+	# as of the check before (the phone may have joined, and its session
+	# started, since then)
+	ww_core_counts
+	wv_s=$ww_sta_prev wv_e=$ww_ses_prev
+	ww_sta_prev=$(ww_sta_count) ww_ses_prev=$ww_cs
+	if [ "$ww_cp" != "${ww_bt_n:-0}" ]; then
+		ww_bt_n=$ww_cp ww_bt_at=$(ww_up) ww_bt_sta=$wv_s ww_bt_ses=$wv_e
+		return 0
+	fi
+	[ -n "$ww_bt_at" ] && [ $(($(ww_up) - ww_bt_at)) -ge "$WW_DEAF_S" ] || return 0
+	wv_at=$ww_bt_at; ww_bt_at=
+	[ "$ww_sta_prev" = "$ww_bt_sta" ] && [ "$ww_cs" = "$ww_bt_ses" ] && ! ww_sta_arp || return 0
+	if ww_wired_phone; then
+		ww_log "a phone connected over Bluetooth at $wv_at s and none joined the access point, but an Apple device is on USB (wired): no step"
+		return 0
+	fi
+	ww_cause=deaf ww_why="a phone connected over Bluetooth at $wv_at s and none joined the access point in $WW_DEAF_S s"
+	return 1
+}
+# ww_radio_step: step 3 for rxerr/deaf, within the budget; the main loop's
+# ladder takes over if the access point is not healthy after it.
+ww_radio_step() {
+	ww_note_state
+	if [ -n "$ww_gave_up" ] || [ "$ww_actions" -ge "$WW_MAX_ACTIONS" ]; then
+		ww_log "cause '$ww_cause': $ww_why; no step (the cap of $WW_MAX_ACTIONS steps is reached)"; return 1
+	fi
+	if ww_off; then ww_log "cause '$ww_cause': $ww_why; recovery off (p2000-wifi-watch.off)"; return 1; fi
+	ww_persist radio
+	ww_status "recovering: step 3 for $ww_cause ($ww_actions/$WW_MAX_ACTIONS steps, $ww_usb usb1)"
+	ww_act 3
+	wv_i=0
+	while [ "$wv_i" -lt "$WW_SETTLE_S" ]; do
+		ww_classify && { ww_log "access point back after step 3 at $(ww_up) s"; say "wifi: access point back after recovery step 3"; return 0; }
+		sleep 1; wv_i=$((wv_i + 1))
+	done
+	ww_log "not healthy after step 3: $ww_cause ($ww_why)"
+	return 1
+}
+# ww_heal: a fresh budget WW_HEAL_S after the last step (or WW_HEAL_S after
+# the cap was reached): at most WW_MAX_ACTIONS steps in any WW_HEAL_S or so.
+ww_heal() {
+	if [ -n "$ww_gave_up" ]; then
+		[ $(($(ww_up) - ww_gave_at)) -ge "$WW_HEAL_S" ] || return 0
+		ww_log "the cap was reached at $ww_gave_at s: steps are tried again with a fresh budget"
+	else
+		[ "$ww_actions" -gt 0 ] && [ $(($(ww_up) - ww_act_at)) -ge "$WW_HEAL_S" ] || return 0
+		ww_log "$WW_HEAL_S s after the last step: a fresh budget ($ww_actions steps, $ww_usb usb1 taken before)"
+	fi
+	ww_actions=0 ww_usb=0 ww_gave_up= ww_retry_at=0
+}
+# hostapd, udhcpd and the watcher: oom_score_adj -1000 (see the top)
+ww_protect() {
+	for wv_q in $(pidof hostapd) $(pidof udhcpd) $ww_self; do
+		wv_f=$WW_PROC/$wv_q/oom_score_adj
+		[ -f "$wv_f" ] && [ "$(ww_read "$wv_f")" != -1000 ] && echo -1000 > "$wv_f" 2>/dev/null
+	done
 	return 0
 }
 
@@ -354,9 +486,9 @@ ww_step_usb() {
 
 # ww_act STEP: one step, counted; logged with the kernel log before it.
 ww_act() {
-	ww_actions=$((ww_actions + 1))
+	ww_actions=$((ww_actions + 1)) ww_nact=$((ww_nact + 1)) ww_act_at=$(ww_up)
 	ww_net_before=0; [ -f "$WW_RUN/p2000-net.status" ] && ww_net_before=1
-	diag_snap "before-step-$ww_actions-$1"
+	diag_snap "before-step-$ww_nact-$1"
 	ww_log "action $ww_actions/$WW_MAX_ACTIONS at $(ww_up) s: step $1 for '$ww_cause' ($ww_why)"
 	say "wifi: $ww_why; recovery step $1 ($ww_actions of at most $WW_MAX_ACTIONS)"
 	case $1 in
@@ -388,7 +520,7 @@ ww_recover() {
 			return 1
 		fi
 		if [ "$ww_actions" -ge "$WW_MAX_ACTIONS" ]; then
-			ww_gave_up="the cap of $WW_MAX_ACTIONS steps is reached"; break
+			ww_gave_up="the cap of $WW_MAX_ACTIONS steps is reached" ww_gave_at=$(ww_up); break
 		fi
 		if ww_off; then ww_log "cause '$ww_cause': $ww_why; recovery off (p2000-wifi-watch.off)"; return 1; fi
 		ww_step=$wv_s
@@ -438,6 +570,7 @@ ww_persist_round() {
 
 wifi_watch() {
 	ww_status "booting"
+	read -r ww_self _ 2>/dev/null < "$WW_PROC/self/stat"
 	# boot: reads only, until healthy or the deadline
 	while ! ww_classify && [ "$(ww_up)" -lt "$WW_DEADLINE_S" ]; do
 		ww_note_state; sleep "$WW_BOOT_POLL_S"
@@ -472,8 +605,10 @@ wifi_watch() {
 		elif [ "$ww_cause" = ok ]; then ww_status "ok at $(ww_up) s ($ww_actions steps taken)"
 		else ww_status "not ok: $ww_cause ($ww_why)"; fi
 		sleep "$WW_PERIOD_S"
+		ww_heal
 		if ww_classify; then
-			wv_bad=0; ww_note_state; ww_livi; ww_session_check
+			wv_bad=0; ww_note_state; ww_livi; ww_session_check; ww_protect
+			if ! ww_radio_check; then ww_radio_step; continue; fi
 			# up by itself after a failure that was recorded
 			case $ww_pers in ok | recovered) ;; *) ww_persist recovered ;; esac
 			continue

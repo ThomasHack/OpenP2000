@@ -13,6 +13,58 @@ the About page shows `0.3.0-alpha`. An empty `release/STAGE` ends that.
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.5.0 (2026-12-17)
+
+Third alpha release: phones pair from the screen again, SSH access no longer
+hangs, and the Wi-Fi recovers by itself when it stops taking connections.
+**P2000 only; never install on a P3000 (green case).** Experimental, at your
+own risk: read
+[docs/SAFETY.md](https://github.com/gozmanyoni/OpenP2000/blob/main/docs/SAFETY.md)
+and keep a recovery stick ready. On the car (17 December 2026): pairing
+from the prompt, the prompt over any page, the SSH fix, the faster flash
+reads and wireless CarPlay after a cold start with the camera scan off. The
+Wi-Fi fixes are built and tested offline; the failure they address has not
+come back yet, so they are not confirmed. Each item says how far it was
+tested.
+
+- **Wi-Fi that stops taking connections until a reset.** The Wi-Fi driver
+  dropped a receive request on every USB error, and four of them left the
+  radio deaf: wireless CarPlay and SSH were gone while the access point
+  still looked up (seen on the car, no logs). Kernel patch 0016 submits
+  such requests again. The Wi-Fi watcher now also checks the radio itself:
+  receive errors that keep rising, or a phone on Bluetooth that nothing
+  joins within 90 s, rebind the driver. Its step budget is fresh again
+  600 s after the last step instead of once per boot, and hostapd and
+  udhcpd are protected from the out-of-memory killer. Built and tested
+  offline, not yet confirmed on the car
+  (`kernel-boot/k612/research/wifi-deaf-20261217.md`).
+
+- **Faster flash reads at start.** The flash controller ran at its slowest
+  read setting. On the car, a test program read the flash twice as fast with
+  shorter settings and no errors (one run, one temperature). The driver now
+  uses a setting one step slower than the fastest one tested (about 1.9
+  times the old speed). It first compares a few pages at both speeds; if a
+  fast read ever fails, it reads the page again the old way and stays there
+  until the next start. Writing is unchanged. The expected gain is 2 to 4 s
+  to the first CarPlay picture, calculated. On the car the self-check
+  passed and the faster setting was in force on two cold starts, with no
+  fallback; start-up finished in about 21-22 s against about 30 s on the
+  build before (two starts against one, not a controlled measurement, and
+  the camera scan was also off)
+  (`kernel-boot/k612/research/nand-read-timing-20261217.md`).
+
+- **No camera scan.** LIVI looked for cameras when CarPlay started and again
+  every 3 s. The unit's reverse camera never shows up there (it has its own
+  driver and view), so the scan is switched off (`LIVI_CAMERAS=0`, LIVI fork
+  patch 0019). The reverse view is unchanged. The media host is still
+  started at the same moment: in the first 0.5.0 candidate it started only
+  when a phone's video arrived, too late, so wireless CarPlay showed no
+  picture after a cold start until the phone's Bluetooth was switched off and
+  on (seen on the car). With the fix, wireless CarPlay connects by itself
+  after a cold start: confirmed on the car.
+
 - **Pairing a phone from the screen.** 0.4.0-alpha had no pairing prompt:
   the unit declined every pairing request after 10 s, so a new phone, or a
   phone that had paired with the original system in between, could not
@@ -20,13 +72,14 @@ the About page shows `0.3.0-alpha`. An empty `release/STAGE` ends that.
   Pair (knob, Back declines, touch). The unit waits 25 s for the answer,
   keeps the phone's link up while it pairs, and pages a phone that keeps
   failing less often (a mitigation for the Bluetooth controller that once
-  stopped taking connections). LIVI fork patch 0018. Built and tested
-  offline, not yet confirmed on the car.
+  stopped taking connections). LIVI fork patch 0018. Pairing from the
+  prompt is confirmed on the car. The first build showed the prompt only
+  once Settings was opened; it now opens over any page (confirmed on the
+  car).
 
 - **SSH access no longer stays on "working".** Switching SSH on left the
   page waiting for good, because the SSH server kept the helper's output
-  open. Fixed in the helper and in the page. Built and tested offline, not
-  yet confirmed on the car.
+  open. Fixed in the helper and in the page. Confirmed on the car.
 
 - **Findings from the round trip through the original system**
   (`kernel-boot/k612/research/stock-round-trip-20261217.md`): the state

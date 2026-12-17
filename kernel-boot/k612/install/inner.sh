@@ -356,6 +356,15 @@ if [ "$VARIANT" = nand ]; then
   gcc -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-unused-function -o /tmp/wguard-test /tmp/wguard-test.c ||
     die "nand/wguard-test.c does not build"
   /tmp/wguard-test selftest > $OUTD/wguard-test.txt 2>&1 || { cat $OUTD/wguard-test.txt >&2; die "the NAND write guard test failed"; }
+  # The read timing (nand/read-timing-test.sh): its block, extracted unchanged, against a simulated controller.
+  sed -n '/ARK-RTIMING-BEGIN/,/ARK-RTIMING-END/p' /k612/nand/ark_nand_ro.c > /tmp/rtiming.inc
+  grep -E '^#define (ARK_PAGE_SIZE|ARK_OOB_SIZE|ARK_NAND_CR_STOCK)[[:space:]]' /k612/nand/ark_nand_ro.c > /tmp/rtiming-defs.inc
+  [ "$(grep -c ARK-RTIMING- /tmp/rtiming.inc)" = 2 ] && [ "$(wc -l < /tmp/rtiming-defs.inc)" = 3 ] ||
+    die "ark_nand_ro.c: the read timing block or its constants are missing"
+  cp /k612/nand/read-timing-test.c /tmp/read-timing-test.c
+  gcc -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-unused-function -fno-strict-aliasing -o /tmp/read-timing-test /tmp/read-timing-test.c ||
+    die "nand/read-timing-test.c does not build"
+  /tmp/read-timing-test > $OUTD/read-timing-test.txt 2>&1 || { cat $OUTD/read-timing-test.txt >&2; die "the NAND read timing test failed"; }
   grep -q "^file /init $O/p2000-initramfs/init-nand 0755 0 0\$" "$O/initramfs-install-base.list" &&
     grep -q '^file /bin/p2000-autostart /k612/install/p2000-autostart-nand 0755 0 0$' "$O/initramfs-install-base.list" &&
     grep -q '^file /lib/p2000/p2000-autostart-install.sh /k612/install/p2000-autostart 0644 0 0$' "$O/initramfs-install-base.list" &&

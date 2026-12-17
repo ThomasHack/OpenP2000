@@ -224,6 +224,37 @@ before_done() { mcu_ready_collect; }
 # the spike kernel whose hash install/build.sh pins (BASE).
 now() { read -r u_ _ < /proc/uptime; echo "$u_"; }
 
+# The audio wait (the shared audio_start with one line changed: its trigger). The shared one
+# waits for '\[helperd\] adapter .* up' or 'published _airplay\._tcp'. Core's log has the
+# helper's line as "[helper] [helper] adapter <address> up (RFCOMM ch 3)" (core's prefix, then
+# the helper's own), so the first pattern never matched and PipeWire's start (2.2-3.9 s, about
+# 3.6 s of CPU) began at the Bonjour line, 1.3-2.0 s before the adapter was up, in the middle of
+# its profile registration and power-up (car logs 2026-12-17/18, run5: published 17.08, audio
+# start 17.91, adapter up 18.69, audio up 21.84). Here: the adapter up, or, should that line be
+# missing, the phone's Bluetooth connect or a session (wired too). The caps stay: livi + 8 s and
+# 20 s after services-bt, so audio always starts. research/boot-btwait-20261218.md.
+AUDIO_TRIGGER='\] adapter [^ ]+ up \(RFCOMM|\] phone connected |\] active session'
+audio_start() {
+	rm -f "$AUDIO_RC"
+	( t0=$(clock_ds)
+	  arc=0; load_group "$AUDIO_GROUP" || arc=1
+	  wn=0 why=
+	  while :; do
+		  l=$(livi_state) t=$(clock_ds)
+		  if [ "$l" = no ]; then why="no livi"
+		  elif core_log_has "$AUDIO_TRIGGER"; then why="adapter up"
+		  elif [ $((t - t0)) -ge "$AUDIO_CAP" ]; then why="cap $(ds_fmt "$AUDIO_CAP") s"
+		  elif [ -n "$l" ] && [ $((t - l)) -ge "$AUDIO_AFTER_LIVI" ]; then why="livi + $(ds_fmt "$AUDIO_AFTER_LIVI") s"
+		  elif [ "$wn" -ge 100 ]; then why="poll limit"
+		  fi
+		  [ -z "$why" ] || break
+		  poll_pause; wn=$((wn + 1))
+	  done
+	  mark audio-wait "$why after $(ds_fmt $(($(clock_ds) - t0))) s"
+	  in_root openp2000-services start audio > /dev/null 2>&1; echo "$arc $?" > "$AUDIO_RC" ) &
+	audio_pid=$!
+}
+
 # The shared main() runs these right after its "start" line (status file
 # fresh, lock taken); the shared mark() with that one hook added.
 mark() {

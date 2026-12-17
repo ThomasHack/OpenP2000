@@ -221,6 +221,46 @@ mount -t ubifs -o sync ubi2:p2000-state /s && echo x > /s/x && umount /s && ok "
 others_same
 unload
 
+# an erase-counter header with data behind it and no layout volume: foreign, never erased
+# (the whole-block read that decides it runs after the scan since 2026-12-18)
+SC=blankdata
+load
+dd if=/img/ec-only.page of=/dev/$(mt inject) bs=2048 seek=$((3 * 64)) count=1 2>/dev/null
+dd if=/img/foreign.page of=/dev/$(mt inject) bs=2048 seek=$((3 * 64 + 40)) count=1 2>/dev/null
+h1=$(statehash); w1=$(wear)
+tool check p2000-state; rc=$?
+[ $rc = 5 ] && grep -q "24 erased, 1 UBI, 0 UBI header only" /tmp/tool.out && ! grep -q "not read whole" /tmp/tool.out &&
+	ok "check: an EC header with data behind it (page 40), no layout volume: foreign, the block read whole" || bad "check rc $rc"
+tool up p2000-state 2 p2000-state; rc=$?
+[ $rc = 5 ] && [ ! -e /sys/class/ubi/ubi2 ] && [ "$(statehash)" = "$h1" ] && [ "$(wear)" = "$w1" ] &&
+	ok "up: refused, nothing attached, written or erased" || bad "up rc $rc"
+others_same
+unload
+
+# our flash state: the verdict comes from the layout volume; the free PEBs (EC header only)
+# are not read whole, and data behind one does not change the verdict (it did not before either)
+SC=oursfree
+load
+tool up p2000-state 2 p2000-state > /dev/null && p2000-statefs detach 2 > /dev/null
+tool check p2000-state; rc=$?
+n=$(sed -n 's/.* \([0-9]*\) UBI header only.*/\1/p' /tmp/tool.out)
+[ $rc = 0 ] && [ -n "$n" ] && [ "$n" -gt 0 ] && grep -q "; $n of the header-only blocks not read whole (the layout volume decides)" /tmp/tool.out &&
+	ok "check: ours, $n free PEBs not read whole" || bad "check rc $rc"
+fb=
+b=0; while [ $b -lt 25 ]; do
+	m=$(dd if=/dev/$(mt p2000-state)ro bs=2048 skip=$((b * 64)) count=1 2>/dev/null | head -c 4)
+	v=$(dd if=/dev/$(mt p2000-state)ro bs=2048 skip=$((b * 64 + 1)) count=1 2>/dev/null | tr -d '\377' | wc -c)
+	[ "$m" = "UBI#" ] && [ "$v" = 0 ] && { fb=$b; break; }
+	b=$((b + 1))
+done
+[ -n "$fb" ] && dd if=/img/foreign.page of=/dev/$(mt inject) bs=2048 seek=$((fb * 64 + 40)) count=1 2>/dev/null
+h1=$(statehash)
+tool check p2000-state; rc=$?
+[ -n "$fb" ] && [ $rc = 0 ] && grep -q "volumes \[p2000-state\]" /tmp/tool.out && [ "$(statehash)" = "$h1" ] &&
+	ok "check: data behind free PEB $fb's EC header: still ours (as before: the layout volume decides), nothing written" || bad "check rc $rc fb $fb"
+others_same
+unload
+
 # ---- a cut between the first format and the volume -----------------------------------------
 SC=novol
 load

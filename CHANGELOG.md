@@ -20,13 +20,14 @@ the About page shows `0.3.0-alpha`. An empty `release/STAGE` ends that.
   Pair (knob, Back declines, touch). The unit waits 25 s for the answer,
   keeps the phone's link up while it pairs, and pages a phone that keeps
   failing less often (a mitigation for the Bluetooth controller that once
-  stopped taking connections). LIVI fork patch 0018. Built and tested
-  offline, not yet confirmed on the car.
+  stopped taking connections). LIVI fork patch 0018. Pairing from the
+  prompt is confirmed on the car. The first build showed the prompt only
+  once Settings was opened; it now opens over any page (built, not yet
+  confirmed on the car).
 
 - **SSH access no longer stays on "working".** Switching SSH on left the
   page waiting for good, because the SSH server kept the helper's output
-  open. Fixed in the helper and in the page. Built and tested offline, not
-  yet confirmed on the car.
+  open. Fixed in the helper and in the page. Confirmed on the car.
 
 - **Findings from the round trip through the original system**
   (`kernel-boot/k612/research/stock-round-trip-20261217.md`): the state

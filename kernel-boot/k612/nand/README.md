@@ -65,6 +65,7 @@ Load order: `mtd.ko`, `nandcore.ko`, `nand.ko`, `ark_nand_ro.ko`.
 | `chip_delay_us` | 65 | the delay for `rb_poll=0` |
 | `init_regs` | 0 | 1: write stock's `NAND_CR = 0x006fffff` and `BCH_INT_MASK = 0xf` at probe; 0: keep what the previous kernel left and warn if `NAND_CR` differs |
 | `read_timing` | `5,4` built in, `stock` as a module | `RD_TRP,RD_TREH` for ECC page reads, from `4,3` to `15,15`, or `stock` (= `15,15`); anything else is refused and means stock. Read-only after boot (0444). Used only if `NAND_CR` is exactly `0x006fffff` at probe and the self-check passes; see "Read timing" below. Not on the install-nand command line: the built-in default applies |
+| `read_delay` | `onfi` built in, `stock` as a module | the delay after the read command for ECC page reads at the fast read timing: `onfi` = the chip's ONFI tR + 10 us (35 us for tR 25), only for READID `01 f1 80 1d` with tR 1..25, `rb_poll=0`, `chip_delay_us=65`, and after its own self-check; `stock` = 65 us. Anything else is refused and means stock. See "Read delay" below |
 
 Results: kernel log, and `/sys/kernel/debug/ark_nand_ro/status` (ID, register
 values at probe and now, geometry, `mtd->ecc_stats`, and the driver's own
@@ -76,7 +77,12 @@ read timing `read_timing` (the same line as in the kernel log),
 reads), `read_timing_state`, `read_timing_selfcheck` (pages compared, blank,
 skipped, the failing page and why, its duration in us),
 `read_timing_fallbacks` (0 or 1, with the page, the fast read's return value
-and its uncorrectable steps), `read_timing_fast_pages`, `read_timing_cr_writes`).
+and its uncorrectable steps), `read_timing_fast_pages`, `read_timing_cr_writes`; for the read
+delay `read_delay` (the kernel log's line), `read_delay_asked`, `read_delay_state`,
+`read_delay_us` (short, stock, ONFI tR, the delay in force now: 65 at rest),
+`read_delay_ready_bit` (the timing self-check's look at the ready bit: reads, busy at 1 us, late,
+slowest ready in us), `read_delay_selfcheck` (pages compared, blank, skipped, pairs refused as
+too similar, the failing page and why, us), `read_delay_short_pages`, `read_delay_writes`).
 The page counters count only reads whose result is returned: a fast read
 that was discarded and repeated at the stock timing is in none of them, nor in
 `mtd->ecc_stats`.
@@ -168,6 +174,41 @@ was: [research/nand-read-timing-20261217.md](../research/nand-read-timing-202612
 
 With the new driver, `nand-timing sweep` is only meaningful with `read_timing=stock` (as a module),
 because the driver writes the read fields before and after each ECC page read.
+
+## Read delay
+
+Built and tested offline on 2026-12-18 (host simulator only); **not run on the unit yet**.
+The legacy core waits `chip_delay` (stock 65 us) after the read command 30h and then clocks the
+data out without looking at the chip. A transfer that starts before the chip has loaded the page
+into its register does not fail: it returns what the register still holds, normally the page
+read before, with valid ECC. So the delay is shortened only with these guards:
+
+- only inside the fast read timing (ECC page reads); 65 us at rest, so raw and OOB reads (the
+  bad-block scan), reset, program, erase and the read-back after a program never see it; only
+  for READID `01 f1 80 1d` with an ONFI tR of 1 to 25 us; short delay = tR + 10 us;
+- the ready bit (`BCH_NAND_STATUS` bit 6, used by the chip maker's driver, never by stock) must
+  behave during the read timing's self-check: in each of its four fast reads it says busy 1 us
+  after 30h and ready within ONFI tR + 5 us. The data of those reads is still taken no earlier
+  than 65 us after 30h (counted in 1 us steps, not by the clock), so this look changes nothing
+  for the read timing;
+- a second self-check runs the production setting on PAIRS of pages whose two 1024-byte steps
+  both differ: A at stock, B at stock, then A short, B short. Each short read follows a read of
+  the other page, so a transfer that came too early returns the other page and fails the
+  comparison. (A same-page check, as the read timing's, cannot see this: the register would
+  already hold the right data.) Two pairs (four pages) switch it on; any difference, error or
+  busy bit leaves 65 us and keeps the fast timing. About 4 ms more at probe;
+- at run time the ready bit is read once after the short delay; busy fails the read (after a
+  further 65 us), which then ends the fast timing and the short delay for the boot and reads the
+  page again at the stock timing, as any failed fast read. A page that looks erased is read again
+  at stock as before (this also catches a too-early read after an erased page);
+- not detectable: a chip that becomes slower than tR + 10 us after the probe while the ready bit
+  wrongly says ready at the same moment (two independent faults); the self-check proves the
+  delay at the probe's temperature, the rest of the range rests on the chip's own tR (its
+  worst case). The host test shows both limits.
+
+Expected (estimate): 30 us per ECC page read at the fast timing (311 -> ~281 us, about 10 %):
+~0.04 s of the root UBI attach (1,376 page reads) plus 30 us per page of whatever the start reads
+from squashfs before CarPlay (research/boot-kernel-next-20261218.md: 0.15-0.4 s in all).
 
 ## Read timing test
 

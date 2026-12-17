@@ -302,6 +302,14 @@ diag_hot_save() {
 	fi
 	# without -o sync for the copy (about 1 MB; sync and done.txt end it), unless
 	# p2000-diag.on's kernel log follower writes to this stick too
+	# A stick that was in the unit at power-on is found about 21 s after it, while the phone
+	# sets its CarPlay session up: the save then took the CPU from that (2026-12-18: an
+	# audio stream got no answer in time) and the record ended before the first picture.
+	# So not before DIAG_HOT_MIN_S of uptime; a stick pulled meanwhile ends the wait.
+	while dg_w=$(diag_up) && [ "${dg_w%%.*}" -lt "${DIAG_HOT_MIN_S:-45}" ] 2>/dev/null; do
+		[ -e "$DIAG_SYS/block/$disk" ] || break
+		sleep 1
+	done
 	[ "${diag:-0}" = 1 ] || mount -o remount,async "$dev" "$DIAG_MNT" 2>/dev/null
 	if diag_save "$dir"; then
 		dg_msg="record saved to $dev p2000-diag/${dir##*/} ($diag_files files) at $(diag_up) s"

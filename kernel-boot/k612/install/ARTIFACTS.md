@@ -16,6 +16,27 @@
 > new `branding/bootlogo.jpg` is 10,611 bytes (`3b721bee…`); the next NAND root moves a flash
 > state's `var/lib/openmmi/*.conf` to `var/lib/openp2000/` once (`install/nand-root.sh` state_migrate).
 
+## OpenP2000 0.5.0-alpha.speedtest1, speed test build (built 2026-12-18; NOT run on the car)
+
+Built from: `release/build-release.sh` of commit `e5522fb0` (branch `perf/boot-next`), Apple
+Silicon Mac, Docker Desktop arm64, 1,327 s, exit 0, every gate passed (`check-ubi.py` 50 ok).
+A local test build, not a release.
+
+- **What is in it, against 0.5.0-alpha:** `research/boot-next-20261218.md`.
+- **aws-lc's jitter collector is gone:** machine code of its objects is found in 0.5.0's
+  `livi-core` and `livi-helperd` (5 of 6 objects; the sixth has no code to match) and in neither
+  program of this build.
+- **Kernel id** `5db66aa8...` (0.5.0: `4454ba67...`): flash the kernel and the root together.
+- **`make-stick.sh install-root`** accepted the files on a FAT32 disk image; no real stick was written.
+- **A copy of the files** is kept outside the repository in `.local/releases/0.5.0-alpha-speedtest1-e5522fb0/`.
+
+| File (`release/out/`) | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `zImage` | 3,647,597 | `a1d75c34a71dbfab23024baaed0ebb10794b734a020fb5a618a2b4161eb2dbda` |
+| `rootfs.img` | 82,444,288 (629 of 688 PEBs) | `05bc34b06e8929bb514357896333ef8def80cd7766e08bc6467286706aaa0b29` |
+| `update` | 20 | `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e` |
+| `BUILDINFO` | | `a17d7713cc47aedc47cbb4e5e9afbfbb6e00f98418a487907d20945613ecbb56` |
+
 ## OpenP2000 0.5.0-alpha second release candidate (built 2026-12-17; confirmed on the car)
 
 **On the car (2026-12-17, flashed from a stick).** Wireless CarPlay connects by itself after a

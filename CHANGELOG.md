@@ -13,7 +13,8 @@ To release, add bullets under "Unreleased" and run
 
 ## Unreleased
 
-Nothing yet.
+- Faster wireless CarPlay start: the phone's pairing check no longer waits 2 s or more for random numbers, and start-up runs fewer programs. *Offline.*
+- The diagnostic dump records CPU time and memory faults per process. *Offline.*
 
 ## 0.5.0 (2026-12-17)
 

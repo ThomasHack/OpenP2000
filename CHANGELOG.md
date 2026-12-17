@@ -13,6 +13,26 @@ the About page shows `0.3.0-alpha`. An empty `release/STAGE` ends that.
 
 ## Unreleased
 
+- **Pairing a phone from the screen.** 0.4.0-alpha had no pairing prompt:
+  the unit declined every pairing request after 10 s, so a new phone, or a
+  phone that had paired with the original system in between, could not
+  pair. The screen now shows the phone's name and code with Decline and
+  Pair (knob, Back declines, touch). The unit waits 25 s for the answer,
+  keeps the phone's link up while it pairs, and pages a phone that keeps
+  failing less often (a mitigation for the Bluetooth controller that once
+  stopped taking connections). LIVI fork patch 0018. Built and tested
+  offline, not yet confirmed on the car.
+
+- **SSH access no longer stays on "working".** Switching SSH on left the
+  page waiting for good, because the SSH server kept the helper's output
+  open. Fixed in the helper and in the page. Built and tested offline, not
+  yet confirmed on the car.
+
+- **Findings from the round trip through the original system**
+  (`kernel-boot/k612/research/stock-round-trip-20261217.md`): the state
+  partition with settings and pairing survives the vendor's full update; the
+  SSH host key changes.
+
 - **Going back to the original system, tested once.** The vendor's full
   update package brought the original system back on the tested unit after
   an OpenP2000 install (17 December 2026). The recovery guide, the status

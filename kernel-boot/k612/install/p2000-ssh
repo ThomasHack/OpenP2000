@@ -252,7 +252,10 @@ start_dropbear() {
 	read -r addr mask < "$c/wlan0.addr"
 	# Same options as the stock unit (-j -k: no port forwarding; -T 3: three
 	# auth attempts per connection), on the access point's address only.
-	$c/dropbear -E -j -k -T 3 -r "$(hostkey_file)" -p "$addr:22" -P "$PIDF" 2>> "$SSH_LOGS/dropbear.log" ||
+	# Dropbear goes to the background but keeps the descriptors it is given:
+	# never this helper's stdout, which the UI reads to its end (with it,
+	# Settings > SSH access stayed on "working" for good once SSH was on).
+	$c/dropbear -E -j -k -T 3 -r "$(hostkey_file)" -p "$addr:22" -P "$PIDF" < /dev/null > /dev/null 2>> "$SSH_LOGS/dropbear.log" ||
 		{ say "dropbear failed to start (see dropbear.log)"; return 1; }
 	say "SSH ready on $addr:22 at $(up_s) s (host key: $(hostkey_src); login: $(password_kind); $(fingerprint))"
 }

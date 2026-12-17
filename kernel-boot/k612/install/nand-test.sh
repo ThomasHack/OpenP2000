@@ -63,7 +63,7 @@ run() {
 FC_SYS_MTD=$R/mtd FC_SYS_UBI=$R/ubi FC_SYS_NET=$R/net FC_MNT=$R/flash FC_WORK=$R/carry.flash FC_OUT=$R/carry
 FC_STARTED=$R/run/carry.started FC_NETSTATUS=$R/net.status FC_WLAN_WAIT_S=$WLANWAIT
 FC_OWN=$R/r/ro/usr/share/p2000-stock FC_ROOT_SRC=$R/run/root.src FC_WHY=$R/run/carry.why
-FC_STATE=$R/r/state FC_MOUNTS=$T/fcmounts FC_RANDOM=/dev/urandom FC_COUNTRY_TAB=$T/wifi-country.tab FC_AP_INFO=$R/run/ap.info
+FC_DEVDIR=$R/dev FC_STATE=$R/r/state FC_MOUNTS=$T/fcmounts FC_RANDOM=/dev/urandom FC_COUNTRY_TAB=$T/wifi-country.tab FC_AP_INFO=$R/run/ap.info
 DIAG_DIR=$R/diag DIAG_RUN=$R/run DIAG_CARRY=$R/carry DIAG_LOGS=$R/logs DIAG_TMPROOT=$R/tmp DIAG_SYS=$R/sys DIAG_ROOT=$R/newroot
 DIAG_MNT=$R/mnt DIAG_DEV=$R/dev DIAG_STATUS=$R/run/diag.status
 FCENV
@@ -627,6 +627,94 @@ fake; flashfake; rm -rf "$R/ud/p2000-ssh/owner-keys" "$R/stock/etc/p2000-ssh"; r
 fake; flashfake; rm -f "$R/ud/p2000-ssh/owner.credential"; run
 [ ! -e "$C/owner.credential" ] && [ -f "$C/authorized_keys" ] && [ -e "$C/ssh-provisioned" ] && has "login: authorized keys\$" &&
 	ok "flash carry: owner keys alone are enough, the unit marked provisioned" || bad "keys only"
+
+
+# ---- the userdata memo (FC_MEMO): "nothing in userdata" kept in the flash state ----------
+# memofake: userdata without any SSH file, its UBI volume device (4 LEBs of 8 KiB, random)
+# and sysfs numbers; a writeable flash state (memost, as stfake below).
+memost() { mkdir -p "$R/r/state"; echo "ubi2:p2000-state $R/r/state ubifs rw,sync,relatime 0 0" > "$T/fcmounts"; }
+memofake() {
+	fake; flashfake; rm -rf "$R/ud/p2000-ssh"; memost
+	echo 8192 > "$R/ubi/ubi1_0/usable_eb_size"; echo 46 > "$R/ubi/ubi1_0/reserved_ebs"; echo 5840896 > "$R/ubi/ubi1_0/data_bytes"
+	echo 48 > "$R/ubi/ubi1/total_eraseblocks"; echo 0 > "$R/ubi/ubi1/bad_peb_count"; echo 2 > "$R/ubi/ubi1/max_ec"; echo 1 > "$R/ubi/ubi1/mean_ec"
+	dd if=/dev/urandom of="$R/dev/ubi1_0" bs=8192 count=4 2>/dev/null
+}
+M=$R/r/state/carry/userdata.none
+udmounts() { cnt "^MOUNT -t ubifs -o ro,nosuid,nodev,noexec ubi1:userdata"; }
+memook() {	# the memo: one line, version + 64 hex, 0600 in 0700, nothing else of it left
+	[ "$(mode "${M%/*}")" = drwx------ ] && [ "$(mode "$M")" = -rw------- ] && [ ! -e "$M.new" ] && [ "$(wc -l < "$M")" -eq 1 ] &&
+		grep -qx "p2000-carry-userdata-none 1 p2000-ssh/dropbear_ed25519_host_key:16384 p2000-ssh/owner.credential:4096 p2000-ssh/owner-keys/authorized_keys:65536 [0-9a-f]\{64\}" "$M"
+}
+noidok() {	# the carry as without an identity: access point, net_up once, no host key
+	[ -d "$R/carry" ] && [ ! -e "$R/carry/hostkey" ] && [ -f "$R/carry/hostapd.conf" ] && [ "$(cnt '^NET_UP')" = 1 ] &&
+		has "SAY flash carry: SSH identity from nowhere (none in userdata)" && [ -z "$(leaks)" ]
+}
+HIT="SAY flash carry: no SSH identity from userdata (userdata: unchanged since it was last read, nothing of p2000-ssh in it (remembered in the flash state))"
+memofake; MAXS=8; run
+[ "$(udmounts)" = 1 ] && memook && noidok && ! has "$HIT" &&
+	ok "userdata memo: first start reads userdata (one read-only mount), finds nothing, keeps the memo (0600 in 0700, one line)" ||
+	bad "memo first: $(grep 'flash carry\|ubi1' "$T/out" | tr '\n' '|') [$(ls -la "${M%/*}" 2>&1 | tr '\n' ' ')]"
+cp -R "$R/r/state" "$T/memostate"; cp "$R/dev/ubi1_0" "$T/memodev"; M1=$(cat "$M")
+memoagain() { memofake; rm -rf "$R/r/state"; cp -R "$T/memostate" "$R/r/state"; cp "$T/memodev" "$R/dev/ubi1_0"; }
+memoagain; MAXS=8; run
+[ "$(udmounts)" = 0 ] && has "$HIT" && noidok && [ "$(cat "$M")" = "$M1" ] && [ "$(cnt '^MOUNT -t ubifs')" = 1 ] &&
+	ok "userdata memo: next start with userdata unchanged: no userdata mount (the stock root's only), the same carry, the memo untouched" ||
+	bad "memo hit: $(grep 'flash carry\|ubi1' "$T/out" | tr '\n' '|')"
+grep -q "$(cut -d' ' -f6 "$M" | cut -c1-12)" "$T/out" && bad "the fingerprint appears in the output" || ok "userdata memo: the fingerprint is never printed"
+# memochg NAME SETUP...: userdata changed in some way: read again, memo renewed (with
+# MEMOSAME=1: the memo was bad, userdata the same: written again equal to the first)
+memochg() {
+	name=$1; shift
+	memoagain; "$@"; MAXS=8; run
+	if [ "$(udmounts)" = 1 ] && ! has "$HIT" && noidok && memook &&
+	   { if [ "${MEMOSAME:-0}" = 1 ]; then [ "$(cat "$M")" = "$M1" ]; else [ "$(cat "$M")" != "$M1" ]; fi; }; then
+		ok "userdata memo: $name: userdata read again, memo renewed"
+	else
+		bad "memo $name: $(grep 'flash carry\|ubi1' "$T/out" | tr '\n' '|')"
+	fi
+}
+flip() { printf '\001' | dd of="$R/dev/ubi1_0" bs=1 seek="$1" conv=notrunc 2>/dev/null; }
+memochg "a new master node (one byte of LEB 1)" flip 8192
+memochg "the last byte of LEB 1" flip 16383
+memochg "the superblock (one byte of LEB 0's first 4 KiB)" flip 100
+memochg "max erase counter" sh -c "echo 3 > $R/ubi/ubi1/max_ec"
+memochg "mean erase counter" sh -c "echo 2 > $R/ubi/ubi1/mean_ec"
+memochg "bad PEBs" sh -c "echo 1 > $R/ubi/ubi1/bad_peb_count"
+memochg "volume size" sh -c "echo 45 > $R/ubi/ubi1_0/reserved_ebs"
+MEMOSAME=1
+memochg "a power cut while the memo was written (empty memo, a stale .new)" sh -c ": > $M; echo junk > $M.new"
+memochg "a power cut while the memo was written (no memo yet, a cut .new)" sh -c "rm $M; head -c 20 $T/memostate/carry/userdata.none > $M.new"
+memochg "a memo of another version" sh -c "sed -i.bak 's/^p2000-carry-userdata-none 1 /p2000-carry-userdata-none 0 /' $M; rm -f $M.bak"
+memochg "a memo cut short" sh -c "head -c 150 $T/memostate/carry/userdata.none > $M"
+MEMOSAME=0
+memoagain; flip 6000; MAXS=8; run
+[ "$(udmounts)" = 0 ] && has "$HIT" &&
+	ok "userdata memo: limit: LEB 0 beyond the superblock and LEBs 2.. are not in the fingerprint (UBIFS cannot change them without a new master node in LEB 1)" ||
+	bad "memo limit"
+# userdata gained an identity (a stock start wrote it: LEB 1 changed with it): carried, the memo goes
+memoagain; flashfake; flip 9000; MAXS=8; run
+[ "$(udmounts)" = 1 ] && [ "$(cat "$R/carry/hostkey")" = "$HK" ] && [ ! -e "$M" ] && [ ! -e "$M.new" ] && [ -z "$(leaks)" ] &&
+	ok "userdata memo: userdata with an SSH identity after a change: read, carried, the old memo removed" || bad "memo identity: $(grep 'flash carry' "$T/out" | tr '\n' '|')"
+fake; flashfake; memost; echo 8192 > "$R/ubi/ubi1_0/usable_eb_size"; cp "$T/memodev" "$R/dev/ubi1_0"; MAXS=8; run
+[ "$(udmounts)" = 1 ] && [ -f "$R/carry/hostkey" ] && [ ! -e "$R/r/state/carry" ] &&
+	ok "userdata memo: an identity found: nothing kept (only 'nothing' is ever remembered)" || bad "memo kept with identity"
+memoagain; : > "$T/fcmounts"; MAXS=8; run
+[ "$(udmounts)" = 1 ] && ! has "$HIT" && noidok && [ "$(cat "$M")" = "$M1" ] &&
+	ok "userdata memo: flash state not mounted read-write: the memo is neither used nor written" || bad "memo without state"
+memofake; rm -f "$R/dev/ubi1_0"; MAXS=8; run
+[ "$(udmounts)" = 1 ] && noidok && [ ! -e "$M" ] && ok "userdata memo: no volume device (no fingerprint): full read, nothing kept" || bad "memo no dev"
+memofake; dd if=/dev/urandom of="$R/dev/ubi1_0" bs=8192 count=1 2>/dev/null; MAXS=8; run
+[ "$(udmounts)" = 1 ] && [ ! -e "$M" ] && ok "userdata memo: a volume shorter than two LEBs (short read): full read, nothing kept" || bad "memo short dev"
+memoagain; rm -f "$M"; ln -s "$T/memodev" "$M"; MAXS=8; run
+[ "$(udmounts)" = 1 ] && ! has "$HIT" && cmp -s "$T/memodev" "$R/dev/ubi1_0" && [ ! -L "$M" ] && memook &&
+	ok "userdata memo: a memo that is a link is not read (and replaced, the link's target untouched)" || bad "memo link"
+memoagain; echo 0 > "$R/ubi/ubi1/ro_mode"; MAXS=8; run
+[ "$(udmounts)" = 0 ] && ! has "$HIT" && has "userdata: ubi1 (userdata) is not read-only: refused" &&
+	ok "userdata memo: the read-only checks come first (a writable userdata UBI is neither fingerprinted nor mounted)" || bad "memo ro order"
+# FC_MEMO_V names exactly the files and limits step 1 copies
+v=$(sed -n 's/^FC_MEMO_V="p2000-carry-userdata-none 1 \(.*\)"$/\1/p' "$K/install/flash-carry.sh")
+c=$(sed -n 's/^[[:space:]]*fc_copy \$s\/\([^ ]*\) [^ ]* \([0-9]*\).*/p2000-ssh\/\1:\2/p' "$K/install/flash-carry.sh" | tr '\n' ' ' | sed 's/ $//')
+[ -n "$v" ] && [ "$v" = "$c" ] && ok "userdata memo: its version line names exactly the files and limits of the userdata step" || bad "FC_MEMO_V '$v' vs fc_copy '$c'"
 
 # ---- our root in NAND: the stock files from our root image (research/stick-free-install.md) ----
 # ownfake: mtd6 holds our root image (static volume, used as the NAND root) whose

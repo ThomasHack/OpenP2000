@@ -73,12 +73,12 @@ With the SSH options of [docs/SSH.md](../../../docs/SSH.md), car parked, phone n
 The result allowed the driver change below. Putting it on a unit needs its own approval. A warm unit in the sun and a cold morning should both be measured before a release.
 U-Boot's own kernel read keeps the slow timing: the boot loader is never written.
 
-## The driver change (2026-12-17): built and tested offline, NOT run on the unit
+## The driver change (2026-12-17): built and tested offline; run on the car since (see the end)
 
 `nand/ark_nand_ro.c` now uses a shorter read timing for ECC page reads: parameter `read_timing`,
 default **5,4** built in (the install-nand kernel), `stock` as a module; values below 4,3 are
 refused (and mean stock). Details: [nand/README.md](../nand/README.md), "Read timing". Labels as
-above; nothing in this section has run on the car.
+above; the section was written before the car run at the end of this note.
 
 - Only `RD_TRP`/`RD_TREH` change, by read-modify-write, and only if `NAND_CR` was exactly
   `0x006fffff` at probe [V host test]. The fast value is `0x00654fff`.
@@ -118,3 +118,15 @@ NAND kernel build and `install/verify.sh` checks the result.
 Before a release, on the unit (each with the owner's approval): boot it, read the probe line and
 `read_timing*` in debugfs, compare the UBI attach and time-to-CarPlay with the previous kernel,
 and check a warm and a cold start.
+
+## On the car (2026-12-17, 0.5.0-alpha first candidate)
+
+The kernel of the first 0.5.0 candidate (`zImage` `32a59159…`, the same in the release) ran two
+cold starts whose stick dumps are kept outside the repository [V]:
+
+- Probe line in both: `read timing: 5,4 for ECC page reads (self-check: 4 pages equal, 0 blank,
+  1 skipped, 3902 us)`. No fallback warning in the kernel log.
+- `autostart done` at 22.35 s and 20.68 s; a `c21f102` boot the same morning had 30.34 s.
+  `carplay core start` at 13.54 s and 12.58 s against 15.27 s. Two boots against one, and the
+  camera scan was also off in these two, so the share of the flash timing is not separated [I].
+- Not done: the debugfs `read_timing*` counters, a warm start, a second temperature.

@@ -13,6 +13,20 @@ the About page shows `0.3.0-alpha`. An empty `release/STAGE` ends that.
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.5.0 (2026-12-17)
+
+Third alpha release: phones pair from the screen again, SSH access no longer
+hangs, and the Wi-Fi recovers by itself when it stops taking connections.
+**P2000 only; never install on a P3000 (green case).** Experimental, at your
+own risk: read
+[docs/SAFETY.md](https://github.com/gozmanyoni/OpenP2000/blob/main/docs/SAFETY.md)
+and keep a recovery stick ready. Pairing from the prompt and the SSH fix
+were confirmed on the car with a build from main on 17 December 2026; the
+prompt over any page and the Wi-Fi fixes are built and tested offline, not
+yet confirmed on the car. Each item says how far it was tested.
+
 - **Wi-Fi that stops taking connections until a reset.** The Wi-Fi driver
   dropped a receive request on every USB error, and four of them left the
   radio deaf: wireless CarPlay and SSH were gone while the access point

@@ -91,9 +91,22 @@ autostart_running() { grep -q ' autostart start ' "$TIMES" 2>/dev/null && ! grep
 
 say() { echo "openp2000-carplay: $*"; }
 die() { echo "openp2000-carplay: $*" >&2; stamp "failed: $*"; exit 1; }
+# The steps before core's exec run on the single core while the boot is busy: each program
+# started costs a fork and an exec, so the uptime and the uid are read with builtins (no cut,
+# no id) and a process lookup is one pgrep (no head).
 # stamp WHAT: one timing line (uptime, then what happened; names only)
-stamp() { echo "$(cut -d' ' -f1 /proc/uptime 2>/dev/null) carplay $*" >> "$TIMES" 2>/dev/null; return 0; }
-[ "$(id -u)" = 0 ] || die "must run as root"
+stamp() {
+	u=; { read -r u _ < /proc/uptime; } 2>/dev/null
+	echo "$u carplay $*" >> "$TIMES" 2>/dev/null; return 0
+}
+# euid: the effective uid from /proc/self/status (the shell's own; `id -u` without /proc)
+euid() {
+	if [ -r /proc/self/status ]; then
+		while read -r k _ e _; do [ "$k" = Uid: ] && { echo "$e"; return 0; }; done < /proc/self/status
+	fi
+	id -u
+}
+[ "$(euid)" = 0 ] || die "must run as root"
 
 # Addresses are masked, lines that could carry secrets are dropped.
 mask() {
@@ -102,8 +115,8 @@ mask() {
 }
 
 # pid NAME: first process of that exact name, or nothing
-pid() { pgrep -x "$1" | head -n 1; }
-running() { [ -n "$(pid "$1")" ]; }
+pid() { ps_=$(pgrep -x "$1"); echo "${ps_%%[!0-9]*}"; }
+running() { pgrep -x "$1" > /dev/null; }
 
 # waitfor PATH SECONDS
 waitfor() {

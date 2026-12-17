@@ -243,6 +243,38 @@ fresh; echo splash > "$U/state/splash"; : > "$U/state/lcdfail"; run "$SPL"
 grep -q "^1.0 lcd failed" "$U/run/status" && [ "$(seq_of)" = "QUIET LCD_DRIVER SPLASH console CONSOLE_SAY LOGTAIL" ] && [ "$(cat "$U/state/splash")" = console ] &&
 	ok "splash: the LCD driver does not come up: no unbind, the console shown with the kernel's last lines" || bad "splash: lcd failed $(seq_of)"
 
+# ---- the audio wait's trigger: core's real log lines ------------------------------
+# poll N adds $U/state/log-at-N to core's log (both background waits poll)
+LOGPOLL='poll_pause() {
+	echo >> "$U/run/clock"; pn=$(wc -l < "$U/run/clock"); rec POLL
+	for lf in "$U"/state/log-at-*; do
+		[ -e "$lf" ] && [ "${lf##*-}" -le "$pn" ] || continue
+		mkdir -p "${CORE_LOG%/*}"; mv "$lf" "$U/state/used-${lf##*/}" && cat "$U/state/used-${lf##*/}" >> "$CORE_LOG"
+	done
+}'
+# the lines as core writes them on the unit (run5, 2026-12-18; a made-up address in place of the masked one)
+PUBLISHED='[00:00:17.077] [uptime 17.077] [helper] [cp] published _airplay._tcp port=59145 deviceid=02:00:00:00:00:01'
+ADAPTER='[00:00:18.692] [uptime 18.692] [helper] [helper] adapter 02:00:00:00:00:01 up (RFCOMM ch 3)'
+CONNECTED='[00:00:20.688] [uptime 20.688] [helper] [bt] phone connected mac=02:00:00:00:00:02'
+SESSION='[00:00:21.428] [uptime 21.428] [core] active session #1'
+polls_before_audio() { awk '/^POLL$/{n++} /^ROOT openp2000-services start audio$/{print n; exit}' "$U/trace"; }
+fresh; echo "$PUBLISHED" > "$U/state/log-at-2"; echo "$ADAPTER" > "$U/state/log-at-8"; run "$LOGPOLL"
+grep -q "^1.0 audio-wait adapter up after " "$U/run/status" && [ "$(polls_before_audio)" -ge 8 ] && [ "$(last_status)" = "done 0" ] &&
+	ok "audio waits for core's real 'adapter ... up (RFCOMM' line, not the Bonjour line before it" ||
+	bad "audio trigger: $(polls_before_audio) polls, $(tr '\n' '|' < "$U/run/status")"
+fresh; echo "$PUBLISHED" > "$U/state/log-at-2"; run "$LOGPOLL"
+grep -q "^1.0 audio-wait livi + 8.0 s after " "$U/run/status" && grep -q "^1.0 services-audio ok$" "$U/run/status" &&
+	ok "the Bonjour line alone does not start audio; the livi + 8 s cap still does" || bad "published alone: $(tr '\n' '|' < "$U/run/status")"
+fresh; echo "$CONNECTED" > "$U/state/log-at-3"; run "$LOGPOLL"
+grep -q "^1.0 audio-wait adapter up after " "$U/run/status" && ok "without the adapter line, the phone's connect starts audio" || bad "connect: $(tr '\n' '|' < "$U/run/status")"
+fresh; echo "$SESSION" > "$U/state/log-at-3"; run "$LOGPOLL"
+grep -q "^1.0 audio-wait adapter up after " "$U/run/status" && ok "a session (wired too) starts audio" || bad "session: $(tr '\n' '|' < "$U/run/status")"
+! grep -q '02:00:00' "$U/run/status" "$U/root/run/p2000-boot-times" "$U/out" && ok "no address from core's log in the records" || bad "an address in a record"
+# the override is the shared audio_start with only its trigger line changed
+b=$(sed -n '/^audio_start() {/,/^}/p' "$K/initramfs/p2000-autostart" | grep -v 'core_log_has')
+i=$(sed -n '/^audio_start() {/,/^}/p' "$K/install/p2000-autostart" | grep -v 'core_log_has')
+[ -n "$b" ] && [ "$b" = "$i" ] && ok "install audio_start() = the shared one but for the trigger" || bad "install audio_start() drifted from the shared one"
+
 # ---- the shared parts are the shared file ----------------------------------------
 grep -q '^\. "${P2000_AUTOSTART_BASE:-/lib/p2000/p2000-autostart.sh}"$' "$K/install/p2000-autostart" &&
 	ok "loads the shared autostart from /lib/p2000/p2000-autostart.sh" || bad "shared autostart path"

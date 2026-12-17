@@ -192,10 +192,10 @@ stick.
   on the phone as **OpenP2000**. Wireless CarPlay then starts by itself; after
   a cold start a paired phone reconnects without pairing again.
   **0.4.0-alpha shows no pairing prompt** and declines every pairing request,
-  so a phone that is not paired yet cannot pair with it. The next build shows
-  the phone's name and code with **Decline** and **Pair**: check that the
-  phone shows the same code, then choose Pair with the knob (built, not yet
-  confirmed on the car).
+  so a phone that is not paired yet cannot pair with it. Builds from main
+  show the phone's name and code with **Decline** and **Pair**: check that
+  the phone shows the same code, then choose Pair with the knob (confirmed
+  on the car).
 - The web interface, with the equalizer and its measurement, is switched on
   from **Settings > System > Web interface** and reached at
   `http://openp2000.local` or `http://192.168.43.1` over the unit's Wi-Fi.

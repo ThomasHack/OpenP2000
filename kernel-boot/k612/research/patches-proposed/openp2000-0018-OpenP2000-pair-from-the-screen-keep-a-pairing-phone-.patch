@@ -11,7 +11,10 @@ The P2000 UI had no pairing prompt: a phone's pairing request reached core
 reconnect at all. The UI now shows LIVI's pairing page over the page in front
 (examples/openp2000/pairing.rs): knob between Decline and Pair, push to
 choose, Back declines, touch on the buttons; it closes when answered or when
-core closes the request. The agent waits 25 s instead of 10.
+core closes the request. A change of `interaction` alone wakes the UI's
+controller, so the prompt opens over any page (in the first build it opened
+only once Settings was opened, which reads the whole state; found on the car
+2026-12-17). The agent waits 25 s instead of 10.
 
 The Bluetooth reconnect loop dropped a phone's link 10 s after it came up
 without a session, which cut a pairing in progress. A phone with an open
@@ -25,10 +28,11 @@ helper's Dropbear kept its stdout, and the page read it to its end. The page
 now waits at most 0.5 s for the output of a helper that has exited (the
 helper itself no longer passes its stdout on, in the OpenP2000 repository).
 
-Tested offline: host Rust tests of livi-helper-stack (bluez), livi-helper,
+On the car (2026-12-17, the first build): pairing from the prompt and SSH
+access work. Tested offline: host Rust tests of livi-helper-stack (bluez), livi-helper,
 livi-helperd, livi-ui-model and the P2000 UI's unit tests, and the UI's
 --check (1280x480) with the new pairing steps. The ARMv7 build was not run
-here. Not run on the unit.
+here. The overlay fix is not yet run on the unit.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
@@ -36,10 +40,11 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  .../crates/livi-helper-stack/src/reconnect.rs | 121 +++++++++-
  native/crates/livi-helper/src/bluez.rs        |   1 +
  .../livi-ui-model/src/settings/ssh_access.rs  |  74 +++++--
- .../livi-ui/examples/openp2000/pairing.rs     | 176 +++++++++++++++
+ .../livi-ui/examples/openp2000/core_link.rs   |  20 +-
+ .../livi-ui/examples/openp2000/pairing.rs     | 187 ++++++++++++++++
  .../livi-ui/examples/openp2000_simulator.md   |  18 ++
  .../livi-ui/examples/openp2000_simulator.rs   | 208 ++++++++++++++++++
- 7 files changed, 623 insertions(+), 20 deletions(-)
+ 8 files changed, 653 insertions(+), 21 deletions(-)
  create mode 100644 native/crates/livi-ui/examples/openp2000/pairing.rs
 
 diff --git a/native/crates/livi-helper-stack/src/pairing.rs b/native/crates/livi-helper-stack/src/pairing.rs
@@ -437,12 +442,64 @@ index 1bcd181e..fe14c744 100644
      #[test]
      fn the_page_drives_the_helper() {
          use std::os::unix::fs::PermissionsExt;
+diff --git a/native/crates/livi-ui/examples/openp2000/core_link.rs b/native/crates/livi-ui/examples/openp2000/core_link.rs
+index 846236ed..a6b98511 100644
+--- a/native/crates/livi-ui/examples/openp2000/core_link.rs
++++ b/native/crates/livi-ui/examples/openp2000/core_link.rs
+@@ -15,6 +15,7 @@
+ //! the same lines `openp2000-keys` reads, so this UI takes that bridge's place
+ //! while it runs (a FIFO has one reader).
+ 
++use std::collections::BTreeSet;
+ use std::path::PathBuf;
+ use std::sync::mpsc::{self, Sender};
+ use std::time::{Duration, Instant};
+@@ -24,6 +25,15 @@ use livi_core_proto::state::Front;
+ use serde_json::Value;
+ 
+ use super::core_state::{Status, redraws_settings};
++use super::pairing;
++
++/// A change of these top-level keys is the controller's to follow
++/// (`Msg::State`): what the settings pages draw, and a pairing request, which
++/// is shown over whatever page is in front. Without the second the request
++/// waited, unseen, until a page that reads the whole state (Settings) opened.
++fn follows_change(keys: &BTreeSet<String>) -> bool {
++    redraws_settings(keys) || pairing::changed(keys)
++}
+ 
+ /// Back held this long leaves the projection for the car's own UI.
+ pub const LONG_BACK: Duration = Duration::from_millis(700);
+@@ -346,7 +356,7 @@ pub fn connect(socket: PathBuf, tx: Sender<Msg>) -> std::io::Result<()> {
+                     if let Event::Welcome { .. } | Event::Changed(_) = &event {
+                         let now = Status::of(state);
+                         let pages = match &event {
+-                            Event::Changed(keys) => redraws_settings(keys),
++                            Event::Changed(keys) => follows_change(keys),
+                             _ => true,
+                         };
+                         if pages || status.as_ref() != Some(&now) {
+@@ -402,6 +412,14 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn a_pairing_request_reaches_the_controller_on_any_page() {
++        let keys = |k: &[&str]| k.iter().map(|k| k.to_string()).collect::<BTreeSet<_>>();
++        assert!(follows_change(&keys(&["interaction"])));
++        assert!(follows_change(&keys(&["telemetry", "interaction"])));
++        assert!(!follows_change(&keys(&["telemetry"])));
++    }
++
+     #[test]
+     fn core_state_is_read_like_the_desktop_ui_reads_it() {
+         let state = json!({"front": {"main": "projection", "cluster": "livi", "aux": "livi"},
 diff --git a/native/crates/livi-ui/examples/openp2000/pairing.rs b/native/crates/livi-ui/examples/openp2000/pairing.rs
 new file mode 100644
-index 00000000..fff7abb2
+index 00000000..0d8378f8
 --- /dev/null
 +++ b/native/crates/livi-ui/examples/openp2000/pairing.rs
-@@ -0,0 +1,176 @@
+@@ -0,0 +1,187 @@
 +// SPDX-FileCopyrightText: 2026 Yoni Gozman
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +// Additional terms: see NOTICE
@@ -466,6 +523,8 @@ index 00000000..fff7abb2
 +//! The knob: turning (or tilting) moves between Decline and Pair, pushing
 +//! chooses, Back declines. Touch: the buttons.
 +
++use std::collections::BTreeSet;
++
 +use livi_core_proto::message::Action;
 +use livi_core_proto::state::Interaction;
 +use livi_ui_model::i18n::Strings;
@@ -474,11 +533,20 @@ index 00000000..fff7abb2
 +
 +use super::setup::Key;
 +
++/// The top-level key of core's state that holds the request.
++const KEY: &str = "interaction";
++
 +/// The pairing request in core's state, if one is open.
 +pub fn asked(state: &Value) -> Option<Interaction> {
-+    serde_json::from_value::<Option<Interaction>>(state.get("interaction")?.clone())
++    serde_json::from_value::<Option<Interaction>>(state.get(KEY)?.clone())
 +        .ok()
 +        .flatten()
++}
++
++/// Whether a change of core's state (its changed top-level keys) can open
++/// or close the request.
++pub fn changed(keys: &BTreeSet<String>) -> bool {
++    keys.contains(KEY)
 +}
 +
 +#[derive(Debug, Clone, PartialEq)]

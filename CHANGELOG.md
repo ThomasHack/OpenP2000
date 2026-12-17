@@ -13,6 +13,14 @@ the About page shows `0.3.0-alpha`. An empty `release/STAGE` ends that.
 
 ## Unreleased
 
+- **Going back to the original system, tested once.** The vendor's full
+  update package brought the original system back on the tested unit after
+  an OpenP2000 install (17 December 2026). The recovery guide, the status
+  page, the safety page and the README say so. The package was Mr12Volt's
+  BMW CCC/CIC/NBT download; its kernel is byte-identical to the 2022-11-21
+  kernel the recovery stick accepts. One run on one unit;
+  OpenP2000's own `recovery-root` stick has still never run on a unit.
+
 - **Faster release builds (CI).** A push that changes only documentation
   starts no build. The download cache is saved again (files that Docker
   wrote as root kept it from being saved), the build images are loaded from

@@ -57,9 +57,10 @@ USB updater. As long as the boot loaders are intact, that updater can rewrite
 the kernel and root partitions from a stick, whatever is in them. In my car,
 holding the iDrive knob for about 10 seconds restarts the unit, and a restart
 with a fast USB stick in the port flashes it. **This is not a guarantee.** It
-was tested on one unit, the kernel-only recovery was run once, the full
-recovery of the original system has never been run on a unit, and a power
-loss during a flash has not been tested.
+was tested on one unit, the kernel-only recovery was run once, the vendor's
+full update brought the original system back once after an OpenP2000 install,
+OpenP2000's own full recovery stick (`recovery-root`) has never been run on a
+unit, and a power loss during a flash has not been tested.
 
 ## Flashing
 

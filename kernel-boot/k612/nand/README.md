@@ -19,6 +19,7 @@ build does not use this directory.
 | `ark_nand_ro.c`, `Kbuild` | Controller driver for 6.12.118: read-only everywhere, program/erase only inside `p2000-state` (`state_rw`) and `p2000-addon`, each behind its own switch; built in by the NAND install kernels, also an out-of-tree module |
 | `p2000-statefs.c` | The state partition's tool (check, up, wipe, detach, blocktest), static with the kernel's nolibc |
 | `wguard-test.c`, `write_model_test.py`, `write-path-test.sh` | Host tests of the write path: the guard block extracted from the driver, the on-flash format against every programmed page of the stock raw dumps |
+| `read-timing-test.c`, `read-timing-test.sh` | Host test of the read timing: the `ARK-RTIMING` block extracted from the driver, against a simulated controller (also run by every NAND kernel build) |
 | `state-nandsim-test.sh`, `state-guest.sh` | QEMU + nandsim test of the state partition: formatting rules, refusals, binds, power cuts, bad blocks |
 | `ark-nand-ro.dtsi` | Device tree fragment (optional: `nodt=1` creates the device from the module) |
 | `build-scratch.sh` | Builds the module (W=1, `-Werror`) and `mtd_rawdump` in a private copy of the spike tree |
@@ -63,12 +64,22 @@ Load order: `mtd.ko`, `nandcore.ko`, `nand.ko`, `ark_nand_ro.ko`.
 | `rb_poll` | 0 | 0: fixed delay after a read command, as stock (65 us). 1: poll the ready bit as the P305 project's driver does, bounded at 400 ms |
 | `chip_delay_us` | 65 | the delay for `rb_poll=0` |
 | `init_regs` | 0 | 1: write stock's `NAND_CR = 0x006fffff` and `BCH_INT_MASK = 0xf` at probe; 0: keep what the previous kernel left and warn if `NAND_CR` differs |
+| `read_timing` | `5,4` built in, `stock` as a module | `RD_TRP,RD_TREH` for ECC page reads, from `4,3` to `15,15`, or `stock` (= `15,15`); anything else is refused and means stock. Read-only after boot (0444). Used only if `NAND_CR` is exactly `0x006fffff` at probe and the self-check passes; see "Read timing" below. Not on the install-nand command line: the built-in default applies |
 
 Results: kernel log, and `/sys/kernel/debug/ark_nand_ro/status` (ID, register
 values at probe and now, geometry, `mtd->ecc_stats`, and the driver's own
 counters: `pages_read`, `dirty_pages`, `corrected_bits`, `ecc_area_flips`,
 `failed_steps`, `last_failed_page`, `erased_steps`, `erased_bitflips`,
-`max_bitflips`, `timeouts`, `blocked_cmds`, `blocked_data_out`).
+`max_bitflips`, `timeouts`, `blocked_cmds`, `blocked_data_out`; and for the
+read timing `read_timing` (the same line as in the kernel log),
+`read_timing_asked`, `read_timing_in_force` (`fast` or `stock`, for ECC page
+reads), `read_timing_state`, `read_timing_selfcheck` (pages compared, blank,
+skipped, the failing page and why, its duration in us),
+`read_timing_fallbacks` (0 or 1, with the page, the fast read's return value
+and its uncorrectable steps), `read_timing_fast_pages`, `read_timing_cr_writes`).
+The page counters count only reads whose result is returned: a fast read
+that was discarded and repeated at the stock timing is in none of them, nor in
+`mtd->ecc_stats`.
 
 Partitions: mtd0-mtd11 the stock table, mtd12 `p2000-state` (0x7c60000,
 0x320000), mtd13 `stock-bbt` (0x7f80000 to the end: stock 3.4's flash
@@ -121,6 +132,48 @@ ECC: an uncorrectable 1024-byte step is counted in `mtd->ecc_stats.failed`
 `ecc_stats.corrected` and the worst step is returned as `max_bitflips`. A
 step the decoder does not call clean is first tested as an erased chunk
 (`nand_check_erased_ecc_chunk`, up to 7 zero bits).
+
+## Read timing
+
+Built and tested offline on 2026-12-17; **not run on the unit yet** (the measurement it rests on
+was: [research/nand-read-timing-20261217.md](../research/nand-read-timing-20261217.md)).
+
+- `NAND_CR` bits 19:16 (`RD_TRP`) and 15:12 (`RD_TREH`) are the only bits the driver changes, by
+  read-modify-write; the write fields, the chip select and the rest stay as they are. It writes
+  nothing if `read_timing=stock` or if `NAND_CR` was not exactly `0x006fffff` at probe (it says so).
+- The fast timing is in force only during an ECC page read (set before READ0, stock again after
+  the last word, about 2 us of register writes per page). At rest `NAND_CR` holds the stock value,
+  so raw reads, OOB reads (the core's bad-block scan; no ECC covers OOB), status, ID, reset,
+  program, erase and the read-back after a program all run at the stock timing, and
+  `nand-timing check` still sees `0x006fffff`.
+- Self-check, after `nand_scan` (bad-block table built) and before the rootfs split decision and
+  UBI read anything: up to 16 candidate pages, the first pages of the first two blocks of mtd5
+  (the installed kernel) and mtd1 (U-Boot), alternating. Pages in bad blocks, blank pages and
+  pages that do not read cleanly at the stock timing are skipped. Four pages are each read at
+  the stock timing and then at the fast one; data and OOB must be equal, with no uncorrectable
+  step, no timeout and no more corrected bits. One difference: stock for the boot. Fewer than
+  four pages: stock. About 4 ms. It never fails the probe.
+- Run time: an ECC page read at the fast timing that has an uncorrectable step, a timeout or any
+  error switches the fast timing off for the rest of the boot; the page is read again at the
+  stock timing and only that result goes back to the MTD core and into the counters. One
+  warning line names the page. Corrected bits alone change nothing. A page that looks erased at
+  the fast timing is read again at the stock timing too (a bus sampled too early could read as
+  all 0xff); only if the two disagree does the fast timing end.
+- Not covered at run time: a misread the BCH decoder does not flag (wrong data, decoded clean).
+  That is what the self-check and the measured margin (clean down to 4,3, one step below the
+  default) are for.
+- Also in the read path: word stores into an aligned buffer (same register reads, same order),
+  and no second OOB read when the core asks for no OOB (`nand_do_read_ops` passes
+  `oob_required = 0` and then never reads `chip->oob_poi`; the write path refills it).
+
+With the new driver, `nand-timing sweep` is only meaningful with `read_timing=stock` (as a module),
+because the driver writes the read fields before and after each ECC page read.
+
+## Read timing test
+
+`nand-timing.c` measures page reads at shorter read timings on the live unit, without flashing
+(`nand-timing-test.sh` builds it and tests it offline, `nand-timing-run.sh` runs it on the unit). On the unit
+(2026-12-17) reads were clean and twice as fast at 4,3. Results, procedure and limits: [research/nand-read-timing-20261217.md](../research/nand-read-timing-20261217.md).
 
 ## Host tools
 

@@ -85,6 +85,12 @@ a release's notes say otherwise, that exact image has not been run on a car
   watcher now rebinds the driver when the radio looks deaf. Built and tested
   offline, not yet confirmed on the car. See
   [the note](../kernel-boot/k612/research/wifi-deaf-20261217.md).
+- Starting to a CarPlay picture takes about half a minute. The kernel now
+  reads the flash about twice as fast and LIVI's camera scan is off; both
+  are built and tested offline, not yet confirmed on the car, and the time
+  saved is not measured. Only the read speed itself was measured on the car
+  (17 December 2026, one temperature). See
+  [the note](../kernel-boot/k612/research/nand-read-timing-20261217.md).
 - The access point runs at 20 MHz; the wider 80 MHz channel is not set up
   in OpenP2000 yet.
 - A Wi-Fi country saved in the web interface is applied at the next start.

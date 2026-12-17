@@ -24,8 +24,9 @@ own risk: read
 [docs/SAFETY.md](https://github.com/gozmanyoni/OpenP2000/blob/main/docs/SAFETY.md)
 and keep a recovery stick ready. Pairing from the prompt and the SSH fix
 were confirmed on the car with a build from main on 17 December 2026; the
-prompt over any page and the Wi-Fi fixes are built and tested offline, not
-yet confirmed on the car. Each item says how far it was tested.
+prompt over any page, the Wi-Fi fixes, the faster flash reads and the
+switched-off camera scan are built and tested offline, not yet confirmed on
+the car. Each item says how far it was tested.
 
 - **Wi-Fi that stops taking connections until a reset.** The Wi-Fi driver
   dropped a receive request on every USB error, and four of them left the
@@ -38,6 +39,17 @@ yet confirmed on the car. Each item says how far it was tested.
   udhcpd are protected from the out-of-memory killer. Built and tested
   offline, not yet confirmed on the car
   (`kernel-boot/k612/research/wifi-deaf-20261217.md`).
+
+- **Faster flash reads at start.** The flash controller ran at its slowest
+  read setting. On the car, a test program read the flash twice as fast with
+  shorter settings and no errors (one run, one temperature). The driver now
+  uses a setting one step slower than the fastest one tested (about 1.9
+  times the old speed). It first compares a few pages at both speeds; if a
+  fast read ever fails, it reads the page again the old way and stays there
+  until the next start. Writing is unchanged. The expected gain is 2 to 4 s
+  to the first CarPlay picture, calculated, not measured. The driver is built
+  and tested offline, not yet confirmed on the car
+  (`kernel-boot/k612/research/nand-read-timing-20261217.md`).
 
 - **No camera scan.** LIVI looked for cameras when CarPlay started and again
   every 3 s. The unit's reverse camera never shows up there (it has its own

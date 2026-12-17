@@ -30,8 +30,8 @@
 # replacing local images of those names.
 #
 # Release images always have MCU_READY=1 STATE_FLASH=1 DSP_EQ=1 (confirmed on the car), no
-# access point passphrase (each unit makes its own at first start), no unit-made GStreamer
-# registry, wired CarPlay on (release/check-wired.sh). The gates make-stick.sh runs for install-root run on the result
+# access point passphrase (each unit makes its own at first start), the root's own GStreamer
+# registry made in the build without the device plugins (rootfs-nand/gst-registry.sh), wired CarPlay on (release/check-wired.sh). The gates make-stick.sh runs for install-root run on the result
 # (release/check-payload.py) and any failure stops the build.
 #
 # Environment (all optional):
@@ -323,7 +323,7 @@ NO=$WORK/rootfs-nand
 run nand-root env -u AP_PASSPHRASE_FILE -u OTA_PUBKEY -u OTA_VERSION -u STOCK_ZIP -u SETTINGS -u UPDATE_REMOVED \
 	OUT="$NO" SRC_SQSH="$ROOT" SRC_SHA256="$(sha "$ROOT")" \
 	KMOD_SQSH="$B/install/p2000-modules.sqsh" KMOD_TAR="$B/install/nand/p2000-kmod-nand.tar" \
-	DROPBEAR="$DROPBEAR" CARRY_FILES=1 AP_PASSPHRASE_FILE=none GST_REGISTRY=none \
+	DROPBEAR="$DROPBEAR" CARRY_FILES=1 AP_PASSPHRASE_FILE=none GST_REGISTRY=image \
 	MCU_READY=1 STATE_FLASH=1 DSP_EQ=1 CHECK_INSIDE=1 OPENP2000_BINS="$LA/openp2000-app" \
 	OPENP2000_VERSION="$FULL" OPENP2000_BUILD_SHA="$COMMIT" sh "$K/rootfs-nand/build.sh"
 # check-inside compared the image's LIVI binaries with this build's (OPENP2000_BINS above)
@@ -362,7 +362,7 @@ fw() { echo "$(sha "$B/dl/$1")  $1"; }
 	echo "commit date         $(git -C "$REPO" log -1 --format=%cI "$COMMIT") (SOURCE_DATE_EPOCH $EPOCH)"
 	echo "built by            release/build-release.sh"
 	echo "image flags         MCU_READY=1 STATE_FLASH=1 DSP_EQ=1; no access point passphrase (made on each unit);"
-	echo "                    no GStreamer registry; wired CarPlay on (LIVI_CP_WIRED=1, release/check-wired.sh)"
+	echo "                    GStreamer registry made in the build (GST_REGISTRY=image); wired CarPlay on (LIVI_CP_WIRED=1, release/check-wired.sh)"
 	echo
 	echo "[LIVI]"
 	echo "upstream            $LIVI_URL $LIVI_COMMIT"

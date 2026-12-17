@@ -21,8 +21,12 @@
 #               ONLY write of a healthy boot, one appended line of about 60
 #               bytes), noap (not up at the watcher's deadline), recovered,
 #               failed (a recovery round ended without it), gaveup (the
-#               watcher's cap), down (it went away later). T is the uptime, S
-#               and U the watcher's steps so far (all, and usb1 re-binds).
+#               watcher's cap), down (it went away later), radio (up by
+#               every check, but deaf: cause rxerr = the Wi-Fi chip's receive
+#               errors kept rising, deaf = a phone connected over Bluetooth and
+#               nothing joined; the watcher rebinds rtw88 after it). T is the
+#               uptime, S and U the watcher's steps in its current budget
+#               (all, and usb1 re-binds).
 #               nosession (the access point is up, but no CarPlay session
 #               started within the watcher's WW_SESSION_S; cause: nophone =
 #               no phone connected over Bluetooth and none joined the access

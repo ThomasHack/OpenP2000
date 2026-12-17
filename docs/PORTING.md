@@ -26,7 +26,7 @@ reading of the code, not a test result.
 | Restart | `src/ark-restart/` | Probably; check it on your unit |
 | NAND controller, read path | `nand/ark_nand_ro.c` | Probably: the controller is the chip's. The partition layout is not (see below). |
 | Camera input (ITU-656, deinterlacer) | `src/revcam/` | The capture blocks yes; the RN6752 tables only if your unit has that decoder |
-| Realtek Wi-Fi (RTL8821CU) and Bluetooth (RTL8761B) fixes | `patches/0005`, `0008`, `0011`, `0013` | Only if your unit has those chips; they are not ARK1668-specific |
+| Realtek Wi-Fi (RTL8821CU) and Bluetooth (RTL8761B) fixes | `patches/0005`, `0008`, `0011`, `0013`, `0016` | Only if your unit has those chips; they are not ARK1668-specific |
 
 ## What is specific to my P2000
 

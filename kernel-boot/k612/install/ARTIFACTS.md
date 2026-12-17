@@ -16,6 +16,80 @@
 > new `branding/bootlogo.jpg` is 10,611 bytes (`3b721bee…`); the next NAND root moves a flash
 > state's `var/lib/openmmi/*.conf` to `var/lib/openp2000/` once (`install/nand-root.sh` state_migrate).
 
+## OpenP2000 0.5.0-alpha second release candidate (built 2026-12-17; confirmed on the car)
+
+**On the car (2026-12-17, flashed from a stick).** Wireless CarPlay connects by itself after a
+cold start again, with no change on the phone. This is the build that becomes 0.5.0-alpha.
+
+Built from: `release/build-release.sh` of commit `0f5ebc7a` (branch `release/0.5.0`), Apple
+Silicon Mac, Docker Desktop arm64, exit 0, every gate passed (`check-ubi.py` 50 ok).
+
+- **Against the first candidate:** only LIVI patch 0019 changed. The media host is started at
+  the same moment as before the camera scan was switched off (`Output::warm_up`).
+- **LIVI fork:** `1dc34cea`, the `git am` of the 19 patches on `6f08c8c8` (tree `3e629185`).
+- **The kernel** is byte-identical to the first candidate's.
+- **A copy of the files** is kept outside the repository in `.local/releases/0.5.0-alpha-rc2-0f5ebc7/`.
+
+| File (`release/out/`) | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `zImage` | 3,979,253 | `32a5915901bb4c7550ca433141584c94f15e181134da7fb125c59099d6dfed63` |
+| `rootfs.img` | 82,444,288 (629 of 688 PEBs) | `416e83b7d9459291980bc0088909428ca3339c5df913543797934e7ba1f4273a` |
+| `update` | 20 | `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e` |
+| `BUILDINFO` | | `4c124328cb10e1b079fbeff50e73bb1210bc0d539e64649d5640d47774fe44a0` |
+
+CI's build of the first candidate (run 50027984446) gave the same `zImage`, `update`, package
+lists and source archives as the local build; `rootfs.img` differs, as `docs/BUILDING.md`
+expects (machine id, ldconfig cache).
+
+## OpenP2000 0.5.0-alpha first release candidate (built 2026-12-17; run on the car, wireless CarPlay failed)
+
+**On the car (2026-12-17, flashed from a stick).**
+- It booted fine, and the pairing prompt now shows on any page.
+- After a cold start, wireless CarPlay never showed a picture. The phone joined the Wi-Fi, then its
+  Bluetooth went off and the session ended. Switching the phone's Bluetooth and Wi-Fi off and on
+  helped.
+- Two stick dumps (kept outside the repository) show the screen SETUP answered with `dataPort=0`
+  4 s after it arrived. With `LIVI_CAMERAS=0` (patch 0019) the media host was started only by that
+  request, too late for the 4 s answer timeout.
+- Fixed in patch 0019 (`Output::warm_up`), for the next candidate.
+- The same two dumps show the faster flash reads in force: the kernel log has
+  `read timing: 5,4 for ECC page reads (self-check: 4 pages equal, ...)` and no fallback warning.
+  `autostart done` came at 22.35 s and 20.68 s, against 30.34 s in a dump from a `c21f102` boot
+  the same morning. These are two boots against one, not a controlled measurement, and the
+  camera scan was also off in them.
+
+Built from: `release/build-release.sh` of commit `989694d3` (branch
+`release/0.5.0`), Apple Silicon Mac, Docker Desktop arm64, 1,503 s, exit 0, every gate passed.
+
+- **What is in it, against 0.4.0-alpha.**
+  - The pairing prompt, shown over any page.
+  - SSH access no longer stays on "working".
+  - The services start lock no longer relies on `mkdir`.
+  - Kernel patch 0016: rtw88 receive URBs are submitted again after an error.
+  - The Wi-Fi watcher's radio check, fresh step budget and OOM guard.
+  - LIVI patch 0019: no camera scan.
+  - The NAND driver's read timing 5,4, set after a self-check.
+- **LIVI fork.** `9a537f96`, the `git am` of the 19 patches on `6f08c8c8`.
+- **Checks in the build logs.**
+  - `kernel-spike.log` has the patch 0016 checks, the new message and the W=1 build with no
+    warnings.
+  - `kernel-install.log` has the watcher tests with the new radio checks, and the NAND read
+    timing tests (89 host checks, read timing 5,4 built in).
+- **Wired CarPlay** is on, according to BUILDINFO (`release/check-wired.sh`).
+- **The NAND root's UI** `/opt/openp2000/openp2000-ui` is `003b28eb…`.
+- **A copy of the files** is kept outside the repository in `.local/releases/0.5.0-alpha-rc1-989694d/`.
+
+| File (`release/out/`) | Bytes | SHA-256 | Note |
+| --- | ---: | --- | --- |
+| `zImage` | 3,979,253 | `32a5915901bb4c7550ca433141584c94f15e181134da7fb125c59099d6dfed63` | NAND install kernel, 83,979 bytes to spare; kernel id `4454ba67…` (unchanged) |
+| `rootfs.img` | 82,444,288 (629 of 688 PEBs) | `0ae7250b18b0c4b0927477cc94f1d9576a45eb9064c23c16a8b333164e6c7406` | static volume `rootfs`, 627 PEBs reserved (limit 664); `check-ubi.py` 50 ok, 0 failed |
+| `update` | 20 | `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e` | `kernel\r\nfilesystem\r\n` |
+| `BUILDINFO` | 10,356 | `1e2fdf1c64daea3ef69b9e216949ececea4da79bcef554ca28bf57d6e8fd8d43` | |
+| `openp2000-0.5.0-alpha-src.tar.gz` | 16,152,418 | `0ebf894e375a9a45f034595cbe4de1f545b037bbc45dd340e00a4f140102353f` | |
+| `openp2000-livi-0.5.0-alpha-src.tar.gz` | 31,527,019 | `2540c71cc529012b253fc34a02405cf0c13ee9104c87b1dd8b31659c4c094a5c` | |
+
+The NAND squashfs is 79,593,472 bytes, `fa10e465…`. All `SHA256SUMS` lines verify.
+
 ## OpenP2000 0.4.0-alpha third release candidate: baked Settings preview emblem (built 2026-12-16; flashed on the car 2026-12-17)
 
 Flashed from a stick on the owner's car on 2026-12-17: it works well (owner's report). `release/build-release.sh` of commit `f9a57517` (branch

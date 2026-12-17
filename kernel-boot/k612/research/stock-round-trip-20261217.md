@@ -56,7 +56,7 @@ the Bluetooth steps below, each one approved by the owner).
   started at boot shows the same thing: its stdout is the boot log
   (`/var/log/net.log`).
 
-## The fixes (built, not confirmed on the car)
+## The fixes (pairing and SSH confirmed on the car since, see below)
 
 In the OpenP2000 repository:
 
@@ -85,6 +85,21 @@ In the LIVI fork, patch 0018 (fork branch `openp2000/pairing-fixes`):
 - **The SSH page** waits at most 0.5 s for the output of a helper that has
   exited, so a program the helper left running cannot hold it.
 
+## On the car with the fixes (build from main, c21f102)
+
+The owner flashed the release build of `c21f102` on 17 December 2026:
+
+- **Pairing from the prompt works**, and **SSH access switches on** without
+  the page hanging.
+- **Bug:** the prompt appeared only once Settings was opened. The UI's core
+  link wakes the controller (`Msg::State`) only for changes of keys the
+  settings pages read (`redraws_settings`), and `interaction` is not one of
+  them; opening Settings reads the whole state, which showed the waiting
+  request. Fixed in patch 0018 (`core_link.rs: follows_change`, with a unit
+  test): a change of `interaction` alone wakes the controller, so the prompt
+  opens over any page. Built and tested offline, not yet confirmed on the
+  car.
+
 ## Checks run
 
 - `ssh-access-test.sh` in `p2000-k419:0.3`: 0 failed (the new check
@@ -102,6 +117,10 @@ In the LIVI fork, patch 0018 (fork branch `openp2000/pairing-fixes`):
   (earlier patches).
 
 Not run: the ARMv7 build (the release build does it), anything on the unit.
+
+For the overlay fix: the P2000 UI's unit tests (66, the new one included)
+passed, and the 18 patches applied on `6f08c8c8` give the fork's tree
+(`5d1eb418`); 0001 to 0017 are unchanged.
 
 ## Open
 

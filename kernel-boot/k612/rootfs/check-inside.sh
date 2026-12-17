@@ -228,7 +228,7 @@ grep -q 'ignoring a line' /tmp/cp-start.out && ok "env file: malformed line igno
 grep -qx 'LIVI_UPLINK_PREWARM=0' /tmp/fake-livi-core.env && ! grep -qx 'LIVI_UPLINK_PREWARM=1' /tmp/fake-livi-core.env &&
 	ok "env file: a line turns a launcher default off (LIVI_UPLINK_PREWARM=0)" || bad "env file: LIVI_UPLINK_PREWARM=0 did not override the default"
 grep -qx 'LIVI_DONGLE=0' /tmp/fake-livi-core.env && ok "core environment LIVI_DONGLE=0 (no dongle watcher)" || bad "core environment lacks LIVI_DONGLE=0"
-for v in LIVI_HELPER_FIRST=1 LIVI_WIFI_AP_EXTERNAL=1 LIVI_BT_PAGE_AT_ONCE=1 LIVI_LOG_UPTIME=1 LIVI_AUDIO_DEVICE_MONITOR_DELAY_S=60 LIVI_WIREPLUMBER_ROLES_SHIPPED=1 \
+for v in LIVI_CAMERAS=0 LIVI_HELPER_FIRST=1 LIVI_WIFI_AP_EXTERNAL=1 LIVI_BT_PAGE_AT_ONCE=1 LIVI_LOG_UPTIME=1 LIVI_AUDIO_DEVICE_MONITOR_DELAY_S=60 LIVI_WIREPLUMBER_ROLES_SHIPPED=1 \
 	TOKIO_WORKER_THREADS=2 LIVI_UPDATE=0 LIVI_AUDIO_REALTIME_MAX_DELAY_MS=120 LIVI_UPLINK_MAX_DELAY_MS=200 \
 	LIVI_AUDIO_WARM_MAX=3 LIVI_AUDIO_WARM_ACROSS_TYPES=1 \
 	'LIVI_GST_CODECS={"h264":{"hw":true,"sw":true},"h265":{"hw":false,"sw":false},"vp9":{"hw":false,"sw":false},"av1":{"hw":false,"sw":false}}'; do

@@ -1,0 +1,235 @@
+wifi: rtw88: usb: submit a receive URB again after an error.
+
+rtw_usb_read_port_complete() drops a receive URB that completes with an
+error: the buffer goes back to the pool and the URB is never submitted
+again. With RTW_USB_RXCB_NUM (4) receive URBs, four errors leave the radio
+deaf until the driver is bound again. The chip keeps beaconing and hostapd
+keeps running, so the access point looks up, but no station can join or
+send anything. On the P2000 the owner saw wireless CarPlay and SSH over
+Wi-Fi gone until a reset while wired CarPlay (the other USB controller)
+kept working (2026-12-17). The ARK1668's musb (mainline 6.12) completes an
+RX three-strikes error with -ESHUTDOWN while the device is still attached;
+four such errors on this controller are on record (docs/KERNEL_612.md,
+run29). A URB whose submit fails, or that gets no buffer, was lost the
+same way.
+
+Now such a URB is marked idle and a delayed work submits it again:
+- retried: -EPROTO, -EILSEQ, -ETIME, -ECOMM, -EOVERFLOW, -ENOMEM, no
+  buffer, -EPIPE (the endpoint's halt is cleared first), and -ESHUTDOWN
+  while the device is still attached;
+- not retried: -ENOENT, -ECONNRESET, -ENODEV, -EPERM (killed, unlinked or
+  gone), and nothing at all once the URBs are being cancelled (disconnect,
+  probe failure): the work is stopped before and after they are killed;
+- the wait starts at 10 ms and doubles up to 1 s while errors go on, so a
+  dead endpoint costs at most a few submits a second; a good completion
+  resets it;
+- errors are counted and printed rate-limited ("rx: urb error %d,
+  submitted again (%u so far)"); the submit error message is rate-limited.
+If the endpoint stays dead, the Wi-Fi watcher still rebinds the driver.
+Applies to Linux 6.12.118 after patches 0008 and 0013.
+
+--- a/drivers/net/wireless/realtek/rtw88/usb.c
++++ b/drivers/net/wireless/realtek/rtw88/usb.c
+@@ -776,6 +776,57 @@ skip_packet:
+ 
+ static void rtw_usb_read_port_complete(struct urb *urb);
+ 
++/*
++ * P2000: a receive URB that ends with an error, or cannot be submitted, is
++ * submitted again later instead of being dropped. Upstream 6.12 drops it,
++ * and with RTW_USB_RXCB_NUM (4) URBs, four errors left the radio deaf until
++ * the driver was bound again: the access point kept beaconing and hostapd
++ * kept running, but no phone could join (seen on the car, 2026-12-17). On
++ * the ARK1668's musb an RX three-strikes error completes the URB with
++ * -ESHUTDOWN while the device is still there (KERNEL_612.md, run29). The
++ * retry waits RTW_USB_RX_RETRY_MIN_MS, doubling up to RTW_USB_RX_RETRY_MAX_MS
++ * while the errors go on, so a dead endpoint costs at most a few submits a
++ * second; a good completion resets the wait.
++ */
++static bool rtw_usb_rx_retryable(struct rtw_usb *rtwusb, int status)
++{
++	if (READ_ONCE(rtwusb->rx_stop))
++		return false;
++
++	switch (status) {
++	case -EPIPE:
++		WRITE_ONCE(rtwusb->rx_halted, true);
++		return true;
++	case -EPROTO:
++	case -EILSEQ:
++	case -ETIME:
++	case -ECOMM:
++	case -EOVERFLOW:
++	case -ENOMEM:
++	case 0: /* no buffer for the URB */
++		return true;
++	case -ESHUTDOWN:
++		return rtwusb->udev->state != USB_STATE_NOTATTACHED;
++	default: /* -ENOENT, -ECONNRESET, -ENODEV, -EPERM: stopped or gone */
++		return false;
++	}
++}
++
++static void rtw_usb_rx_retry_later(struct rtw_usb *rtwusb, struct rx_usb_ctrl_block *rxcb,
++				   int status)
++{
++	if (!rtw_usb_rx_retryable(rtwusb, status))
++		return;
++
++	rtwusb->rx_err++;
++	dev_warn_ratelimited(rtwusb->rtwdev->dev,
++			     "rx: urb error %d, submitted again (%u so far)\n",
++			     status, rtwusb->rx_err);
++	set_bit(rxcb - rtwusb->rx_cb, &rtwusb->rx_idle);
++	queue_delayed_work(system_wq, &rtwusb->rx_retry_work,
++			   msecs_to_jiffies(READ_ONCE(rtwusb->rx_retry_ms)));
++}
++
+ /* Submit the receive URB with @skb as its buffer; @skb is consumed on failure. */
+ static void rtw_usb_rx_submit_skb(struct rtw_usb *rtwusb, struct rx_usb_ctrl_block *rxcb,
+ 				  struct sk_buff *skb)
+@@ -784,8 +835,10 @@ static void rtw_usb_rx_submit_skb(struct rtw_usb *rtwusb, struct rx_usb_ctrl_blo
+ 	int error;
+ 
+ 	rxcb->rx_skb = skb;
+-	if (!rxcb->rx_skb)
++	if (!rxcb->rx_skb) {
++		rtw_usb_rx_retry_later(rtwusb, rxcb, 0);
+ 		return;
++	}
+ 
+ 	usb_fill_bulk_urb(rxcb->rx_urb, rtwusb->udev,
+ 			  usb_rcvbulkpipe(rtwusb->udev, rtwusb->pipe_in),
+@@ -795,9 +848,11 @@ static void rtw_usb_rx_submit_skb(struct rtw_usb *rtwusb, struct rx_usb_ctrl_blo
+ 	error = usb_submit_urb(rxcb->rx_urb, GFP_ATOMIC);
+ 	if (error) {
+ 		rtw_usb_rx_put_buf(rtwusb, rxcb->rx_skb);
+-		if (error != -ENODEV)
+-			rtw_err(rtwdev, "Err sending rx data urb %d\n",
+-				error);
++		rxcb->rx_skb = NULL;
++		if (error != -ENODEV && error != -EPERM)
++			dev_err_ratelimited(rtwdev->dev,
++					    "Err sending rx data urb %d\n", error);
++		rtw_usb_rx_retry_later(rtwusb, rxcb, error);
+ 	}
+ }
+ 
+@@ -806,6 +861,30 @@ static void rtw_usb_rx_resubmit(struct rtw_usb *rtwusb, struct rx_usb_ctrl_block
+ 	rtw_usb_rx_submit_skb(rtwusb, rxcb, rtw_usb_rx_get_buf(rtwusb));
+ }
+ 
++static void rtw_usb_rx_retry_work(struct work_struct *work)
++{
++	struct rtw_usb *rtwusb = container_of(to_delayed_work(work), struct rtw_usb,
++					      rx_retry_work);
++	unsigned int ms = READ_ONCE(rtwusb->rx_retry_ms);
++	int i;
++
++	if (READ_ONCE(rtwusb->rx_stop))
++		return;
++
++	/* A stalled endpoint (-EPIPE) needs its halt cleared first. */
++	if (READ_ONCE(rtwusb->rx_halted)) {
++		WRITE_ONCE(rtwusb->rx_halted, false);
++		usb_clear_halt(rtwusb->udev,
++			       usb_rcvbulkpipe(rtwusb->udev, rtwusb->pipe_in));
++	}
++
++	WRITE_ONCE(rtwusb->rx_retry_ms, min_t(unsigned int, ms * 2, RTW_USB_RX_RETRY_MAX_MS));
++
++	for (i = 0; i < RTW_USB_RXCB_NUM; i++)
++		if (test_and_clear_bit(i, &rtwusb->rx_idle))
++			rtw_usb_rx_resubmit(rtwusb, &rtwusb->rx_cb[i]);
++}
++
+ static void rtw_usb_read_port_complete(struct urb *urb)
+ {
+ 	struct rx_usb_ctrl_block *rxcb = urb->context;
+@@ -816,6 +895,9 @@ static void rtw_usb_read_port_complete(struct urb *urb)
+ 	if (urb->status == 0) {
+ 		struct sk_buff *next;
+ 
++		if (READ_ONCE(rtwusb->rx_retry_ms) != RTW_USB_RX_RETRY_MIN_MS)
++			WRITE_ONCE(rtwusb->rx_retry_ms, RTW_USB_RX_RETRY_MIN_MS);
++
+ 		/*
+ 		 * P2000: the next buffer comes from the pool; only when the
+ 		 * receive work has fallen behind is a new 32 KiB buffer
+@@ -864,18 +946,29 @@ static void rtw_usb_read_port_complete(struct urb *urb)
+ 		}
+ 		if (skb)
+ 			rtw_usb_rx_put_buf(rtwusb, skb);
++		rxcb->rx_skb = NULL;
++		rtw_usb_rx_retry_later(rtwusb, rxcb, urb->status);
+ 	}
+ }
+ 
++/* No more retries: before the URBs are killed, and again once they are. */
++static void rtw_usb_stop_rx_retry(struct rtw_usb *rtwusb)
++{
++	WRITE_ONCE(rtwusb->rx_stop, true);
++	cancel_delayed_work_sync(&rtwusb->rx_retry_work);
++}
++
+ static void rtw_usb_cancel_rx_bufs(struct rtw_usb *rtwusb)
+ {
+ 	struct rx_usb_ctrl_block *rxcb;
+ 	int i;
+ 
++	rtw_usb_stop_rx_retry(rtwusb);
+ 	for (i = 0; i < RTW_USB_RXCB_NUM; i++) {
+ 		rxcb = &rtwusb->rx_cb[i];
+ 		usb_kill_urb(rxcb->rx_urb);
+ 	}
++	rtw_usb_stop_rx_retry(rtwusb);
+ }
+ 
+ static void rtw_usb_free_rx_bufs(struct rtw_usb *rtwusb)
+@@ -883,17 +976,22 @@ static void rtw_usb_free_rx_bufs(struct rtw_usb *rtwusb)
+ 	struct rx_usb_ctrl_block *rxcb;
+ 	int i;
+ 
++	rtw_usb_stop_rx_retry(rtwusb);
+ 	for (i = 0; i < RTW_USB_RXCB_NUM; i++) {
+ 		rxcb = &rtwusb->rx_cb[i];
+ 		usb_kill_urb(rxcb->rx_urb);
+ 		usb_free_urb(rxcb->rx_urb);
+ 	}
++	rtw_usb_stop_rx_retry(rtwusb);
+ }
+ 
+ static int rtw_usb_alloc_rx_bufs(struct rtw_usb *rtwusb)
+ {
+ 	int i;
+ 
++	INIT_DELAYED_WORK(&rtwusb->rx_retry_work, rtw_usb_rx_retry_work);
++	rtwusb->rx_retry_ms = RTW_USB_RX_RETRY_MIN_MS;
++
+ 	for (i = 0; i < RTW_USB_RXCB_NUM; i++) {
+ 		struct rx_usb_ctrl_block *rxcb = &rtwusb->rx_cb[i];
+ 
+--- a/drivers/net/wireless/realtek/rtw88/usb.h
++++ b/drivers/net/wireless/realtek/rtw88/usb.h
+@@ -39,6 +39,8 @@
+ 
+ #define RTW_USB_RXCB_NUM		4
+ #define RTW_USB_RX_SKB_NUM		8
++#define RTW_USB_RX_RETRY_MIN_MS		10
++#define RTW_USB_RX_RETRY_MAX_MS		1000
+ 
+ #define RTW_USB_EP_MAX			4
+ 
+@@ -91,6 +93,12 @@ struct rtw_usb {
+ 	struct work_struct rx_work;
+ 	/* frames dropped: no URB buffer, no frame skb, bad length */
+ 	u32 rx_drop_nobuf, rx_drop_nomem, rx_drop_bad;
++	/* receive URBs to submit again after an error (bit per rx_cb) */
++	unsigned long rx_idle;
++	struct delayed_work rx_retry_work;
++	unsigned int rx_retry_ms;
++	bool rx_stop, rx_halted;
++	u32 rx_err;
+ };
+ 
+ static inline struct rtw_usb_tx_data *rtw_usb_get_tx_data(struct sk_buff *skb)

@@ -16,6 +16,31 @@
 > new `branding/bootlogo.jpg` is 10,611 bytes (`3b721bee…`); the next NAND root moves a flash
 > state's `var/lib/openmmi/*.conf` to `var/lib/openp2000/` once (`install/nand-root.sh` state_migrate).
 
+## OpenP2000 0.5.0-alpha second release candidate (built 2026-12-17; confirmed on the car)
+
+**On the car (2026-12-17, flashed from a stick).** Wireless CarPlay connects by itself after a
+cold start again, with no change on the phone. This is the build that becomes 0.5.0-alpha.
+
+Built from: `release/build-release.sh` of commit `0f5ebc7a` (branch `release/0.5.0`), Apple
+Silicon Mac, Docker Desktop arm64, exit 0, every gate passed (`check-ubi.py` 50 ok).
+
+- **Against the first candidate:** only LIVI patch 0019 changed. The media host is started at
+  the same moment as before the camera scan was switched off (`Output::warm_up`).
+- **LIVI fork:** `1dc34cea`, the `git am` of the 19 patches on `6f08c8c8` (tree `3e629185`).
+- **The kernel** is byte-identical to the first candidate's.
+- **A copy of the files** is kept outside the repository in `.local/releases/0.5.0-alpha-rc2-0f5ebc7/`.
+
+| File (`release/out/`) | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `zImage` | 3,979,253 | `32a5915901bb4c7550ca433141584c94f15e181134da7fb125c59099d6dfed63` |
+| `rootfs.img` | 82,444,288 (629 of 688 PEBs) | `416e83b7d9459291980bc0088909428ca3339c5df913543797934e7ba1f4273a` |
+| `update` | 20 | `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e` |
+| `BUILDINFO` | | `4c124328cb10e1b079fbeff50e73bb1210bc0d539e64649d5640d47774fe44a0` |
+
+CI's build of the first candidate (run 50027984446) gave the same `zImage`, `update`, package
+lists and source archives as the local build; `rootfs.img` differs, as `docs/BUILDING.md`
+expects (machine id, ldconfig cache).
+
 ## OpenP2000 0.5.0-alpha first release candidate (built 2026-12-17; run on the car, wireless CarPlay failed)
 
 **On the car (2026-12-17, flashed from a stick).**
@@ -27,6 +52,11 @@
   4 s after it arrived. With `LIVI_CAMERAS=0` (patch 0019) the media host was started only by that
   request, too late for the 4 s answer timeout.
 - Fixed in patch 0019 (`Output::warm_up`), for the next candidate.
+- The same two dumps show the faster flash reads in force: the kernel log has
+  `read timing: 5,4 for ECC page reads (self-check: 4 pages equal, ...)` and no fallback warning.
+  `autostart done` came at 22.35 s and 20.68 s, against 30.34 s in a dump from a `c21f102` boot
+  the same morning. These are two boots against one, not a controlled measurement, and the
+  camera scan was also off in them.
 
 Built from: `release/build-release.sh` of commit `989694d3` (branch
 `release/0.5.0`), Apple Silicon Mac, Docker Desktop arm64, 1,503 s, exit 0, every gate passed.

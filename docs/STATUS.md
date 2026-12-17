@@ -34,7 +34,7 @@ a release's notes say otherwise, that exact image has not been run on a car
 | Music, Siri and phone calls | Confirmed on the car | Through the car's audio and microphone. Calls and Siri keep the single CPU core close to full load. |
 | Call echo cancellation | Confirmed on the car | The `aecm` profile of [audio/aec3-spa](../audio/aec3-spa/README.md): on a test call the far end heard no echo. |
 | Reverse view | Confirmed on the car | Appears in reverse gear, guide lines follow the steering wheel, parking sensors are drawn. My car's camera gave no signal (it may be broken), so the live camera picture is not confirmed. |
-| Pairing a phone from the screen | Confirmed on the car (build from main, c21f102); not working in 0.4.0-alpha | The Amber interface of 0.4.0-alpha showed no pairing prompt, so the unit declined every pairing request after 10 s (seen on 17 December 2026 with a phone that had to pair again). Builds from main show the phone's name and code with Decline and Pair (knob and touch) and keep the phone's link up while it pairs: pairing from the prompt worked on the car on 17 December 2026. In that build the prompt appeared only once Settings was opened; the fix that shows it over any page is built, not yet confirmed on the car. See [the note](../kernel-boot/k612/research/stock-round-trip-20261217.md). |
+| Pairing a phone from the screen | Confirmed on the car (0.5.0-alpha); not working in 0.4.0-alpha | The Amber interface of 0.4.0-alpha showed no pairing prompt, so the unit declined every pairing request after 10 s (seen on 17 December 2026 with a phone that had to pair again). Builds from main show the phone's name and code with Decline and Pair (knob and touch) and keep the phone's link up while it pairs: pairing from the prompt worked on the car on 17 December 2026. In that build the prompt appeared only once Settings was opened; 0.5.0-alpha shows it over any page (confirmed on the car, 17 December 2026). See [the note](../kernel-boot/k612/research/stock-round-trip-20261217.md). |
 | Car settings kept across power-offs | Confirmed on the car | Saved in a small guarded state partition in NAND, together with the phone pairing: CarPlay reconnects after a cold start without pairing again. On in every release image. |
 | Night mode | Confirmed on the car | The UI follows the car's headlights. |
 | Kernel boot splash | Confirmed on the car | OpenP2000's own picture instead of kernel text. |
@@ -85,11 +85,12 @@ a release's notes say otherwise, that exact image has not been run on a car
   watcher now rebinds the driver when the radio looks deaf. Built and tested
   offline, not yet confirmed on the car. See
   [the note](../kernel-boot/k612/research/wifi-deaf-20261217.md).
-- Starting to a CarPlay picture takes about half a minute. The kernel now
-  reads the flash about twice as fast and LIVI's camera scan is off; both
-  are built and tested offline, not yet confirmed on the car, and the time
-  saved is not measured. Only the read speed itself was measured on the car
-  (17 December 2026, one temperature). See
+- Starting to a CarPlay picture took about half a minute. In 0.5.0-alpha
+  the kernel reads the flash about twice as fast (self-check passed, no
+  fallback, on the car) and LIVI's camera scan is off. Start-up finished in
+  about 21-22 s instead of about 30 s on two cold starts; that is not a
+  controlled measurement, and the time to the CarPlay picture was not
+  measured. See
   [the note](../kernel-boot/k612/research/nand-read-timing-20261217.md).
 - The access point runs at 20 MHz; the wider 80 MHz channel is not set up
   in OpenP2000 yet.
@@ -117,8 +118,7 @@ a release's notes say otherwise, that exact image has not been run on a car
 - 0.4.0-alpha cannot pair a phone from the screen (no pairing prompt). A
   pairing kept from before keeps working. After the original system has run,
   the kept pairing may no longer match the phone; pairing again then needs
-  a build from main (confirmed on the car), where the prompt shows over any
-  page only after the latest fix (built, not yet confirmed on the car). After many refused attempts the Bluetooth controller once
+  0.5.0-alpha, where the prompt shows over any page (confirmed on the car). After many refused attempts the Bluetooth controller once
   stopped taking connections until it was switched off and on over SSH;
   the cause is not known. See [the note](../kernel-boot/k612/research/stock-round-trip-20261217.md).
 - Touch input: untested.

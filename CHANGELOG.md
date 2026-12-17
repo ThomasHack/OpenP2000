@@ -22,11 +22,12 @@ hangs, and the Wi-Fi recovers by itself when it stops taking connections.
 **P2000 only; never install on a P3000 (green case).** Experimental, at your
 own risk: read
 [docs/SAFETY.md](https://github.com/gozmanyoni/OpenP2000/blob/main/docs/SAFETY.md)
-and keep a recovery stick ready. Pairing from the prompt and the SSH fix
-were confirmed on the car with a build from main on 17 December 2026; the
-prompt over any page, the Wi-Fi fixes, the faster flash reads and the
-switched-off camera scan are built and tested offline, not yet confirmed on
-the car. Each item says how far it was tested.
+and keep a recovery stick ready. On the car (17 December 2026): pairing
+from the prompt, the prompt over any page, the SSH fix, the faster flash
+reads and wireless CarPlay after a cold start with the camera scan off. The
+Wi-Fi fixes are built and tested offline; the failure they address has not
+come back yet, so they are not confirmed. Each item says how far it was
+tested.
 
 - **Wi-Fi that stops taking connections until a reset.** The Wi-Fi driver
   dropped a receive request on every USB error, and four of them left the
@@ -47,8 +48,11 @@ the car. Each item says how far it was tested.
   times the old speed). It first compares a few pages at both speeds; if a
   fast read ever fails, it reads the page again the old way and stays there
   until the next start. Writing is unchanged. The expected gain is 2 to 4 s
-  to the first CarPlay picture, calculated, not measured. The driver is built
-  and tested offline, not yet confirmed on the car
+  to the first CarPlay picture, calculated. On the car the self-check
+  passed and the faster setting was in force on two cold starts, with no
+  fallback; start-up finished in about 21-22 s against about 30 s on the
+  build before (two starts against one, not a controlled measurement, and
+  the camera scan was also off)
   (`kernel-boot/k612/research/nand-read-timing-20261217.md`).
 
 - **No camera scan.** LIVI looked for cameras when CarPlay started and again
@@ -58,7 +62,8 @@ the car. Each item says how far it was tested.
   started at the same moment: in the first 0.5.0 candidate it started only
   when a phone's video arrived, too late, so wireless CarPlay showed no
   picture after a cold start until the phone's Bluetooth was switched off and
-  on (seen on the car). Tested offline, not yet confirmed on the car.
+  on (seen on the car). With the fix, wireless CarPlay connects by itself
+  after a cold start: confirmed on the car.
 
 - **Pairing a phone from the screen.** 0.4.0-alpha had no pairing prompt:
   the unit declined every pairing request after 10 s, so a new phone, or a
@@ -69,8 +74,8 @@ the car. Each item says how far it was tested.
   failing less often (a mitigation for the Bluetooth controller that once
   stopped taking connections). LIVI fork patch 0018. Pairing from the
   prompt is confirmed on the car. The first build showed the prompt only
-  once Settings was opened; it now opens over any page (built, not yet
-  confirmed on the car).
+  once Settings was opened; it now opens over any page (confirmed on the
+  car).
 
 - **SSH access no longer stays on "working".** Switching SSH on left the
   page waiting for good, because the SSH server kept the helper's output

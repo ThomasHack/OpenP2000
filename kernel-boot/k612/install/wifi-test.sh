@@ -424,6 +424,11 @@ echo "boot 7: noap at 30 s; earlier record line" > "$R/state/diag/rec-7.txt"
 pst() { mkdir -p "$R/proc/$1/task/$2"; echo "$2 ($3) S 1 1 1 0 -1 4194560 $7 0 $6 0 $4 $5 0 0 20 0 1 0 100 1000 100 1 1 1 0 0 0 0 0 0 0 0 0 0 17 0 0 0 0 0 0" > "$R/proc/$1/task/$2/stat"; }
 pst 845 845 livi-core 200 100 7 5000; pst 845 850 tokio-rt-worker 300 50 2 100; pst 845 851 "odd (name)" 10 0 0 1
 pst 1250 1250 livi-gst-host 20 10 3 900; pst 1250 1260 rtpjitterbuffer0:src 400 60 1 10
+# process-level stat: core's own time with an ended thread (+40), its reaped children 25+5;
+# init's reaped children (the exited start scripts) 300+200
+echo "845 (livi-core) S 1 1 1 0 -1 4194560 5101 0 9 0 550 150 25 5 20 0 3 0 100 1000 100" > "$R/proc/845/stat"
+mkdir -p "$R/proc/1/task/1"; echo "1 (init) S 0 1 1 0 -1 4194560 10 0 0 0 30 20 300 200 20 0 1 0 1 1000 100" > "$R/proc/1/stat"
+cp "$R/proc/1/stat" "$R/proc/1/task/1/stat"
 printf 'cpu  1000 0 500 3000 20 5 40 0 0 0\n' > "$R/proc/stat"
 printf 'pgfault 12345\npgmajfault 77\nworkingset_refault_file 0\nnr_free_pages 9\n' > "$R/proc/vmstat"
 cat > "$T/d.sh" <<EOF
@@ -465,6 +470,8 @@ c=$(sed -n '/^== cpu since boot/,/^== mounts/p' "$O/summary.txt")
 printf '%s\n' "$c" | grep -q '^1000 0 500 3000 20 5 40' && printf '%s\n' "$c" | grep -q '^pgmajfault 77$' && ! printf '%s\n' "$c" | grep -q nr_free_pages &&
 	printf '%s\n' "$c" | grep -q '^ *8.6% 660 9 5101 livi-core$' && printf '%s\n' "$c" | grep -q '^ *6.0% 460 1 1260 rtpjitterbuffer0:src (livi-gst-host)$' &&
 	printf '%s\n' "$c" | grep -q '^ *4.5% 350 2 850 tokio-rt-worker (livi-core)$' && printf '%s\n' "$c" | grep -q 'odd (name) (livi-core)' &&
+	printf '%s\n' "$c" | grep -q '^== cpu not in a live thread (live threads 710, ended threads of live processes 40, reaped children 530); ' &&
+	printf '%s\n' "$c" | grep -q '^500 0 1 init$' && printf '%s\n' "$c" | grep -q '^30 40 845 livi-core$' &&
 	[ ! -e "$R/diag/.cpu" ] &&
 	ok "diag: the summary has the CPU budget (processes and threads by CPU ticks since boot, major faults, /proc/stat, vmstat), no scratch left" || bad "diag: CPU section: $c"
 grep -q "^saved at 77.5 s, " "$O/done.txt" && grep -q "^SAVED " "$T/dout" && [ "$(ls "$O"/kmsg-0*.txt | wc -l)" -eq 3 ] &&

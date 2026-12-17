@@ -17,7 +17,8 @@
 #            autostart status and log, the start's timing record
 #            /run/p2000-boot-times as boot-times.txt, net.log, hostapd/Dropbear logs, the
 #            Wi-Fi driver's state, USB devices, the LIVI core/key/UI log
-#            tails) into DIR (p2000-diag/runN/ on the stick), done.txt last.
+#            tails, the media host's output.log and its [vstats] video lines as
+#            video-stats.txt) into DIR (p2000-diag/runN/ on the stick), done.txt last.
 #            init calls it when a stick is plugged in after the root is in
 #            use (hot plug, polled every DIAG_POLL_S while quiet), and for a
 #            stick present at start once the autostart is done.
@@ -233,6 +234,13 @@ diag_save() {
 	diag_tail "$DIAG_TMPROOT/openp2000-ui/log" 200 | diag_put ui.log livi
 	{ diag_tail "$DIAG_ROOT/tmp/livi-core.log.1" 200; diag_tail "$DIAG_ROOT/tmp/livi-core.log" 600; } | diag_put livi-core.log livi
 	diag_tail "$DIAG_ROOT/tmp/openp2000-keys.log" 200 | diag_put openp2000-keys.log livi
+	# the media host's own log (livi-gst-host; LIVI makes it new at each host start): [arkfb] lines, and
+	# the [vstats] video smoothness lines (a first-picture line per start with the uptime, a summary
+	# at most every 10 s while pictures flow, 600 per host process at most) in video-stats.txt whole,
+	# so that a long drive's summaries do not push the first-picture line out of the tail
+	dg_h=$DIAG_ROOT/root/.config/LIVI/log/output.log
+	diag_tail "$dg_h" 300 | diag_put output.log livi
+	{ [ -f "$dg_h" ] && grep -a -h '\[vstats\]' "$dg_h" 2>/dev/null | tail -n 700; true; } | diag_put video-stats.txt livi
 	# the boot history and the records of earlier failed boots (bootlog.sh;
 	# masked when they were written, and once more here)
 	diag_tail "$DIAG_LOGS/hostapd-watch.log" 100 | diag_put hostapd-watch.log

@@ -181,7 +181,13 @@ for m in "rx: no memory for a new buffer, frame dropped (%u so far)" "rx: no mem
          "rx: bad frame length %u, rest of buffer dropped (%u so far)"; do
   grep -aqF "$m" "$O/vmlinux" && ok "kernel has the counted rtw88 drop message: $m" || bad "kernel lacks rtw88 message: $m"
 done
-[ -s "$OUT/w1-rtw88-usb.log" ] && grep -q "warning:\|error:" "$OUT/w1-rtw88-usb.log" && bad "W=1 build of rtw88 usb.c warned (w1-rtw88-usb.log)" || ok "W=1 build of rtw88 usb.c (patches 0008, 0013): no warnings"
+# rtw88 USB receive (patch 0016): an URB that ends with an error is submitted
+# again by a delayed work, not dropped; the work is stopped before the URBs are killed.
+grep -q "rtw_usb_rx_retry_later(rtwusb, rxcb, urb->status);" "$R/usb.c" && grep -q "INIT_DELAYED_WORK(&rtwusb->rx_retry_work, rtw_usb_rx_retry_work);" "$R/usb.c" &&
+  [ "$(grep -c 'rtw_usb_stop_rx_retry(rtwusb);' "$R/usb.c")" = 4 ] && grep -q "^#define RTW_USB_RX_RETRY_MAX_MS		1000$" "$R/usb.h" &&
+  ok "rtw88 submits a receive URB again after an error, 10 ms to 1 s apart (patch 0016)" || bad "rtw88 lacks patch 0016"
+grep -aqF "rx: urb error %d, submitted again (%u so far)" "$O/vmlinux" && ok "kernel has the counted rtw88 receive error message" || bad "kernel lacks the rtw88 receive error message"
+[ -s "$OUT/w1-rtw88-usb.log" ] && grep -q "warning:\|error:" "$OUT/w1-rtw88-usb.log" && bad "W=1 build of rtw88 usb.c warned (w1-rtw88-usb.log)" || ok "W=1 build of rtw88 usb.c (patches 0008, 0013, 0016): no warnings"
 # Boot settings in the initramfs init (research/rtw88-rx-truesize.md,
 # research/livi-key-bridge.md).
 INIT="$(dirname "$0")/initramfs/init"

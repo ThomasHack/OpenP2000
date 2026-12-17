@@ -107,6 +107,9 @@ grep -q 'USB_MUSB_POLARFIRE_SOC || USB_MUSB_ARKMICRO$' "$S/drivers/usb/musb/Kcon
 # the receive buffers (upstream 6.14 backport, on top of 0008), so that socket
 # accounting no longer charges ~64 KiB per frame (research/rtw88-rx-truesize.md).
 (cd "$S" && git apply /k612/patches/0013-wifi-rtw88-usb-copy-rx-frames-and-reuse-rx-buffers.patch) || { echo "0013 does not apply" >&2; exit 1; }
+# rtw88 USB: a receive URB that ends with an error is submitted again later
+# instead of dropped; four errors used to leave the radio deaf until a rebind.
+(cd "$S" && git apply /k612/patches/0016-wifi-rtw88-usb-resubmit-rx-urb-after-error.patch) || { echo "0016 does not apply" >&2; exit 1; }
 # Audio: the DMA controller is mainline dw_dmac with an ARK1668 variant (5-bit
 # request fields, cyclic transfers); the I2S/DAC/ADC drivers are the P305 project's 4.19
 # files ported to 6.12 (k612/src/sound-arkmicro). research/audio-port.md.
@@ -318,7 +321,7 @@ make -s -C "$S" O="$O" -j"$(nproc)" W=1 sound/soc/arkmicro/ drivers/dma/dw/core.
   drivers/dma/dw/of.o drivers/dma/dw/platform.o > /out/w1-audio.log 2>&1 || { cat /out/w1-audio.log >&2; exit 1; }
 # The same for imx.c with patches 0004 and 0012 (verify.sh: no warning).
 make -s -C "$S" O="$O" -j"$(nproc)" W=1 drivers/tty/serial/imx.o > /out/w1-imx.log 2>&1 || { cat /out/w1-imx.log >&2; exit 1; }
-# The same for rtw88's usb.c with patches 0008 and 0013 (verify.sh: no warning).
+# The same for rtw88's usb.c with patches 0008, 0013 and 0016 (verify.sh: no warning).
 make -s -C "$S" O="$O" -j"$(nproc)" W=1 drivers/net/wireless/realtek/rtw88/usb.o > /out/w1-rtw88-usb.log 2>&1 || { cat /out/w1-rtw88-usb.log >&2; exit 1; }
 make -s -C "$S" O="$O" -j"$(nproc)" zImage arkmicro/ark1668-p2000-spike.dtb arkmicro/ark1668-p2000-spike-i2cgpio2.dtb modules 2>&1 | filt
 # A trivial out-of-tree module: proves drivers can be built later against this

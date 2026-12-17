@@ -114,7 +114,7 @@ df() { echo "Filesystem 1K-blocks Used Available Use% Mounted on"; echo "ubi2:p2
 ww_up() { echo "\$CLOCK"; }
 diag_up() { echo "\$CLOCK"; }
 say() { tr_ "SAY \$*"; }
-dmesg() { echo "[ 1.0] usb 2-1: fake kernel line at \$CLOCK"; }
+dmesg() { echo "[ 1.0] usb 2-1: fake kernel line at \$CLOCK"; cat "\$R/kmsg" 2>/dev/null; }
 kill() { case \$1 in -0) [ -f "\$R/ps/\$2" ] ;; -9) rm -f "\$R/ps/\$2" ;; *) rm -f "\$R/ps/\$1" ;; esac; }
 pidof() { r=; for f in "\$R"/ps/*; do [ -f "\$f" ] && [ "\$(cat "\$f")" = "\$1" ] && r="\$r \${f##*/}"; done; [ -n "\$r" ] && echo \$r; }
 ifconfig() { tr_ "IFCONFIG \$*"; [ -e "\$S/class/net/wlan0" ]; }
@@ -221,6 +221,53 @@ world; carry; dev_add; dev_bind; : > "$R/run/p2000-carry.started"; echo 1 > "$R/
 	[ "$(grep ' wifi: action ' "$EV" | sed 's/.*: step \([0-9]\) for.*/\1/' | tr -d '\n')" = 123412 ] && [ "$(tc USB_BIND)" = 1 ] &&
 	case $(st) in "gave up: the cap of 6 steps"*) true ;; *) false ;; esac &&
 	ok "wifi: cap: steps 1 2 3 4, a round later 1 2, then given up at 6 for the boot (status says so)" || bad "wifi: cap $(dump)"
+# ... and WW_HEAL_S (600 s) after the cap, a fresh budget: the steps are tried again, never more than 6 at a time
+world; carry; dev_add; dev_bind; : > "$R/run/p2000-carry.started"; echo 1 > "$R/run/p2000-net.status"; AP_OK=0; LIMIT=1000; watch
+g=$(grep ' wifi: giving up at ' "$EV" | head -n 1 | cut -d' ' -f1); f=$(grep ' wifi: the cap was reached at ' "$EV" | head -n 1 | cut -d' ' -f1)
+[ -n "$g" ] && [ -n "$f" ] && [ "$f" -ge $((g + 600)) ] && [ "$(acts)" -gt 6 ] && [ "$(acts)" -le 12 ] && ev "steps are tried again with a fresh budget" &&
+	ok "wifi: cap reached: $(acts) steps by 1000 s, a fresh budget only 600 s after giving up (a unit never switched off is not left without Wi-Fi)" || bad "wifi: cap retry g=$g f=$f $(dump)"
+# a step, then 600 s with the access point up: a fresh budget, said once
+world; good; EV_AT=60 EV_CMD='rm -f "$R/ps/$(cat "$R/varrun/hostapd.pid")"'; LIMIT=720; watch
+[ "$(acts)" = 1 ] && [ "$(grep -c ' wifi: 600 s after the last step: a fresh budget (1 steps, 0 usb1 taken before)' "$EV")" = 1 ] &&
+	ok "wifi: 600 s after the last step the budget is fresh again (logged once)" || bad "wifi: heal $(dump)"
+
+# ---- up, but deaf (ww_radio_check) ----------------------------------------------------------
+# at TIME: the timed event runs the commands written to $R/ev.sh before
+at() { EV_AT=$1 EV_CMD='. "$R/ev.sh"'; }
+phone() { printf '%s\n' 'mkdir -p "$R/newroot/tmp"' 'echo "[  50.0] [helper] [helperd] phone connected mac=DC:A6:32:00:00:2E" >> "$R/newroot/tmp/livi-core.log"'; }
+seen() { [ -s "$R/newroot/tmp/livi-core.log" ] && ! grep -q -E 'Syntax error|not found' "$T/out"; }
+# kernel patch 0016's receive errors keep rising: step 3 (rtw88 rebound, the network step), once
+world; good; TICK_CMD='[ "$CLOCK" -ge 60 ] && ! grep -q DRV_UNBIND "$R/trace" && echo "rtw_8821cu 2-1:1.0: rx: urb error -108, submitted again ($CLOCK so far)" >> "$R/kmsg"'; LIMIT=200; watch
+[ "$(acts)" = 1 ] && ev "step 3 for 'rxerr' (the Wi-Fi chip's receive keeps failing" && [ "$(tc DRV_UNBIND)" = 1 ] && [ "$(tc DRV_BIND)" = 1 ] &&
+	[ "$(tc HOSTAPD)" = 1 ] && [ "$(tc USB_)" = 0 ] && ev "access point back after step 3" &&
+	ok "wifi: receive errors still rising over 3 checks: rtw88 rebound (step 3), the network step on the new wlan0, once" || bad "wifi: rxerr $(dump)"
+# one burst of receive errors that patch 0016 got through: nothing
+world; good; echo 'echo "rtw_8821cu 2-1:1.0: rx: urb error -71, submitted again (4 so far)" >> "$R/kmsg"' > "$R/ev.sh"; at 60; LIMIT=200; watch
+[ "$(acts)" = 0 ] && [ "$(tc DRV_)" = 0 ] && [ -s "$R/kmsg" ] && ! grep -q -E 'Syntax error|not found' "$T/out" &&
+	ok "wifi: a burst of receive errors that stops: no step" || bad "wifi: rx burst $(dump)"
+# a phone on Bluetooth and nobody on the Wi-Fi for 90 s: step 3, a radio record, then recovered
+world; state; good; phone > "$R/ev.sh"; at 50; LIMIT=230; watch
+a=$(grep ' wifi: action 1/' "$EV" | cut -d' ' -f1)
+[ "$(acts)" = 1 ] && ev "step 3 for 'deaf' (a phone connected over Bluetooth at 5[0-9] s and none joined the access point in 90 s)" &&
+	[ -n "$a" ] && [ "$a" -ge 140 ] && [ "$(tc DRV_UNBIND)" = 1 ] && [ "$(hkinds)" = "ok radio recovered " ] && [ "$(nrec)" = 1 ] &&
+	grep -q 'usb 2-1: fake kernel line' "$R/state/diag"/rec-*.txt &&
+	ok "wifi: a phone on Bluetooth, no station in 90 s: step 3 at $a s, history ok radio recovered, the record keeps the kernel log" || bad "wifi: deaf $(hkinds) $(dump)"
+# the phone joins after Bluetooth, or joins in the same 10 s: nothing
+world; good; phone > "$R/ev.sh"; at 50; TICK_CMD='[ "$CLOCK" -ge 62 ] && ! grep -q STA "$R/logs/hostapd.log" && echo "$CLOCK: wlan0: AP-STA-CONNECTED 11:22:33:44:55:66" >> "$R/logs/hostapd.log"'; LIMIT=230; watch
+[ "$(acts)" = 0 ] && [ "$(tc DRV_)" = 0 ] && seen && ok "wifi: the phone joins the access point after Bluetooth: no step" || bad "wifi: deaf joined $(dump)"
+world; good; { phone; echo 'echo "50: wlan0: AP-STA-CONNECTED 11:22:33:44:55:66" >> "$R/logs/hostapd.log"'; } > "$R/ev.sh"; at 50; LIMIT=230; watch
+[ "$(acts)" = 0 ] && [ "$(tc DRV_)" = 0 ] && seen && ok "wifi: the phone joins within the same check as its Bluetooth connection: no step" || bad "wifi: deaf joined fast $(dump)"
+# a CarPlay session started (wired or not) since the check before: nothing
+world; good; { phone; echo 'echo "[  55.0] [core] active session #1" >> "$R/newroot/tmp/livi-core.log"'; } > "$R/ev.sh"; at 50; LIMIT=230; watch
+[ "$(acts)" = 0 ] && seen && ok "wifi: a session started with the Bluetooth connection: no step" || bad "wifi: deaf session $(dump)"
+# an Apple device on USB (wired CarPlay keeps the phone off the Wi-Fi): logged, nothing
+world; good; echo 05ac > "$S/bus/usb/devices/1-1/idVendor"; phone > "$R/ev.sh"; at 50; LIMIT=230; watch
+[ "$(acts)" = 0 ] && seen && ev "but an Apple device is on USB (wired): no step" && ok "wifi: phone on Bluetooth without Wi-Fi while an Apple device is on USB: no step" || bad "wifi: deaf wired $(dump)"
+
+# hostapd, udhcpd: oom_score_adj -1000
+world; good; for p in $(cat "$R/varrun/hostapd.pid") $(cd "$R/ps" && grep -l udhcpd *); do mkdir -p "$R/proc/$p"; echo 0 > "$R/proc/$p/oom_score_adj"; done; LIMIT=80; watch
+n=0; for f in "$R"/proc/*/oom_score_adj; do [ "$(cat "$f")" = -1000 ] && n=$((n + 1)); done
+[ "$n" = 2 ] && ok "wifi: hostapd and udhcpd get oom_score_adj -1000" || bad "wifi: oom n=$n $(dump)"
 
 # causes no step can help: recorded, nothing done
 world; dev_add; dev_bind; : > "$R/run/p2000-carry.started"; echo none > "$R/run/p2000-net.status"

@@ -420,8 +420,15 @@ printf '{"priv":"%s","pub":"ab","pi":"5b0e6a2c-fake"}' "$CPPRIV" > "$R/newroot/r
 printf '{"phone-1":"%s"}' "$CPPEER" > "$R/newroot/root/.config/LIVI/cp/pairings.json"
 mkdir -p "$R/state/diag"; echo "7 noap at=30s steps=0 usb=0 cause=nousb k=6.12.118-install-nand" > "$R/state/diag/history"
 echo "boot 7: noap at 30 s; earlier record line" > "$R/state/diag/rec-7.txt"
+# a fake /proc for the summary's CPU section (diag_cpu): process 845 is core, 1250 the media host
+pst() { mkdir -p "$R/proc/$1/task/$2"; echo "$2 ($3) S 1 1 1 0 -1 4194560 $7 0 $6 0 $4 $5 0 0 20 0 1 0 100 1000 100 1 1 1 0 0 0 0 0 0 0 0 0 0 17 0 0 0 0 0 0" > "$R/proc/$1/task/$2/stat"; }
+pst 845 845 livi-core 200 100 7 5000; pst 845 850 tokio-rt-worker 300 50 2 100; pst 845 851 "odd (name)" 10 0 0 1
+pst 1250 1250 livi-gst-host 20 10 3 900; pst 1250 1260 rtpjitterbuffer0:src 400 60 1 10
+printf 'cpu  1000 0 500 3000 20 5 40 0 0 0\n' > "$R/proc/stat"
+printf 'pgfault 12345\npgmajfault 77\nworkingset_refault_file 0\nnr_free_pages 9\n' > "$R/proc/vmstat"
 cat > "$T/d.sh" <<EOF
 R=$R S=$S
+DIAG_PROC=$R/proc
 DIAG_DIR=$R/diag DIAG_RUN=$R/run DIAG_CARRY=$R/carry DIAG_LOGS=$R/logs DIAG_TMPROOT=$R/tmp DIAG_SYS=$S DIAG_ROOT=$R/newroot DIAG_MNT=$R/mnt DIAG_MAX=2000 DIAG_SNAPS=3
 BL_STATE=$R/state BL_MOUNTS=$R/mounts BL_RUN=$R/run BL_STICK=$R/mnt
 . "$K/install/diag.sh"
@@ -453,6 +460,13 @@ grep -q "^12.40 carplay core start$" "$O/boot-times.txt" && grep -q "^9.80 servi
 	ok "diag: the timing record (/run/p2000-boot-times) in boot-times.txt and the summary; no CarPlay identity or pairing file" || bad "diag: boot times $(ls "$O" | tr '\n' ' ')"
 grep -q '^7 noap at=30s ' "$O/bootlog.txt" && grep -q '^== rec-7.txt$' "$O/bootlog.txt" && grep -q 'earlier record line' "$O/bootlog.txt" &&
 	ok "diag: the stick dump carries the flash state's boot history and kept records (bootlog.txt)" || bad "diag: bootlog.txt $(cat "$O/bootlog.txt" 2>&1 | head -5)"
+# the CPU budget in the summary: per process and per thread since the boot, the faults, no command line
+c=$(sed -n '/^== cpu since boot/,/^== mounts/p' "$O/summary.txt")
+printf '%s\n' "$c" | grep -q '^1000 0 500 3000 20 5 40' && printf '%s\n' "$c" | grep -q '^pgmajfault 77$' && ! printf '%s\n' "$c" | grep -q nr_free_pages &&
+	printf '%s\n' "$c" | grep -q '^ *8.6% 660 9 5101 livi-core$' && printf '%s\n' "$c" | grep -q '^ *6.0% 460 1 1260 rtpjitterbuffer0:src (livi-gst-host)$' &&
+	printf '%s\n' "$c" | grep -q '^ *4.5% 350 2 850 tokio-rt-worker (livi-core)$' && printf '%s\n' "$c" | grep -q 'odd (name) (livi-core)' &&
+	[ ! -e "$R/diag/.cpu" ] &&
+	ok "diag: the summary has the CPU budget (processes and threads by CPU ticks since boot, major faults, /proc/stat, vmstat), no scratch left" || bad "diag: CPU section: $c"
 grep -q "^saved at 77.5 s, " "$O/done.txt" && grep -q "^SAVED " "$T/dout" && [ "$(ls "$O"/kmsg-0*.txt | wc -l)" -eq 3 ] &&
 	ok "diag: summary, record, kernel logs (3 snapshots kept, DIAG_SNAPS), service and LIVI logs written, done.txt last" || bad "diag: layout $(ls "$O" | tr '\n' ' ') $(cat "$T/dout")"
 ! grep -r -q -E 'aa:bb:cc:dd:ee:ff|11:22:33:44:55:66|00:E0:4C|192\.168\.43\.(1|23)|fe80::1c2b' "$O" && grep -q '<addr>' "$O/hostapd.log" && grep -q '<ip4>' "$O/dropbear.log" &&

@@ -49,6 +49,8 @@ DIAG_RUN=${DIAG_RUN:-/run}
 DIAG_SYS=${DIAG_SYS:-/sys}
 DIAG_MNT=${DIAG_MNT:-/mnt}
 DIAG_DEV=${DIAG_DEV:-/dev}
+DIAG_PROC=${DIAG_PROC:-/proc}
+DIAG_TOP=${DIAG_TOP:-30}		# processes and threads listed by diag_cpu
 # ---------------------------------------------------------------------------------
 
 diag_up() { dg_u=; read -r dg_u _ 2>/dev/null < /proc/uptime; echo "${dg_u:-0}"; }
@@ -119,6 +121,50 @@ diag_tail() { [ -f "$1" ] && tail -n "$2" "$1" 2>/dev/null; }
 # diag_times: the start's timing record (in the root's /run; /run/p2000-boot-times links it)
 diag_times() { diag_tail "$DIAG_ROOT/run/p2000-boot-times" 400 || diag_tail "$DIAG_RUN/p2000-boot-times" 400; }
 
+# diag_cpu: where the CPU and the cold-start faults went since the boot (the
+# CPU budget the summary lacked; one pass at dump time, nothing runs between).
+# Clock ticks are 10 ms. Thread names (the kernel's 15-character comm) and
+# numbers only; never a command line. majflt = a page read from storage (code
+# of a binary or library not yet in the page cache).
+diag_cpu() {
+	dc_up=$(diag_up); dc_up=${dc_up%%.*}
+	echo "== cpu since boot (/proc/stat: user nice system idle iowait irq softirq, ticks; uptime ${dc_up} s)"
+	sed -n 's/^cpu  *//p' "$DIAG_PROC/stat" 2>/dev/null
+	echo "== vmstat"
+	grep -E '^(pgfault|pgmajfault|pgpgin|pgpgout|pswpin|pswpout|workingset_refault_file|pgsteal_kswapd|pgsteal_direct|allocstall_normal|compact_stall) ' "$DIAG_PROC/vmstat" 2>/dev/null
+	for dc_p in cpu io memory; do
+		[ -r "$DIAG_PROC/pressure/$dc_p" ] && { echo "== pressure $dc_p"; cat "$DIAG_PROC/pressure/$dc_p"; }
+	done
+	[ -d "$DIAG_DIR" ] || diag_init
+	for dc_f in "$DIAG_PROC"/[0-9]*/task/[0-9]*/stat; do
+		read -r dc_l 2>/dev/null < "$dc_f" || continue
+		echo "$dc_f $dc_l"
+	done | awk -v up="$dc_up" '
+	{
+		n = split($1, a, "/"); tid = a[n - 1]; tgid = a[n - 3]
+		line = $0; sub(/^[^ ]* /, "", line)
+		q = index(line, " ("); s = substr(line, q + 2)
+		if (!match(s, /\) [A-Za-z] /)) next
+		comm = substr(s, 1, RSTART - 1)
+		nf = split(substr(s, RSTART + RLENGTH), r, " ")
+		if (nf < 12) next
+		t = r[11] + r[12]
+		if (tid == tgid) pname[tgid] = comm
+		pt[tgid] += t; pmj[tgid] += r[9]; pmn[tgid] += r[7]
+		tt[tid] = t; tmj[tid] = r[9]; tcomm[tid] = comm; tpid[tid] = tgid
+	}
+	END {
+		d = up * 100; if (d < 1) d = 1
+		for (g in pt) printf "P %09d %5.1f%% %d %d %d %s\n", pt[g], pt[g] * 100 / d, pt[g], pmj[g], pmn[g], (g in pname ? pname[g] : "?")
+		for (i in tt) printf "T %09d %5.1f%% %d %d %s %s (%s)\n", tt[i], tt[i] * 100 / d, tt[i], tmj[i], i, tcomm[i], (tpid[i] in pname ? pname[tpid[i]] : "?")
+	}' > "$DIAG_DIR/.cpu" 2>/dev/null
+	echo "== processes by CPU (pct of the boot so far, ticks, major faults, minor faults, name)"
+	grep '^P ' "$DIAG_DIR/.cpu" | sort -r | sed -n "1,${DIAG_TOP}s/^P [0-9]* //p"
+	echo "== threads by CPU (pct, ticks, major faults, tid, name (process))"
+	grep '^T ' "$DIAG_DIR/.cpu" | sort -r | sed -n "1,${DIAG_TOP}s/^T [0-9]* //p"
+	rm -f "$DIAG_DIR/.cpu"
+}
+
 # diag_state: the state now (summary.txt). Names and states only.
 diag_state() {
 	echo "== uptime $(diag_up) s; $(uname -r 2>/dev/null)"
@@ -148,6 +194,7 @@ diag_state() {
 	echo "== processes"; ps 2>/dev/null
 	echo "== sockets"; netstat -ln 2>/dev/null
 	echo "== memory"; grep -E '^(MemTotal|MemFree|MemAvailable|Cached|Slab):' /proc/meminfo 2>/dev/null
+	diag_cpu
 	echo "== mounts"; cat /proc/mounts 2>/dev/null
 	echo "== interrupts"; cat /proc/interrupts 2>/dev/null
 }

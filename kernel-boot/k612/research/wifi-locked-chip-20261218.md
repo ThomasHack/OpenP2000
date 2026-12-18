@@ -54,11 +54,20 @@ Three gaps in the watcher [V, from the code before this change]:
   `WW_BOOT_SIG_S` (4 s), the kernel log is read every boot poll (2 s); a signature newer than the
   last step takes the fast path (history `noap` cause `latched`, step 4 with the long VBUS off,
   then the network step).
-- **With the access point called up** (every check passes): a new signature, receive errors that
-  rose since the check before, and no station in wlan0's ARP table take step 4 at once (cause
-  `latched`, history `radio`). A new signature without those two signs is only logged: `signature
-  seen while the access point is called up: ...; receive errors rising: yes|no, station on wlan0:
-  yes|no; no step` (once per change, at most 5 times a boot).
+- **With the access point called up** (every check passes), a new signature takes step 4
+  (cause `latched`, history `radio`):
+  - at the first check that sees it, if no station is in wlan0's ARP table (nobody uses the
+    Wi-Fi);
+  - with a station in the table, once wlan0's received packet count
+    (`/sys/class/net/wlan0/statistics/rx_packets`) has not moved for `WW_RXERR_CHECKS` (3)
+    checks since the signature was first seen. A phone in a session sends all the time.
+
+  Receive errors are not needed. The parallel kernel work (rtw88 patches 0019 and 0020) keeps a
+  USB chip powered while the interface is up and submits the receive URBs only while the chip is
+  powered, so a chip that locks up at power-on prints no `rx: urb error` lines at all. Otherwise
+  the signature is only logged: `signature seen while the access point is called up: ...; a
+  station on wlan0 (received packets N), receive errors rising: yes|no; no step yet` (once per
+  change, at most 5 times a boot).
 - **rxerr and deaf** take step 4 instead of step 3 while the signature is new and `WW_MAX_USB`
   allows; the log says `cause '...' and the chip stopped answering on USB: step 4 ..., not step 3`.
 - **A real session** (`WW_SESSION_RE`): core's `control connection from` or `RECORD (session
@@ -104,9 +113,17 @@ kernel logs carried the network name with its suffix (`bootlog.txt` was already 
   (`[bt] reconnect: no link-local address on the access point yet` in run12), so the Bluetooth
   connection and StartSession would come after that.
 - If the boot path had missed it (for example a lock-up only after AP-ENABLED): the first check
-  with the access point called up (about 29.5 s) sees the signature, receive errors rising and
-  no station: step 4 there. With a station in the ARP table, rxerr after 3 checks (about 50 s)
-  takes step 4, not step 3. `deaf` would fire at the check at or after 41.5 s (20 s after the
+  with the access point called up (about 29.5 s) sees the signature and no station: step 4
+  there, with or without receive errors. With a station in the ARP table, step 4 comes 3 checks
+  later if wlan0 received nothing (about 60 s), or earlier through rxerr where the kernel still
+  prints receive errors (patch 0020 off, or a lock-up after power-on): about 50 s, step 4, not 3.
+- With patches 0019 and 0020, `failed to leave ips state` no longer occurs (the chip is not
+  powered off while idle). A lock-up at one of the two remaining power-ons still prints the
+  register `-71` lines and `failed to download firmware` or `mac power on failed`; at the first
+  one (`ifconfig wlan0 up`) init's network start fails and the old fast path applies (status not
+  0); at a later one the cases above apply. How soon: the next 2 s boot poll once the network
+  status is not 0, or 4 s of `apdown`; with the access point called up, the next 10 s check
+  (no station) or 3 checks later (a station that receives nothing). `deaf` would fire at the check at or after 41.5 s (20 s after the
   StartSession line), so about 49.5 s, also with step 4.
 
 Before: step 3 at 53.3 s, step 4 at about 90 s.
@@ -133,13 +150,13 @@ Before: step 3 at 53.3 s, step 4 at about 90 s.
 - **A false step 4 on a working chip mid-drive.** Step 4 cuts usb1's VBUS for 2 s and makes a new
   wlan0: a CarPlay session on the Wi-Fi would drop. What prevents it:
   - the lines must name usb1's device and be newer than the last step (count and last line);
-  - with the access point up, the signature alone never acts: the same check must also see
-    receive errors that rose and **no station in wlan0's ARP table**. A phone in a wireless
-    session talks to the unit all the time, so it is in the table (the kernel keeps a complete
-    entry for a while after the last packet);
-  - with a station present, only rxerr can act: receive errors still rising over 3 checks
-    (30 s), the same rule as before; then step 4 replaces step 3, which would also have
-    dropped the session;
+  - with the access point up and **a station in wlan0's ARP table**, the signature acts only
+    if wlan0 has received no packet for 3 checks (30 s) since it was seen, or through rxerr
+    (receive errors still rising over 3 checks, the rule as before; then step 4 replaces
+    step 3, which would also have dropped the session). A phone in a wireless session sends
+    all the time, so its packets keep the count moving [V harness: no step];
+  - with **no station** in the table, the signature acts at once; nobody is on the Wi-Fi then,
+    so the cost of a false step 4 is the access point gone for a few seconds;
   - the signature messages are rtw88's power-on and register-access failures; none appeared in
     the kernel logs of the good starts on the sticks (speedtest5 run11, speedtest4 run10,
     speedtest3 run9) [H];
@@ -170,12 +187,14 @@ A boot without the phone has no `start=`.
 
 Offline, in the build container `p2000-k419:0.3` with `kernel-boot` mounted read-only:
 
-- `install/wifi-test.sh`: 81 checks pass (70 before; 11 new: 10 for the watcher and the clock
-  line, 1 for the dump's identifiers). With the previous files, 11 fail: 7 of the 10 new checks
-  for the watcher and the clock line (the other 3 are guards that pass both ways: usb0 lines at
-  boot, a healthy start's kernel log reads, a phone that joins), the changed "session
-  with the Bluetooth connection" check (a control connection now), the reworded fast-path text,
-  and the dump's two identifier checks. Also passes with macOS `sh`; under BusyBox 1.38 ash and
+- `install/wifi-test.sh`: 84 checks pass (70 before; 14 new: 13 for the watcher and the clock
+  line, 1 for the dump's identifiers). Among them a locked chip with signature lines and no
+  receive errors: step 4 at the first check (no station), step 4 after 3 checks (a station,
+  nothing received), no step (a station still receiving). With the previous watcher and
+  bootlog.sh (the new diag.sh), 12 fail: 10 of the 13 new checks (the other 3 are guards that
+  pass both ways: usb0 lines at boot, a healthy start's kernel log reads, a phone that joins),
+  the changed "session with the Bluetooth connection" check (a control connection now) and the
+  reworded fast-path text; with the previous diag.sh the dump's two identifier checks fail too. Also passes with macOS `sh`; under BusyBox 1.38 ash and
   awk (python:3.12-alpine) every check passes except the 3 that need `patch` (not in that image),
   as before.
 - `install/bootlog-test.sh` 19 (18 before, the clock line's format new; it fails with the old

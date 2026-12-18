@@ -110,6 +110,8 @@ lock2() {	# lock2 BUS: the lock-up's kernel lines for a device on bus BUS
 		"[ $CLOCK.93] rtw_8821cu $1-1:1.0: read register 0x20 failed with -71" "[ $CLOCK.70] rtw_8821cu $1-1:1.0: failed to download firmware" \
 		"[ $CLOCK.72] rtw_8821cu $1-1:1.0: leave idle state failed" "[ $CLOCK.72] rtw_8821cu $1-1:1.0: failed to leave ips state" >> "$R/kmsg"
 }
+# lock2n BUS: the same without receive errors (rtw88 patch 0020: no receive URBs before the chip is powered)
+lock2n() { lock2 "$1"; grep -v 'rx: urb' "$R/kmsg" > "$R/k2"; mv "$R/k2" "$R/kmsg"; }
 # <<< fake
 
 # watch: the watcher on the fake unit until the clock reaches LIMIT
@@ -380,9 +382,27 @@ world; good; echo 'lock2 1; echo 99999 > "$R/latched"' > "$R/ev.sh"; at 26; TICK
 world; good; echo 'lock2 2; echo 1500 > "$R/latched"' > "$R/ev.sh"; at 26; TICK_CMD=$(rxtick 2)
 mkdir -p "$R/proc/net"; printf '%s\n' "IP address       HW type     Flags       HW address            Mask     Device" "192.168.43.20    0x1         0x2         aa:bb:cc:dd:ee:ff     *        wlan0" > "$R/proc/net/arp"; LIMIT=120; watch
 a=$(grep ' wifi: action 1/' "$EV" | cut -d' ' -f1)
-[ "$(steps)" = 4 ] && ev "signature seen while the access point is called up: .*station on wlan0: yes; no step" && ev "step 4 for 'rxerr'" &&
+[ "$(steps)" = 4 ] && ev "signature seen while the access point is called up: .*a station on wlan0 (received packets unknown), receive errors rising: yes; no step yet" && ev "step 4 for 'rxerr'" &&
 	ev "cause 'rxerr' and the chip stopped answering on USB: step 4" && [ "$a" -ge 50 ] && [ "$(tc DRV_)" = 0 ] && [ "$(tc HEALED)" = 1 ] &&
 	ok "wifi: signature while a station is on wlan0: logged, no step; rxerr after 3 checks then takes step 4 at $a s, not step 3" || bad "wifi: locked rxerr $(dump)"
+# rtw88 patch 0020: the lock-up prints NO receive errors. Signature lines only, no station: step 4 at the first check
+world; state; good; echo 'lock2n 2; echo 1500 > "$R/latched"' > "$R/ev.sh"; at 26; LIMIT=120; watch
+a=$(grep ' wifi: action 1/' "$EV" | cut -d' ' -f1)
+[ "$(steps)" = 4 ] && [ "$a" = 34 ] && ! grep -q 'rx: urb' "$R/kmsg" && ev "step 4 for 'latched' (.*no station on wlan0 (receive errors rising: no))" &&
+	[ "$(tc DRV_)" = 0 ] && [ "$(tc HEALED)" = 1 ] && [ "$(hkinds)" = "ok radio recovered " ] &&
+	ok "wifi: lock-up while up with signature lines only (no receive errors), no station: step 4 at $a s (the first check after it)" || bad "wifi: locked no rx $(dump)"
+# signature lines only, a station in the ARP table, wlan0's received packets frozen: step 4 after 3 more checks
+arp1() { mkdir -p "$R/proc/net"; printf '%s\n' "IP address       HW type     Flags       HW address            Mask     Device" "192.168.43.20    0x1         0x2         aa:bb:cc:dd:ee:ff     *        wlan0" > "$R/proc/net/arp"; }
+world; good; arp1; mkdir -p "$S/class/net/wlan0/statistics"; echo 5000 > "$S/class/net/wlan0/statistics/rx_packets"
+echo 'lock2n 2; echo 1500 > "$R/latched"' > "$R/ev.sh"; at 26; LIMIT=120; watch
+a=$(grep ' wifi: action 1/' "$EV" | cut -d' ' -f1)
+[ "$(steps)" = 4 ] && [ "$a" = 64 ] && ev "a station on wlan0 (received packets 5000), receive errors rising: no; no step yet" && ev "no packet received in 3 checks" &&
+	[ "$(tc DRV_)" = 0 ] && [ "$(tc HEALED)" = 1 ] &&
+	ok "wifi: signature only, a station in ARP, nothing received for 3 checks: step 4 at $a s" || bad "wifi: locked arp frozen $(dump)"
+# the same with the packets still coming in (a phone in a session): logged, never a step
+world; good; arp1; mkdir -p "$S/class/net/wlan0/statistics"; echo 5000 > "$S/class/net/wlan0/statistics/rx_packets"
+echo 'lock2n 2' > "$R/ev.sh"; at 26; TICK_CMD='f=$S/class/net/wlan0/statistics/rx_packets; [ -f "$f" ] && echo $(($(cat "$f") + 100)) > "$f"'; LIMIT=200; watch
+[ "$(acts)" = 0 ] && [ "$(tc USB_)$(tc DRV_)" = 00 ] && ev "no step yet" && ok "wifi: signature only, a station whose packets keep coming: no step" || bad "wifi: locked arp alive $(dump)"
 # rxerr without the signature: step 3 as before (covered above); deaf with the signature: step 4
 # a phone on Bluetooth, CarPlayStartSession sent, core's "active session #1", no station and no control connection: deaf
 cp_bt() { printf '%s\n' 'mkdir -p "$R/newroot/tmp"' \
@@ -394,10 +414,11 @@ a=$(grep ' wifi: action 1/' "$EV" | cut -d' ' -f1)
 [ "$(acts)" = 1 ] && ev "step 3 for 'deaf' (a phone connected over Bluetooth at 5[0-9] s, CarPlayStartSession was sent at 51 s, and in 20 s no station joined the access point and no control connection came)" &&
 	[ -n "$a" ] && [ "$a" -le 84 ] && [ "$(tc DRV_UNBIND)" = 1 ] && [ "$(hkinds)" = "ok radio recovered " ] &&
 	ok "wifi: phone on Bluetooth, StartSession sent and core's 'active session #1', but no station and no control connection: deaf, step 3 at $a s" || bad "wifi: deaf active session $(hkinds) $(dump)"
-# ... and with the lock-up lines present (receive errors not rising, no ARP): step 4, not 3
-world; good; lock2 2; grep -v 'rx: urb' "$R/kmsg" > "$R/k2"; mv "$R/k2" "$R/kmsg"; echo 1500 > "$R/latched"; cp_bt > "$R/ev.sh"; at 50; LIMIT=230; watch
-[ "$(steps)" = 4 ] && ev "step 4 for 'deaf'" && [ "$(tc DRV_)" = 0 ] && [ "$(tc HEALED)" = 1 ] &&
-	ok "wifi: deaf with the lock-up signature: step 4 (long VBUS off), not step 3" || bad "wifi: deaf latched $(dump)"
+# ... and with the lock-up lines present (no receive errors, no ARP): step 4 at the first check, before deaf
+world; good; lock2n 2; echo 1500 > "$R/latched"; cp_bt > "$R/ev.sh"; at 10; LIMIT=60; watch
+a=$(grep ' wifi: action 1/' "$EV" | cut -d' ' -f1)
+[ "$(steps)" = 4 ] && ev "step 4 for 'latched'" && [ "$a" = 14 ] && [ "$(tc DRV_)" = 0 ] && [ "$(tc HEALED)" = 1 ] &&
+	ok "wifi: phone on Bluetooth and the lock-up signature from the start: step 4 at the first check (14 s), not step 3" || bad "wifi: deaf latched a=$a steps=$(steps) heal=$(tc HEALED) drv=$(tc DRV_)"
 # the phone joins and its control connection comes after StartSession: nothing
 world; good; { cp_bt; echo 'echo "50: wlan0: AP-STA-CONNECTED 11:22:33:44:55:66" >> "$R/logs/hostapd.log"'
 	echo 'echo "[06:49:45.000] [uptime 52.300] [CpManager] control connection from fe80::1c2b:3cff:fe00:1%wlan0" >> "$R/newroot/tmp/livi-core.log"'; } > "$R/ev.sh"; at 50; LIMIT=230; watch

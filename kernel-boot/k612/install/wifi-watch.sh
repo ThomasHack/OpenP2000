@@ -89,11 +89,14 @@
 #     After that the ladder is as before (the caps, pauses and budgets above
 #     are unchanged; WW_HEAL_S later a fresh budget allows step 4 again);
 #   - with the access point called up (hostapd said AP-ENABLED, every check
-#     passes, yet the chip receives nothing: 2026-12-18), step 4 is taken
-#     when, in the same check, patch 0016's receive errors rose and no station
-#     is in wlan0's ARP table; the signature alone is only logged ("signature
-#     seen while the access point is called up"). rxerr and deaf (below) take
-#     step 4 instead of step 3 while the signature is new.
+#     passes, yet the chip receives nothing: 2026-12-18), step 4 is taken at
+#     the first check that sees the signature if no station is in wlan0's ARP
+#     table, or, with a station there, once wlan0's received packet count has
+#     not moved for WW_RXERR_CHECKS checks (ww_up_latched). Receive errors are
+#     not needed (rtw88 patch 0020: a chip locked at power-on has no receive
+#     URBs and prints none). Otherwise the signature is only logged
+#     ("signature seen while the access point is called up"). rxerr and deaf
+#     (below) take step 4 instead of step 3 while the signature is new.
 # Cost: at boot the kernel log is read only in the states above (a good start
 # is up about 2.5 s after hostapd starts, within WW_BOOT_SIG_S, so it is not
 # read for this); once the access point is up, one read per WW_PERIOD_S serves
@@ -191,7 +194,7 @@ WW_SIG_RE=${WW_SIG_RE:-'failed to download firmware|failed to leave ips state|ma
 ww_actions=0 ww_usb=0 ww_step=0 ww_gave_up= ww_last= ww_livi_done= ww_retry_at=0 ww_net_before=0
 ww_netwait_at= ww_unstuck= ww_pers= ww_before=0 ww_sess_done=
 ww_sig_seen= ww_sig_why= ww_nact=0 ww_act_at=0 ww_gave_at=0 ww_rx_last=0 ww_rx_up=0 ww_bt_n= ww_bt_at= ww_bt_sta=0 ww_bt_ses=0 ww_sta_prev=0 ww_ses_prev=0 ww_self= ww_core_size= ww_cp=0 ww_cs=0
-ww_k_fresh= ww_k_rx=0 ww_k_ts=0 ww_k_sig= ww_sig_noted= ww_sig_nlog=0 ww_boot_bad_at= ww_cst=0 ww_cst_at= ww_cst_prev=0 ww_bt_cst=0 ww_clock_done=
+ww_k_fresh= ww_k_rx=0 ww_k_ts=0 ww_k_sig= ww_sig_noted= ww_sig_nlog=0 ww_boot_bad_at= ww_cst=0 ww_cst_at= ww_cst_prev=0 ww_bt_cst=0 ww_clock_done= ww_sig_cur= ww_sig_rxp= ww_sig_n=0
 
 ww_up() { wv_u=; read -r wv_u _ 2>/dev/null < /proc/uptime; echo "${wv_u%%.*}"; }
 ww_log() { diag_note "wifi: $*"; }
@@ -279,22 +282,36 @@ ww_boot_latched() {
 	ww_latched
 }
 # ww_up_latched: with the access point called up (every check passed): 0 = the
-# chip stopped answering on USB AND its receive shows it (patch 0016's errors
-# rose since the check before) AND no station is in wlan0's ARP table; sets
-# ww_cause latched. The signature alone is logged (once per change, at most 5
-# times a boot), no step: a chip that serves a phone is never cut off for it.
+# chip stopped answering on USB (step 4 now); sets ww_cause latched. Needs a
+# signature newer than the last step, and either
+#   - no station in wlan0's ARP table (nobody uses the Wi-Fi: act at once), or
+#   - a station in it, but wlan0's received packet count has not moved for
+#     WW_RXERR_CHECKS checks since the signature was first seen (a phone in a
+#     session sends all the time; a locked chip receives nothing).
+# Receive errors are not needed: with rtw88 patch 0020 a chip that locks up
+# at power-on has no receive URBs, so it prints none. Otherwise the signature
+# is only logged (once per change, at most 5 times a boot), no step: a chip
+# that still receives from a phone is never cut off for it.
+ww_rxp() { ww_read "$WW_SYS/class/net/wlan0/statistics/rx_packets"; }
 ww_up_latched() {
-	[ "$ww_usb" -lt "$WW_MAX_USB" ] && ww_latched || return 1
+	[ "$ww_usb" -lt "$WW_MAX_USB" ] && ww_latched || { ww_sig_cur= ww_sig_rxp= ww_sig_n=0; return 1; }
+	wv_p=$(ww_rxp)
+	if [ "$ww_k_sig" != "$ww_sig_cur" ]; then ww_sig_cur=$ww_k_sig ww_sig_rxp=$wv_p ww_sig_n=0
+	else ww_sig_n=$((ww_sig_n + 1)); fi
 	wv_r=no; [ "$ww_rx_up" -ge 1 ] && wv_r=yes
-	wv_a=no; ww_sta_arp && wv_a=yes
-	if [ "$wv_r" = yes ] && [ "$wv_a" = no ]; then
-		ww_cause=latched ww_why="$ww_sig_why, the access point called up; receive errors rising ($ww_k_rx so far), no station on wlan0"
+	if ! ww_sta_arp; then
+		ww_cause=latched ww_why="$ww_sig_why, the access point called up; no station on wlan0 (receive errors rising: $wv_r)"
+		ww_log "signature seen while the access point is called up: $ww_why; step 4"
+		return 0
+	fi
+	if [ -n "$wv_p" ] && [ "$wv_p" = "$ww_sig_rxp" ] && [ "$ww_sig_n" -ge "$WW_RXERR_CHECKS" ]; then
+		ww_cause=latched ww_why="$ww_sig_why, the access point called up; a station in wlan0's ARP table but no packet received in $ww_sig_n checks"
 		ww_log "signature seen while the access point is called up: $ww_why; step 4"
 		return 0
 	fi
 	if [ "$ww_k_sig" != "$ww_sig_noted" ] && [ "$ww_sig_nlog" -lt 5 ]; then
 		ww_sig_noted=$ww_k_sig ww_sig_nlog=$((ww_sig_nlog + 1))
-		ww_log "signature seen while the access point is called up: $ww_sig_why; receive errors rising: $wv_r ($ww_k_rx so far), station on wlan0: $wv_a; no step"
+		ww_log "signature seen while the access point is called up: $ww_sig_why; a station on wlan0 (received packets ${wv_p:-unknown}), receive errors rising: $wv_r; no step yet"
 	fi
 	return 1
 }

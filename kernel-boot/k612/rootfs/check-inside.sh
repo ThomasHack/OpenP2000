@@ -284,7 +284,7 @@ $C start > /tmp/cp-cold.out 2>&1 && grep -q 'openp2000-services start bt' /tmp/c
 	kill -0 "$(cat /run/openp2000-services/avahi.pid 2>/dev/null)" 2>/dev/null && [ ! -e /run/openp2000-services/pipewire.pid ] && pgrep -x livi-core > /dev/null &&
 	ok "cold start without the sound card: bt part, then core; no PipeWire (p2000-autostart starts it after the card)" || { cat /tmp/cp-cold.out; bad "cold start bt-only"; }
 grep -q 'livi-core started (pid [0-9][0-9]*,' /tmp/cp-cold.out && grep -qE '^[0-9]+\.[0-9]+ carplay core running' /run/p2000-boot-times &&
-	ok "openp2000-carplay: core's pid from one pgrep, timing lines with the uptime" || { cat /tmp/cp-cold.out /run/p2000-boot-times; bad "openp2000-carplay pid or timing line"; }
+	ok "openp2000-carplay: core's pid (from /proc), timing lines with the uptime" || { cat /tmp/cp-cold.out /run/p2000-boot-times; bad "openp2000-carplay pid or timing line"; }
 $C stop > /dev/null 2>&1
 echo ' 0 [SDDAC          ]: ark - SDDAC' > /tmp/fakecards
 printf '4.47 autostart start 6.12\n13.47 autostart audio built in\n' > /tmp/fake-times

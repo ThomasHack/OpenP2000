@@ -2,8 +2,9 @@
 # Copyright (C) 2026 Yoni Gozman
 # diag.sh (NAND-ROOT install kernel, /lib/p2000/diag.sh): a diagnostic record
 # kept in RAM from boot, and its copy to any FAT stick plugged in while the
-# unit runs. Sourced by init (install/init-nand.patch) after flash-carry.sh;
-# defines functions only. research/wifi-recovery-and-diag.md (2026-12-06).
+# unit runs. Sourced by init (install/init.patch, early: the files init writes
+# to the stick go through diag_mask too); defines functions only.
+# research/wifi-recovery-and-diag.md (2026-12-06).
 #
 # Without a stick the unit has nowhere to keep a log (NAND is read-only for
 # us, RAM is lost at power-off). So:
@@ -92,7 +93,14 @@ DIAG_DROP_KV_RE='(pass(word|phrase)|psk|secret|credential)[^[:space:]]*[[:space:
 # Unit identifiers that are not addresses: the network name's suffix (carplay_
 # and four hex digits of the MAC, flash-carry.sh) and SSH key fingerprints
 # (p2000-ssh's "SSH ready ... SHA256:..." in net.log and the kernel log).
-DIAG_ID_RE='s/carplay_[0-9A-Fa-f]{4}/carplay_<id>/g; s/SHA256:[A-Za-z0-9+\/=]+/SHA256:<fp>/g'
+#
+# The accessory's pairing id and public key in the Bonjour record LIVI publishes
+# (avahi-publish-service ... pi=<uuid> pk=<64 hex>, in the process list), the
+# phone's USB transport identifier (LIVI's CarPlayAvailability line), a USB
+# device's serial number (the kernel's "SerialNumber:" line) and the phone's
+# pairing id in LIVI's "pair-verify ... verified <uuid>" line. The key stays,
+# the value goes. Not touched: uptime stamps, versions, register values (0x05).
+DIAG_ID_RE='s/carplay_[0-9A-Fa-f]{4}/carplay_<id>/g; s/SHA256:[A-Za-z0-9+\/=]+/SHA256:<fp>/g; s/(usb_transport_identifier[:=][[:space:]]*(Some\()?")[^"]*"/\1<id>"/g; s/(^|[^A-Za-z0-9_])(pi|pk)=[^[:space:]]+/\1\2=<id>/g; s/(SerialNumber[:=][[:space:]]*)[^[:space:]].*/\1<serial>/; s/(verified )[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}/\1<id>/g'
 
 # diag_secrets: the live secret values (passphrase, PSK, credential) into a
 # 0600 file in RAM, one per line, for grep -v -F. Values under 6 characters

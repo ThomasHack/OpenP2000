@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 19:40:09 +1100
-Subject: [PATCH 43/50] OpenP2000: the audio stream's ports are bound before
+Subject: [PATCH 43/57] OpenP2000: the audio stream's ports are bound before
  its output is waited for
 
 The media host answers OP_AUDIO_OPEN with the stream's two UDP ports and

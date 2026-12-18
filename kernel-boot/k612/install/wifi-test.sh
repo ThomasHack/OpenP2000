@@ -53,7 +53,7 @@ world() {
 	# /bin/p2000-ssh's "ensure" (install/ssh-access-test.sh tests the real one): Dropbear
 	printf '#!/bin/sh\necho "SSH_ENSURE $*" >> "%s/trace"\necho dropbear > "%s/ps/9000"; echo 9000 > "%s/varrun/dropbear.pid"\n' "$R" "$R" "$R" > "$R/bin/p2000-ssh"
 	chmod 755 "$R/bin/p2000-ssh"; mkdir -p "$R/sshrun"
-	CLOCK=4 LIMIT=200 AP_OK=1 DRV_OK=1 USB_OK=1 AUTO_NET=0 HOSTAPD_DIES=0 EV_AT= EV_CMD= TICK_CMD= DF_FREE=232
+	CLOCK=4 LIMIT=200 AP_OK=1 DRV_OK=1 USB_OK=1 AUTO_NET=0 HOSTAPD_DIES=0 EV_AT= EV_CMD= TICK_CMD= DF_FREE=232 WALL=0
 }
 # the flash state mounted read-write at $R/state (without this call there is
 # none, and bootlog.sh must write nothing); ST: its history, its records
@@ -63,8 +63,12 @@ hkinds() { hist | cut -d' ' -f2 | tr '\n' ' '; }
 nrec() { ls "$R/state/diag" 2>/dev/null | grep -c '^rec-'; }
 nsess() { ls "$R/state/diag" 2>/dev/null | grep -c '^sess-'; }
 # LIVI's core log in the fake root: session = a CarPlay session started this boot
+# (2026-12-18's line formats, made-up addresses: core's "active session" comes at the
+# Bluetooth stage, the control connection and RECORD once the phone is on the Wi-Fi)
 core() { mkdir -p "$R/newroot/tmp"; printf '%s\n' "$@" >> "$R/newroot/tmp/livi-core.log"; }
-session() { core "[  20.8] [helper] [helperd] phone connected mac=DC:A6:32:00:00:2E" "[  31.6] [core] active session #1"; }
+session() { core "[00:00:20.800] [uptime 20.800] [helper] [bt] phone connected mac=DC:A6:32:00:00:2E" "[06:45:04.072] [uptime 21.400] [helper] [cp] bt: CarPlayStartSession sent" \
+	"[06:45:04.091] [uptime 21.500] [core] active session #1" "[06:45:04.950] [uptime 22.300] [CpManager] control connection from fe80::1c2b:3cff:fe00:1%wlan0" \
+	"[06:45:05.948] [uptime 23.300] [cpStack] RECORD (session started)"; }
 # >>> fake (these helpers are copied into the watcher's harness too)
 carry() {
 	C=$R/carry; mkdir -p "$C"; chmod 700 "$C"
@@ -100,6 +104,12 @@ latch_lines() {
 	printf '%s\n' "[ $CLOCK.51] musb-hdrc musb-hdrc.1.auto: ep2 RX three-strikes error" "[ $CLOCK.51] rtw_8821cu 2-1:1.0: read register 0x5 failed with -71" \
 		"[ $CLOCK.62] rtw_8821cu 2-1:1.0: invalid fw checksum" "[ $CLOCK.62] rtw_8821cu 2-1:1.0: failed to download firmware" >> "$R/kmsg"
 }
+lock2() {	# lock2 BUS: the lock-up's kernel lines for a device on bus BUS
+	printf '%s\n' "[ $CLOCK.93] musb-hdrc musb-hdrc.1.auto: ep2 RX three-strikes error" "[ $CLOCK.93] rtw_8821cu $1-1:1.0: rx: urb error -108, submitted again (1 so far)" \
+		"[ $CLOCK.93] rtw_8821cu $1-1:1.0: write register 0x5 failed with -71" "[ $CLOCK.93] rtw_8821cu $1-1:1.0: rtw_usb_reg_sec: reg 0x4e0, usb write 1 fail, status: -71" \
+		"[ $CLOCK.93] rtw_8821cu $1-1:1.0: read register 0x20 failed with -71" "[ $CLOCK.70] rtw_8821cu $1-1:1.0: failed to download firmware" \
+		"[ $CLOCK.72] rtw_8821cu $1-1:1.0: leave idle state failed" "[ $CLOCK.72] rtw_8821cu $1-1:1.0: failed to leave ips state" >> "$R/kmsg"
+}
 # <<< fake
 
 # watch: the watcher on the fake unit until the clock reaches LIMIT
@@ -107,7 +117,7 @@ watch() {
 	cat > "$T/w.sh" <<EOF
 R=$R S=$S CLOCK=$CLOCK LIMIT=$LIMIT AP_OK=$AP_OK DRV_OK=$DRV_OK USB_OK=$USB_OK AUTO_NET=$AUTO_NET HOSTAPD_DIES=$HOSTAPD_DIES
 EV_AT="$EV_AT" EV_CMD="$EV_CMD" USB2=$USB2
-TICK_CMD='$TICK_CMD' DF_FREE=$DF_FREE
+TICK_CMD='$TICK_CMD' DF_FREE=$DF_FREE WALL=$WALL
 BL_STATE=$R/state BL_MOUNTS=$R/mounts BL_RUN=$R/run BL_STICK=$R/mnt BL_PROC=$R/proc BL_ROOT=$R/newroot BL_BTSHOW=btshow
 WW_ROOT=$R/newroot WW_PROC=$R/proc
 btshow() { tr_ BTSHOW; printf '%s\n' "Controller 00:E0:4C:AA:BB:CC (public)" "	Powered: yes" "	Discoverable: no" "	Pairable: yes"; }
@@ -124,6 +134,8 @@ tr_() { echo "\$*" >> "\$R/trace"; }
 sync() { tr_ SYNC; }
 df() { echo "Filesystem 1K-blocks Used Available Use% Mounted on"; echo "ubi2:p2000-state 1000 700 \$DF_FREE 75% /r/state"; }
 ww_up() { echo "\$CLOCK"; }
+# the system clock: 0 until the phone sets it (WALL = Unix time at clock 0)
+ww_wall() { [ "\$WALL" = 0 ] && echo "\$CLOCK" || echo \$((WALL + CLOCK)); }
 diag_up() { echo "\$CLOCK"; }
 say() { tr_ "SAY \$*"; }
 dmesg() { tr_ "DMESG \$CLOCK"; echo "[ 1.0] usb 2-1: fake kernel line at \$CLOCK"; cat "\$R/kmsg" 2>/dev/null; }
@@ -241,7 +253,7 @@ steps() { grep ' wifi: action ' "$EV" | sed 's/.*: step \([0-9]\) for.*/\1/' | t
 # a long VBUS off heals it: step 4 at once (not at 30 s), 2000 ms, the network step; the record says latched
 latched 1500; state; LIMIT=100; watch
 a=$(grep ' wifi: action 1/' "$EV" | cut -d' ' -f1); r=$(grep ' wifi: recovered by step 4' "$EV" | cut -d' ' -f1)
-[ "$(acts)" = 1 ] && [ "$a" -le 6 ] && ev "fast path at 4 s, before the 30 s deadline: the Wi-Fi chip stopped answering on USB (2 rtw88 lines: firmware download failed or -71, the last: 'rtw_8821cu 2-1:1.0: failed to download firmware'; 1 three-strikes errors on musb-hdrc.1.auto; network start status 1)" &&
+[ "$(acts)" = 1 ] && [ "$a" -le 6 ] && ev "fast path at 4 s, before the 30 s deadline: the Wi-Fi chip stopped answering on USB (2 rtw88 lines: firmware download, power-on or register access failed, the last: 'rtw_8821cu 2-1:1.0: failed to download firmware'; 1 three-strikes errors on musb-hdrc.1.auto; network start status 1)" &&
 	ev "step 4 for 'latched' (the Wi-Fi chip stopped answering on USB" && ev "step usb1: VBUS off 2000 ms at this bind" && [ "$(tc 'USB_BIND musb-hdrc.1.auto vbus=2000')" = 1 ] &&
 	[ "$(tc HEALED)" = 1 ] && [ "$(v1)" = 10 ] && [ "$(v0)" = 10 ] && [ "$(tc DRV_)" = 0 ] && [ "$(tc musb-hdrc.0.auto)" = 0 ] && [ "$(tc HOSTAPD)" = 1 ] && [ "$(tc UDHCPD)" = 1 ] &&
 	[ -n "$r" ] && [ "$r" -lt 30 ] && hist | grep -q '^1 noap at=4s steps=0 usb=0 cause=latched ' && [ "$(hkinds)" = "noap recovered " ] && ls "$R/diag" | grep -q '^kmsg-01-latched-4s.txt$' &&
@@ -319,12 +331,77 @@ world; good; phone > "$R/ev.sh"; at 50; TICK_CMD='[ "$CLOCK" -ge 62 ] && ! grep 
 [ "$(acts)" = 0 ] && [ "$(tc DRV_)" = 0 ] && seen && ok "wifi: the phone joins the access point after Bluetooth: no step" || bad "wifi: deaf joined $(dump)"
 world; good; { phone; echo 'echo "50: wlan0: AP-STA-CONNECTED 11:22:33:44:55:66" >> "$R/logs/hostapd.log"'; } > "$R/ev.sh"; at 50; LIMIT=230; watch
 [ "$(acts)" = 0 ] && [ "$(tc DRV_)" = 0 ] && seen && ok "wifi: the phone joins within the same check as its Bluetooth connection: no step" || bad "wifi: deaf joined fast $(dump)"
-# a CarPlay session started (wired or not) since the check before: nothing
-world; good; { phone; echo 'echo "[  55.0] [core] active session #1" >> "$R/newroot/tmp/livi-core.log"'; } > "$R/ev.sh"; at 50; LIMIT=230; watch
-[ "$(acts)" = 0 ] && seen && ok "wifi: a session started with the Bluetooth connection: no step" || bad "wifi: deaf session $(dump)"
+# a CarPlay session reached the unit (core's control connection; wired or not) since the check before: nothing
+world; good; { phone; echo 'echo "[06:45:04.950] [uptime 55.000] [CpManager] control connection from fe80::1c2b:3cff:fe00:1%wlan0" >> "$R/newroot/tmp/livi-core.log"'; } > "$R/ev.sh"; at 50; LIMIT=230; watch
+[ "$(acts)" = 0 ] && seen && ok "wifi: a session (control connection) started with the Bluetooth connection: no step" || bad "wifi: deaf session $(dump)"
 # an Apple device on USB (wired CarPlay keeps the phone off the Wi-Fi): logged, nothing
 world; good; echo 05ac > "$S/bus/usb/devices/1-1/idVendor"; phone > "$R/ev.sh"; at 50; LIMIT=230; watch
 [ "$(acts)" = 0 ] && seen && ev "but an Apple device is on USB (wired): no step" && ok "wifi: phone on Bluetooth without Wi-Fi while an Apple device is on USB: no step" || bad "wifi: deaf wired $(dump)"
+
+# ---- the chip locks up after the access point started (2026-12-18, research/wifi-locked-chip-20261218.md) ----
+# run12's line formats, made-up addresses: rtw88 on usb1 (2-1) and patch 0016's receive errors
+# rxtick BUS: receive errors that keep rising while the chip is locked (one line per tick, device BUS-1)
+rxtick() { echo '[ -f "$R/latched" ] && [ "$CLOCK" -ge 30 ] && echo "[ $CLOCK.0] rtw_8821cu '"$1"'-1:1.0: rx: urb error -108, submitted again ($CLOCK so far)" >> "$R/kmsg"'; }
+# init's network start succeeded (status 0, wlan0, hostapd running, udhcpd, Dropbear), hostapd still setting the country
+upstart() {
+	world; carry; dev_add; dev_bind; : > "$R/run/p2000-carry.started"; echo 0 > "$R/run/p2000-net.status"
+	spawn hostapd > "$R/varrun/hostapd.pid"; spawn udhcpd > /dev/null; echo dropbear > "$R/ps/9000"; echo 9000 > "$R/varrun/dropbear.pid"
+	echo "4.0: wlan0: interface state UNINITIALIZED->COUNTRY_UPDATE" >> "$R/logs/hostapd.log"
+}
+# hostapd reaches AP-ENABLED at 19 s by itself (as in run12, after the lock-up)
+APAT19='[ "$CLOCK" -ge 19 ] && [ -f "$R/ps/$(cat "$R/varrun/hostapd.pid" 2>/dev/null)" ] && ! grep -q AP-ENABLED "$R/logs/hostapd.log" && { echo up > "$S/class/net/wlan0/operstate"; echo "$CLOCK: wlan0: AP-ENABLED" >> "$R/logs/hostapd.log"; }'
+# run12 at boot: network status 0, the chip locks up at 8 s, the access point not up yet: the fast path, step 4 (not 3)
+upstart; echo 'lock2 2; echo 1500 > "$R/latched"' > "$R/ev.sh"; at 8; TICK_CMD="$APAT19"; LIMIT=60; watch
+a=$(grep ' wifi: action 1/' "$EV" | cut -d' ' -f1)
+[ "$(steps)" = 4 ] && [ -n "$a" ] && [ "$a" -le 16 ] && ev "fast path at .*(state: apdown); step 4" && ev "the last: 'rtw_8821cu 2-1:1.0: failed to leave ips state'" &&
+	[ "$(tc DRV_)" = 0 ] && [ "$(tc HEALED)" = 1 ] && ev "recovered by step 4" && [ "$(tc 'USB_BIND musb-hdrc.1.auto vbus=2000')" = 1 ] &&
+	ok "wifi: chip locked up after init's network start succeeded (status 0, access point not up yet): step 4 at $a s (fast path, not step 3, not at 30 s), recovered" || bad "wifi: locked after net up $(dump)"
+# the same lines for usb0's device (1-1): no fast path, no step; the access point comes up at 19 s
+upstart; echo 'lock2 1' > "$R/ev.sh"; at 8; TICK_CMD="$APAT19"; LIMIT=60; watch
+[ "$(acts)" = 0 ] && [ "$(tc USB_)$(tc DRV_)" = 00 ] && ! ev "fast path" && ev "state at 2[0-9] s: ok" &&
+	ok "wifi: the same lock-up lines for a device on usb0: no fast path, no step" || bad "wifi: locked usb0 at boot $(dump)"
+# a healthy start whose access point takes 2 s after the network start: the boot loop reads no kernel log
+upstart; TICK_CMD='[ "$CLOCK" -ge 6 ] && ! grep -q AP-ENABLED "$R/logs/hostapd.log" && { echo up > "$S/class/net/wlan0/operstate"; echo "$CLOCK: wlan0: AP-ENABLED" >> "$R/logs/hostapd.log"; }'; LIMIT=13; watch
+[ "$(acts)" = 0 ] && [ "$(tc DMESG)" = 1 ] && ev "state at 4 s: apdown" && ev "access point up by 6 s" &&
+	ok "wifi: healthy start (access point 2 s after the network start): no step, the kernel log read once (the deadline snapshot)" || bad "wifi: healthy apdown reads $(tc DMESG) $(dump)"
+# run12 after the access point was called up: AP-ENABLED, every check passes, the lock-up lines for usb1 and receive errors
+# rising, no station: step 4 at the first check that sees them (not step 3, not after 3 checks)
+world; state; good; echo 'lock2 2; echo 1500 > "$R/latched"' > "$R/ev.sh"; at 26; TICK_CMD=$(rxtick 2); LIMIT=120; watch
+a=$(grep ' wifi: action 1/' "$EV" | cut -d' ' -f1)
+[ "$(steps)" = 4 ] && [ -n "$a" ] && [ "$a" -le 34 ] && ev "signature seen while the access point is called up: the Wi-Fi chip stopped answering on USB.*receive errors rising" &&
+	ev "step 4 for 'latched'" && [ "$(tc DRV_)" = 0 ] && [ "$(tc HEALED)" = 1 ] && ev "access point back after step 4" && [ "$(hkinds)" = "ok radio recovered " ] &&
+	hist | grep -q '^1 radio at=[0-9]*s steps=0 usb=0 cause=latched ' &&
+	ok "wifi: lock-up while the access point is called up (rx errors rising, no station): step 4 at $a s, not step 3; history ok radio(latched) recovered" || bad "wifi: locked while up $(hkinds) $(dump)"
+# the same lines for usb0's device (signature and receive errors on 1-1): nothing at all
+world; good; echo 'lock2 1; echo 99999 > "$R/latched"' > "$R/ev.sh"; at 26; TICK_CMD=$(rxtick 1); LIMIT=120; watch
+[ "$(acts)" = 0 ] && [ "$(tc USB_)$(tc DRV_)" = 00 ] && ! ev "signature seen" && [ "$(grep -c 'rtw_8821cu 1-1' "$R/kmsg")" -ge 10 ] &&
+	ok "wifi: lock-up lines and rising receive errors for a device on usb0 while up: no step" || bad "wifi: locked usb0 while up $(dump)"
+# a station on wlan0 (a phone served): the signature is only logged; receive errors still rising after 3 checks: rxerr, then step 4 (not 3)
+world; good; echo 'lock2 2; echo 1500 > "$R/latched"' > "$R/ev.sh"; at 26; TICK_CMD=$(rxtick 2)
+mkdir -p "$R/proc/net"; printf '%s\n' "IP address       HW type     Flags       HW address            Mask     Device" "192.168.43.20    0x1         0x2         aa:bb:cc:dd:ee:ff     *        wlan0" > "$R/proc/net/arp"; LIMIT=120; watch
+a=$(grep ' wifi: action 1/' "$EV" | cut -d' ' -f1)
+[ "$(steps)" = 4 ] && ev "signature seen while the access point is called up: .*station on wlan0: yes; no step" && ev "step 4 for 'rxerr'" &&
+	ev "cause 'rxerr' and the chip stopped answering on USB: step 4" && [ "$a" -ge 50 ] && [ "$(tc DRV_)" = 0 ] && [ "$(tc HEALED)" = 1 ] &&
+	ok "wifi: signature while a station is on wlan0: logged, no step; rxerr after 3 checks then takes step 4 at $a s, not step 3" || bad "wifi: locked rxerr $(dump)"
+# rxerr without the signature: step 3 as before (covered above); deaf with the signature: step 4
+# a phone on Bluetooth, CarPlayStartSession sent, core's "active session #1", no station and no control connection: deaf
+cp_bt() { printf '%s\n' 'mkdir -p "$R/newroot/tmp"' \
+	'echo "[00:00:50.930] [uptime 50.930] [helper] [bt] phone connected mac=DC:A6:32:00:00:2E" >> "$R/newroot/tmp/livi-core.log"' \
+	'echo "[06:49:44.040] [uptime 51.470] [helper] [cp] bt: CarPlayStartSession sent" >> "$R/newroot/tmp/livi-core.log"' \
+	'echo "[06:49:44.140] [uptime 51.570] [core] active session #1" >> "$R/newroot/tmp/livi-core.log"'; }
+world; state; good; cp_bt > "$R/ev.sh"; at 50; LIMIT=230; watch
+a=$(grep ' wifi: action 1/' "$EV" | cut -d' ' -f1)
+[ "$(acts)" = 1 ] && ev "step 3 for 'deaf' (a phone connected over Bluetooth at 5[0-9] s, CarPlayStartSession was sent at 51 s, and in 20 s no station joined the access point and no control connection came)" &&
+	[ -n "$a" ] && [ "$a" -le 84 ] && [ "$(tc DRV_UNBIND)" = 1 ] && [ "$(hkinds)" = "ok radio recovered " ] &&
+	ok "wifi: phone on Bluetooth, StartSession sent and core's 'active session #1', but no station and no control connection: deaf, step 3 at $a s" || bad "wifi: deaf active session $(hkinds) $(dump)"
+# ... and with the lock-up lines present (receive errors not rising, no ARP): step 4, not 3
+world; good; lock2 2; grep -v 'rx: urb' "$R/kmsg" > "$R/k2"; mv "$R/k2" "$R/kmsg"; echo 1500 > "$R/latched"; cp_bt > "$R/ev.sh"; at 50; LIMIT=230; watch
+[ "$(steps)" = 4 ] && ev "step 4 for 'deaf'" && [ "$(tc DRV_)" = 0 ] && [ "$(tc HEALED)" = 1 ] &&
+	ok "wifi: deaf with the lock-up signature: step 4 (long VBUS off), not step 3" || bad "wifi: deaf latched $(dump)"
+# the phone joins and its control connection comes after StartSession: nothing
+world; good; { cp_bt; echo 'echo "50: wlan0: AP-STA-CONNECTED 11:22:33:44:55:66" >> "$R/logs/hostapd.log"'
+	echo 'echo "[06:49:45.000] [uptime 52.300] [CpManager] control connection from fe80::1c2b:3cff:fe00:1%wlan0" >> "$R/newroot/tmp/livi-core.log"'; } > "$R/ev.sh"; at 50; LIMIT=230; watch
+[ "$(acts)" = 0 ] && seen && ok "wifi: StartSession, then a station and a control connection: no step" || bad "wifi: deaf cp ok $(dump)"
 
 # hostapd, udhcpd: oom_score_adj -1000
 world; good; for p in $(cat "$R/varrun/hostapd.pid") $(cd "$R/ps" && grep -l udhcpd *); do mkdir -p "$R/proc/$p"; echo 0 > "$R/proc/$p/oom_score_adj"; done; LIMIT=80; watch
@@ -445,6 +522,11 @@ dev_add; dev_bind; EV_AT=12 EV_CMD=good; LIMIT=300; watch
 hist | tail -n 1 | grep -q '^5 nosession at=24[0-9]s .* cause=stanosession ' && [ "$(ls "$R/state/diag" | tr '\n' ' ')" = "history rec-3.txt sess-5.txt " ] &&
 	grep -q '^stations with an address on wlan0 (ARP): 1' "$R/state/diag/sess-5.txt" && ! grep -q 'aa:bb:cc' "$R/state/diag/sess-5.txt" &&
 	ok "bootlog: a station joined but no session: nosession (stanosession); the one sess slot is replaced, the failed boots' records stay" || bad "bootlog: stanosession $(hist) $(ls "$R/state/diag" | tr '\n' ' ')"
+# the phone sets the system clock: one "clock" line with the Unix time the boot began, once
+world; state; session; dev_add; dev_bind; EV_AT=12 EV_CMD=good; WALL=1797570000; LIMIT=80; watch
+[ "$(hkinds)" = "ok clock " ] && hist | grep -q -E '^1 clock at=62s steps=0 usb=0 cause=set start=1797570000 k=[A-Za-z0-9._-]+$' && [ "$(nrec)" = 0 ] &&
+	ev "the system clock is set (by the phone): this boot began at Unix time 1797570000 (seen at 62 s)" &&
+	ok "bootlog: the phone set the clock: one clock line with start= (Unix time at boot), not before 60 s of uptime, no record" || bad "bootlog: clock $(hist)"
 # a healthy boot's watcher is the same with and without the record: no step, no tool
 world; state; dev_add; dev_bind; EV_AT=12 EV_CMD=good; LIMIT=150; watch
 [ "$(acts)" = 0 ] && [ "$(tc HOSTAPD)$(tc DRV_)$(tc USB_)$(tc IFCONFIG)$(tc UDHCPD)" = 00000 ] && ok "bootlog: on a healthy boot the watcher runs no tool and takes no step (ifconfig is not even read)" || bad "bootlog: healthy tools $(dump)"

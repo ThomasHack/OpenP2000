@@ -71,22 +71,40 @@
 # research/wifi-selfheal-20261218.md): rtw88 probed the chip, but at its first
 # use every transfer failed (kernel: "read register 0x5 failed with -71",
 # "failed to download firmware", musb "ep2 RX three-strikes error"), and steps
-# 1 to 3 cannot help (seen on the car: step 3's USB reset got -71 too). When
-# rtw88 lines of that kind for usb1's device are newer than the last step:
+# 1 to 3 cannot help (seen on the car: step 3's USB reset got -71 too). The
+# signature (WW_SIG_RE): rtw88 lines for usb1's device saying that the firmware
+# download, the MAC power-on or leaving the idle power state failed, or that a
+# register access failed with -71 (EPROTO); lines for usb0 never count. When
+# such lines are newer than the last step:
 #   - at boot, as soon as init's network start has failed (its status not 0)
-#     or there is no wlan0, the watcher does not wait for the 30 s deadline:
-#     the cause is "latched" and step 4 (the long VBUS off) is taken at once;
+#     or there is no wlan0, or (2026-12-18, research/wifi-locked-chip-20261218.md)
+#     the network start succeeded but the access point has not come up for
+#     WW_BOOT_SIG_S (the chip locked up about 1 s after "ifconfig wlan0 up",
+#     while hostapd set the country), the watcher does not wait for the 30 s
+#     deadline: the cause is "latched" and step 4 (the long VBUS off) is taken
+#     at once;
 #   - in a recovery round, step 4 is taken instead of the cause's cheapest
 #     step, and a round starts after one unhealthy check, not two (the
 #     pause after a failed round still applies), while WW_MAX_USB allows.
 #     After that the ladder is as before (the caps, pauses and budgets above
-#     are unchanged; WW_HEAL_S later a fresh budget allows step 4 again).
-# The boot check reads the kernel log only in those two states, so a healthy
-# boot never reads it.
+#     are unchanged; WW_HEAL_S later a fresh budget allows step 4 again);
+#   - with the access point called up (hostapd said AP-ENABLED, every check
+#     passes, yet the chip receives nothing: 2026-12-18), step 4 is taken
+#     when, in the same check, patch 0016's receive errors rose and no station
+#     is in wlan0's ARP table; the signature alone is only logged ("signature
+#     seen while the access point is called up"). rxerr and deaf (below) take
+#     step 4 instead of step 3 while the signature is new.
+# Cost: at boot the kernel log is read only in the states above (a good start
+# is up about 2.5 s after hostapd starts, within WW_BOOT_SIG_S, so it is not
+# read for this); once the access point is up, one read per WW_PERIOD_S serves
+# both the receive error count and the signature (the same single read the
+# rxerr check made before).
 #
 # Up, but nobody came (ww_session_check): once per boot, WW_SESSION_S (240 s)
 # after the start, with the access point healthy, LIVI's core log is looked at
-# (reads only). Without an "active session" line the fact is noted and one
+# (reads only). Without a session line (WW_SESSION_RE: core's control
+# connection from the phone or "RECORD (session started)"; core's "active
+# session" comes at the Bluetooth stage and does not count) the fact is noted and one
 # "nosession" history line and record are kept, with the cause: nophone (no
 # "phone connected" over Bluetooth, no station on wlan0), btnosta (a phone
 # connected over Bluetooth, no station joined) or stanosession (a station
@@ -101,17 +119,26 @@
 # and SSH gone until a reset, wired CarPlay fine). Kernel patch 0016 now
 # submits such URBs again; this is the watcher's side. Every period while
 # healthy, two signs are checked (reads only):
-#   rxerr  patch 0016's "rx: urb error ... (N so far)" count still rising
+#   rxerr  patch 0016's "rx: urb error ... (N so far)" count (for usb1's
+#          device; a device on usb0 never counts) still rising
 #          after WW_RXERR_CHECKS checks in a row: the retries do not get
 #          through;
-#   deaf   a phone connected over Bluetooth (LIVI's "phone connected") and in
-#          WW_DEAF_S no station joined, no CarPlay session started and no
-#          station is in wlan0's ARP table, with no Apple device on a USB
+#   deaf   a phone connected over Bluetooth (LIVI's "phone connected") and
+#          no station joined, no CarPlay session reached the unit (the
+#          session lines above) and no station is in wlan0's ARP table,
+#          WW_DEAF_START_S after LIVI sent CarPlayStartSession over
+#          Bluetooth (the phone then has the Wi-Fi's details), or WW_DEAF_S
+#          after the connection without one; with no Apple device on a USB
 #          port (a wired session keeps the phone off the Wi-Fi). Once per
 #          Bluetooth connection.
-# Either takes step 3 (rtw88 unbound and bound, a new wlan0, the network step)
-# from the same budget, after a "radio" history line and record (with the
-# filtered kernel log) in the flash state.
+# Either takes step 3 (rtw88 unbound and bound, a new wlan0, the network step),
+# or step 4 if the chip stopped answering on USB (see latched above), from the
+# same budget, after a "radio" history line and record (with the filtered
+# kernel log) in the flash state.
+#
+# The clock (ww_clock_note): once the phone has set the system clock, the Unix
+# time this boot began goes into the boot history (one "clock" line), so the
+# history gives the time from one start to the next.
 #
 # The budget is not for the whole boot any more: WW_HEAL_S (600 s) after the
 # last step gives a fresh one, and WW_HEAL_S after the cap was
@@ -152,11 +179,19 @@ WW_RXERR_CHECKS=${WW_RXERR_CHECKS:-3}	# receive errors still rising after this m
 WW_DEAF_S=${WW_DEAF_S:-90}		# a phone on Bluetooth this long, nothing on the Wi-Fi: deaf
 WW_HEAL_S=${WW_HEAL_S:-600}		# healthy this long after the last step (or after the cap): a fresh budget
 WW_VBUS_OFF_MS=${WW_VBUS_OFF_MS:-2000}	# step 4: usb1's VBUS off this long (twice that the second time, at most 5000)
+WW_BOOT_SIG_S=${WW_BOOT_SIG_S:-4}	# boot: network start done, access point not up this long: the kernel log is read
+WW_DEAF_START_S=${WW_DEAF_START_S:-20}	# CarPlayStartSession sent over Bluetooth, nothing on the Wi-Fi this long: deaf
+WW_CLOCK_MIN=${WW_CLOCK_MIN:-1767225600}	# a system clock past this (2026-01-01 UTC) was set by the phone
+WW_CLOCK_AFTER_S=${WW_CLOCK_AFTER_S:-60}	# the clock line is written no earlier than this uptime
+# the chip stopped answering on USB: rtw88's messages for it (drivers/net/wireless/realtek/rtw88:
+# usb.c register access, main.c firmware download and MAC power-on, ps.c and mac.c leaving idle)
+WW_SIG_RE=${WW_SIG_RE:-'failed to download firmware|failed to leave ips state|mac power on failed|failed to power on mac|(read|write) register 0x[0-9a-f]+ failed with -71'}
 # ---------------------------------------------------------------------------------
 
 ww_actions=0 ww_usb=0 ww_step=0 ww_gave_up= ww_last= ww_livi_done= ww_retry_at=0 ww_net_before=0
 ww_netwait_at= ww_unstuck= ww_pers= ww_before=0 ww_sess_done=
 ww_sig_seen= ww_sig_why= ww_nact=0 ww_act_at=0 ww_gave_at=0 ww_rx_last=0 ww_rx_up=0 ww_bt_n= ww_bt_at= ww_bt_sta=0 ww_bt_ses=0 ww_sta_prev=0 ww_ses_prev=0 ww_self= ww_core_size= ww_cp=0 ww_cs=0
+ww_k_fresh= ww_k_rx=0 ww_k_ts=0 ww_k_sig= ww_sig_noted= ww_sig_nlog=0 ww_boot_bad_at= ww_cst=0 ww_cst_at= ww_cst_prev=0 ww_bt_cst=0 ww_clock_done=
 
 ww_up() { wv_u=; read -r wv_u _ 2>/dev/null < /proc/uptime; echo "${wv_u%%.*}"; }
 ww_log() { diag_note "wifi: $*"; }
@@ -190,30 +225,78 @@ ww_dev() {
 ww_bound() { [ "$(readlink "$WW_SYS/bus/usb/devices/$ww_if/driver" 2>/dev/null | sed 's#.*/##')" = "$WW_DRV" ]; }
 
 # ---- the chip stopped answering on USB (see the top: latched) ---------------------------
-# ww_sig: "COUNT LAST" of the rtw88 lines for a device on usb1 that show it: its
-# firmware download failed, or a register access failed with -71 (EPROTO)
-ww_sig() {
-	wv_b=$(ww_bus) || { echo 0; return 0; }
-	dmesg 2>/dev/null | grep -a -E "$WW_DRV $wv_b-[0-9.]+:[0-9.]+: (failed to download firmware|(read|write) register 0x[0-9a-f]+ failed with -71)" |
-		awk '{ n++; l = $0 } END { print n + 0, l }'
+# ww_kscan: ONE read of the kernel log for a check. Sets ww_k_rx (the count in
+# patch 0016's newest "rx: urb error ... (N so far)" line for usb1's device, 0
+# without one),
+# ww_k_ts (usb1's musb "three-strikes" errors) and ww_k_sig ("COUNT LAST": the
+# rtw88 lines of WW_SIG_RE for a device on usb1's bus; lines for usb0 never
+# count), and ww_k_fresh (the next ww_latched uses this read, not a new one).
+ww_kscan() {
+	wv_b=$(ww_bus) || wv_b=none
+	wv_m=$(ww_musb) || wv_m=none
+	wv_d="$WW_DRV $wv_b-[0-9.]+:[0-9.]+: "
+	ww_k=$(dmesg 2>/dev/null | awk -v sig="$wv_d($WW_SIG_RE)" -v rx="${wv_d}rx: urb error [-0-9]+, submitted again [(][0-9]+ so far[)]" -v ts="$wv_m: ep[0-9]* [RT]X three-strikes error" '
+		$0 ~ rx { s = $0; sub(/.*submitted again \(/, "", s); sub(/ so far\).*/, "", s); r = s + 0 }
+		$0 ~ sig { n++; l = $0 }
+		$0 ~ ts { t++ }
+		END { print r + 0, t + 0, n + 0, l }')
+	ww_k_rx=${ww_k%% *}; ww_k=${ww_k#* }
+	ww_k_ts=${ww_k%% *}; ww_k_sig=${ww_k#* }
+	ww_k_fresh=1
 }
+# ww_sig: "COUNT LAST" of those lines now (ww_act keeps it at each step)
+ww_sig() { ww_kscan; echo "$ww_k_sig"; }
 # ww_latched: such lines, newer than the last step (ww_act keeps the state at
-# its start); sets ww_sig_why. 0 = latched.
+# its start); sets ww_sig_why. 0 = latched. Uses the check's ww_kscan if there
+# was one since the last call, otherwise reads the kernel log itself.
 ww_latched() {
-	wv_g=$(ww_sig)
-	case $wv_g in 0 | "0 "*) return 1 ;; esac
+	[ -n "$ww_k_fresh" ] || ww_kscan
+	ww_k_fresh=
+	wv_g=$ww_k_sig
+	case $wv_g in '' | 0 | "0 "*) return 1 ;; esac
 	[ "$wv_g" != "$ww_sig_seen" ] || return 1
-	wv_t=0; wv_m=$(ww_musb) && wv_t=$(dmesg 2>/dev/null | grep -a -c "$wv_m: ep[0-9]* [RT]X three-strikes error")
-	ww_sig_why="the Wi-Fi chip stopped answering on USB (${wv_g%% *} rtw88 lines: firmware download failed or -71, the last: '$(echo "${wv_g#* }" | sed 's/^\[[ 0-9.]*\] //' | cut -c1-90)'; ${wv_t:-0} three-strikes errors on ${wv_m:-usb1}; network start status $(ww_read "$WW_RUN/p2000-net.status"))"
+	wv_m=$(ww_musb) || wv_m=usb1
+	ww_sig_why="the Wi-Fi chip stopped answering on USB (${wv_g%% *} rtw88 lines: firmware download, power-on or register access failed, the last: '$(echo "${wv_g#* }" | sed 's/^\[[ 0-9.]*\] //' | cut -c1-90)'; ${ww_k_ts:-0} three-strikes errors on $wv_m; network start status $(ww_read "$WW_RUN/p2000-net.status"))"
 	return 0
 }
-# ww_boot_latched: the boot's fast path (see the top); reads the kernel log only
-# while init's network start has failed or there is no wlan0
+# ww_boot_latched: the boot's fast path (see the top). Reads the kernel log
+# only while init's network start has failed, or there is no wlan0, or the
+# network start succeeded but the access point has not been up for
+# WW_BOOT_SIG_S (the chip can stop answering after "ifconfig wlan0 up",
+# 2026-12-18): a good start's access point is up about 2.5 s after hostapd
+# starts, so a healthy boot does not read it here.
 ww_boot_latched() {
 	if [ -e "$WW_SYS/class/net/wlan0" ]; then
-		case $(ww_read "$WW_RUN/p2000-net.status") in '' | 0 | none) return 1 ;; esac
+		case $(ww_read "$WW_RUN/p2000-net.status") in
+		'' | none) return 1 ;;
+		0)
+			case $ww_cause in apdown | hostapd) ;; *) ww_boot_bad_at=; return 1 ;; esac
+			[ -n "$ww_boot_bad_at" ] || ww_boot_bad_at=$(ww_up)
+			[ $(($(ww_up) - ww_boot_bad_at)) -ge "$WW_BOOT_SIG_S" ] || return 1
+			;;
+		esac
 	fi
 	ww_latched
+}
+# ww_up_latched: with the access point called up (every check passed): 0 = the
+# chip stopped answering on USB AND its receive shows it (patch 0016's errors
+# rose since the check before) AND no station is in wlan0's ARP table; sets
+# ww_cause latched. The signature alone is logged (once per change, at most 5
+# times a boot), no step: a chip that serves a phone is never cut off for it.
+ww_up_latched() {
+	[ "$ww_usb" -lt "$WW_MAX_USB" ] && ww_latched || return 1
+	wv_r=no; [ "$ww_rx_up" -ge 1 ] && wv_r=yes
+	wv_a=no; ww_sta_arp && wv_a=yes
+	if [ "$wv_r" = yes ] && [ "$wv_a" = no ]; then
+		ww_cause=latched ww_why="$ww_sig_why, the access point called up; receive errors rising ($ww_k_rx so far), no station on wlan0"
+		ww_log "signature seen while the access point is called up: $ww_why; step 4"
+		return 0
+	fi
+	if [ "$ww_k_sig" != "$ww_sig_noted" ] && [ "$ww_sig_nlog" -lt 5 ]; then
+		ww_sig_noted=$ww_k_sig ww_sig_nlog=$((ww_sig_nlog + 1))
+		ww_log "signature seen while the access point is called up: $ww_sig_why; receive errors rising: $wv_r ($ww_k_rx so far), station on wlan0: $wv_a; no step"
+	fi
+	return 1
 }
 
 # ww_classify: sets ww_cause (a code) and ww_why (one line); 0 = healthy.
@@ -301,6 +384,12 @@ ww_persist() {
 	return 0
 }
 
+# A CarPlay session that reached the unit: core's control connection from the
+# phone or the RTSP RECORD that starts it (LIVI's core log, 2026-12-18 formats:
+# "[CpManager] control connection from <ip6>", "[cpStack] RECORD (session
+# started)"). Not "active session": core prints that at the Bluetooth stage,
+# before the phone is on the Wi-Fi.
+WW_SESSION_RE='control connection from|RECORD [(]session started[)]'
 # LIVI's core log holds a line matching $1
 ww_core_has() { cat "$WW_ROOT/tmp/livi-core.log.1" "$WW_ROOT/tmp/livi-core.log" 2>/dev/null | grep -q -a -E "$1"; }
 # a station joined the access point at some time this boot
@@ -320,7 +409,7 @@ ww_sta_arp() {
 ww_session_check() {
 	[ -z "$ww_sess_done" ] && [ "$(ww_up)" -ge "$WW_SESSION_S" ] || return 0
 	ww_sess_done=1
-	ww_core_has 'active session' && { ww_log "a CarPlay session started within $WW_SESSION_S s"; return 0; }
+	ww_core_has "$WW_SESSION_RE" && { ww_log "a CarPlay session started within $WW_SESSION_S s"; return 0; }
 	if ww_sta_seen; then wv_k=stanosession wv_w="a station joined the access point but no CarPlay session started"
 	elif ww_core_has 'phone connected'; then wv_k=btnosta wv_w="a phone connected over Bluetooth but none joined the access point"
 	else wv_k=nophone wv_w="no phone connected over Bluetooth and none joined the access point"; fi
@@ -331,21 +420,20 @@ ww_session_check() {
 }
 
 # ---- the radio itself (see the top: rxerr, deaf) -------------------------------------
-# the count in patch 0016's newest receive error line (0 without one)
-ww_rxerr_n() {
-	wv_n=$(dmesg 2>/dev/null | grep -a -o 'rx: urb error [-0-9]*, submitted again ([0-9]* so far)' | tail -n 1 | sed 's/.*(\([0-9]*\) so far)/\1/')
-	echo "${wv_n:-0}"
-}
-# ww_core_counts: sets ww_cp and ww_cs, the "phone connected" and "active
-# session" lines in LIVI's core log, in one pass, and only when the log's size
-# changed (it is only rotated when core starts, so it grows during a drive)
+# ww_core_counts: sets ww_cp ("phone connected" lines), ww_cs (WW_SESSION_RE
+# lines: a CarPlay session on the Wi-Fi or USB), ww_cst ("CarPlayStartSession
+# sent" lines) and ww_cst_at (the uptime in the newest of those, whole seconds)
+# from LIVI's core log, in one pass, and only when the log's size changed (it
+# is only rotated when core starts, so it grows during a drive)
 ww_core_counts() {
 	wv_z=$(ls -l "$WW_ROOT/tmp/livi-core.log.1" "$WW_ROOT/tmp/livi-core.log" 2>/dev/null | awk '{ n += $5 } END { print n + 0 }')
 	[ "$wv_z" = "$ww_core_size" ] && return 0
 	ww_core_size=$wv_z
 	set -- $(cat "$WW_ROOT/tmp/livi-core.log.1" "$WW_ROOT/tmp/livi-core.log" 2>/dev/null |
-		awk '/phone connected/ { p++ } /active session/ { s++ } END { print p + 0, s + 0 }')
-	ww_cp=${1:-0} ww_cs=${2:-0}
+		awk -v se="$WW_SESSION_RE" '/phone connected/ { p++ } $0 ~ se { s++ }
+			/CarPlayStartSession sent/ { c++; a = ""; if (match($0, /\[uptime [0-9]+/)) a = substr($0, RSTART + 8, RLENGTH - 8) }
+			END { print p + 0, s + 0, c + 0, a }')
+	ww_cp=${1:-0} ww_cs=${2:-0} ww_cst=${3:-0} ww_cst_at=${4:-}
 }
 ww_sta_count() { wv_c=$(grep -c 'AP-STA-CONNECTED' "$WW_LOGS/hostapd.log" 2>/dev/null); echo "${wv_c:-0}"; }
 # an Apple device on any USB port (a phone in wired CarPlay does not join the Wi-Fi)
@@ -358,7 +446,7 @@ ww_wired_phone() {
 # ww_radio_check: with the access point healthy. 0 = nothing seen; 1 = the
 # radio looks deaf, ww_cause (rxerr or deaf) and ww_why set.
 ww_radio_check() {
-	wv_n=$(ww_rxerr_n)
+	wv_n=${ww_k_rx:-0}	# (the check's ww_kscan)
 	if [ "$wv_n" -gt "$ww_rx_last" ]; then ww_rx_up=$((ww_rx_up + 1)); else ww_rx_up=0; fi
 	ww_rx_last=$wv_n
 	if [ "$ww_rx_up" -ge "$WW_RXERR_CHECKS" ]; then
@@ -373,37 +461,80 @@ ww_radio_check() {
 	wv_s=$ww_sta_prev wv_e=$ww_ses_prev
 	ww_sta_prev=$(ww_sta_count) ww_ses_prev=$ww_cs
 	if [ "$ww_cp" != "${ww_bt_n:-0}" ]; then
-		ww_bt_n=$ww_cp ww_bt_at=$(ww_up) ww_bt_sta=$wv_s ww_bt_ses=$wv_e
+		ww_bt_n=$ww_cp ww_bt_at=$(ww_up) ww_bt_sta=$wv_s ww_bt_ses=$wv_e ww_bt_cst=$ww_cst_prev
+		ww_cst_prev=$ww_cst
 		return 0
 	fi
-	[ -n "$ww_bt_at" ] && [ $(($(ww_up) - ww_bt_at)) -ge "$WW_DEAF_S" ] || return 0
+	ww_cst_prev=$ww_cst
+	[ -n "$ww_bt_at" ] || return 0
+	wv_now=$(ww_up) wv_st=
+	if [ "$ww_cst" != "$ww_bt_cst" ]; then
+		# CarPlayStartSession went over Bluetooth: the phone has the Wi-Fi's
+		# details and joins within seconds (0.9 s to its control connection in
+		# a good start); from the newest such line's uptime
+		wv_st=$ww_cst_at; case $wv_st in '' | *[!0-9]*) wv_st=$ww_bt_at ;; esac
+	fi
+	if [ -n "$wv_st" ] && [ $((wv_now - wv_st)) -ge "$WW_DEAF_START_S" ]; then :
+	elif [ $((wv_now - ww_bt_at)) -ge "$WW_DEAF_S" ]; then wv_st=
+	else return 0; fi
 	wv_at=$ww_bt_at; ww_bt_at=
 	[ "$ww_sta_prev" = "$ww_bt_sta" ] && [ "$ww_cs" = "$ww_bt_ses" ] && ! ww_sta_arp || return 0
 	if ww_wired_phone; then
 		ww_log "a phone connected over Bluetooth at $wv_at s and none joined the access point, but an Apple device is on USB (wired): no step"
 		return 0
 	fi
-	ww_cause=deaf ww_why="a phone connected over Bluetooth at $wv_at s and none joined the access point in $WW_DEAF_S s"
+	if [ -n "$wv_st" ]; then
+		ww_cause=deaf ww_why="a phone connected over Bluetooth at $wv_at s, CarPlayStartSession was sent at $wv_st s, and in $WW_DEAF_START_S s no station joined the access point and no control connection came"
+	else
+		ww_cause=deaf ww_why="a phone connected over Bluetooth at $wv_at s and none joined the access point in $WW_DEAF_S s"
+	fi
 	return 1
 }
-# ww_radio_step: step 3 for rxerr/deaf, within the budget; the main loop's
-# ladder takes over if the access point is not healthy after it.
+# ww_radio_step: for latched (ww_up_latched), and for rxerr/deaf: step 3, or
+# step 4 when the chip stopped answering on USB (ww_latched, while WW_MAX_USB
+# allows: step 3's USB reset turns that chip into "no device on USB", seen on
+# the car 2026-12-18), within the budget; the main loop's ladder takes over if
+# the access point is not healthy after it.
 ww_radio_step() {
 	ww_note_state
 	if [ -n "$ww_gave_up" ] || [ "$ww_actions" -ge "$WW_MAX_ACTIONS" ]; then
 		ww_log "cause '$ww_cause': $ww_why; no step (the cap of $WW_MAX_ACTIONS steps is reached)"; return 1
 	fi
 	if ww_off; then ww_log "cause '$ww_cause': $ww_why; recovery off (p2000-wifi-watch.off)"; return 1; fi
+	wv_s=3
+	if [ "$ww_cause" = latched ]; then wv_s=4
+	elif [ "$ww_usb" -lt "$WW_MAX_USB" ] && ww_latched; then
+		wv_s=4 ww_why="$ww_why; and $ww_sig_why"
+		ww_log "cause '$ww_cause' and the chip stopped answering on USB: step 4 (usb1 re-bound, long VBUS off), not step 3"
+	fi
 	ww_persist radio
-	ww_status "recovering: step 3 for $ww_cause ($ww_actions/$WW_MAX_ACTIONS steps, $ww_usb usb1)"
-	ww_act 3
+	ww_status "recovering: step $wv_s for $ww_cause ($ww_actions/$WW_MAX_ACTIONS steps, $ww_usb usb1)"
+	ww_act "$wv_s"
 	wv_i=0
 	while [ "$wv_i" -lt "$WW_SETTLE_S" ]; do
-		ww_classify && { ww_log "access point back after step 3 at $(ww_up) s"; say "wifi: access point back after recovery step 3"; return 0; }
+		ww_classify && { ww_log "access point back after step $wv_s at $(ww_up) s"; say "wifi: access point back after recovery step $wv_s"; return 0; }
 		sleep 1; wv_i=$((wv_i + 1))
 	done
-	ww_log "not healthy after step 3: $ww_cause ($ww_why)"
+	ww_log "not healthy after step $wv_s: $ww_cause ($ww_why)"
 	return 1
+}
+# ww_clock_note: once per boot, when the system clock has been set (by the
+# phone: there is no RTC, every start begins at the Unix epoch), the Unix time
+# this boot began goes into the RAM record and the boot history (bl_clock),
+# so that the history gives the time from one start to the next. Not before
+# WW_CLOCK_AFTER_S of uptime (the write stays out of the CarPlay start); then a
+# `date` per period until the clock is set.
+ww_wall() { date +%s 2>/dev/null; }
+ww_clock_note() {
+	[ -z "$ww_clock_done" ] && [ "$(ww_up)" -ge "$WW_CLOCK_AFTER_S" ] || return 0
+	wv_w=$(ww_wall); case $wv_w in '' | *[!0-9]*) return 0 ;; esac
+	[ "$wv_w" -ge "$WW_CLOCK_MIN" ] || return 0
+	ww_clock_done=1
+	wv_u=$(ww_up); wv_w=$((wv_w - wv_u))
+	ww_log "the system clock is set (by the phone): this boot began at Unix time $wv_w (seen at $wv_u s)"
+	type bl_clock > /dev/null 2>&1 || return 0
+	bl_clock "$wv_u" "$ww_actions" "$ww_usb" "$wv_w"
+	return 0
 }
 # ww_heal: a fresh budget WW_HEAL_S after the last step (or WW_HEAL_S after
 # the cap was reached): at most WW_MAX_ACTIONS steps in any WW_HEAL_S or so.
@@ -689,10 +820,14 @@ wifi_watch() {
 		elif [ "$ww_cause" = ok ]; then ww_status "ok at $(ww_up) s ($ww_actions steps taken)"
 		else ww_status "not ok: $ww_cause ($ww_why)"; fi
 		sleep "$WW_PERIOD_S"
+		ww_k_fresh=
 		ww_heal
 		if ww_classify; then
-			wv_bad=0; ww_note_state; ww_livi; ww_session_check; ww_protect
+			wv_bad=0; ww_note_state; ww_livi; ww_session_check; ww_protect; ww_clock_note
+			# one kernel log read per period: receive errors and the signature
+			ww_kscan
 			if ! ww_radio_check; then ww_radio_step; continue; fi
+			if ww_up_latched; then ww_radio_step; continue; fi
 			# up by itself after a failure that was recorded
 			case $ww_pers in ok | recovered) ;; *) ww_persist recovered ;; esac
 			continue

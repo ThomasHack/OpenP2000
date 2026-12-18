@@ -83,13 +83,21 @@ waitfor() {
 }
 # bg NAME LOG CMD...: start CMD detached, logging to LOG, recording its pid. No wait
 # here: the caller checks readiness with ready(). Returns 1 if it was already running.
+# HUP ignored as nohup did, by the subshell that then becomes CMD (same pid; no nohup program,
+# research/boot-wave3-scripts-20261218.md).
 bg() {
 	n=$1; l=$2; shift 2
 	if alive "$n"; then say "$n already running (pid $(pidf "$RUN/$n.pid"))"; return 1; fi
 	# (fd 9, the start lock, is not inherited: a daemon must not hold it)
-	nohup "$@" > "$l" 2>&1 < /dev/null 9>&- &
+	( trap '' HUP; exec "$@" ) > "$l" 2>&1 < /dev/null 9>&- &
 	echo $! > "$RUN/$n.pid"
 	return 0
+}
+# user_known NAME: NAME has a line in /etc/passwd (the image's NSS is files only, so this is what
+# `id NAME` found, without its program)
+user_known() {
+	{ while IFS=: read -r u_ _; do [ "$u_" = "$1" ] && return 0; done < /etc/passwd; } 2>/dev/null
+	return 1
 }
 # has_name NAME: NAME is owned on the system bus (dbus-send; without it: not checked)
 has_name() {
@@ -182,7 +190,7 @@ start_bt() {
 	# publishes nothing by itself. Both start at once; then each one's bus name.
 	bg bluetoothd /tmp/bluetoothd.log "$BLUETOOTHD" -n --noplugin=midi,sap; b=$?
 	if ! alive avahi; then
-		id avahi >/dev/null 2>&1 || die "no avahi user in /etc/passwd"
+		user_known avahi || die "no avahi user in /etc/passwd"
 		mkdir -p /run/avahi-daemon && chown avahi:avahi /run/avahi-daemon
 	fi
 	bg avahi /tmp/avahi-daemon.log avahi-daemon --no-chroot --no-rlimits -f /etc/avahi/avahi-daemon.conf; a=$?

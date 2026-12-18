@@ -791,3 +791,14 @@ Built by `release/build-release.sh` from bd12d4f (branch `perf/wave2`, local): e
 - zImage `eece4e238e95bf34886d3da04f1b5b1f6a97dc960bf5377020c53635ffc57585`
 - rootfs.img `743f1bb05dfc2bc083b5df375f540639adc6c083902dda971f334e9dc9e7843b`
 - update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`
+
+## 0.5.0-alpha.speedtest6 (2026-12-18, test build, not a release)
+
+speedtest5 plus the answers to the Wi-Fi chip's lock-up (`../research/wifi-chip-lockup-20261218.md`,
+`wifi-locked-chip-20261218.md`): rtw88 patches 0019 and 0020, the watcher's detection by signature,
+LIVI patches 0040 to 0042, masking in the dump. Built by `release/build-release.sh` from 0782b3d
+(branch `perf/wave2`, local): exit 0, all gates. **Built, not on the car, not on a stick.**
+
+- zImage `d3a52d874af5a1cf648817ada2db7ab09f489059b2d78ff798299cdd5b933a01`
+- rootfs.img `6e27ee1b22ae66ac041d918d35a1163a1975e11a9cfae935f06ce15eb4ef7925`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`

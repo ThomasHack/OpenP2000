@@ -1,8 +1,8 @@
 # The OpenP2000 fork of LIVI as patches
 
-`openp2000-0001` to `openp2000-0050` are the whole OpenP2000 fork of LIVI
+`openp2000-0001` to `openp2000-0057` are the whole OpenP2000 fork of LIVI
 (https://github.com/f-io/LIVI, by Lasse Heitgres and the LIVI authors, GPL-3.0-or-later)
-as fifty topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
+as fifty-seven topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
 `git format-patch --zero-commit --no-signature 6f08c8c8` from the fork branch `openp2000/wave2`; do not edit
 them by hand.
 
@@ -63,6 +63,13 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0048 | The media host logs the phone's SPS facts |
 | 0049 | Video traces: which element holds a picture, three more start steps |
 | 0050 | `LIVI_H264_COMPLIANCE` sets the decoder's output mode (unset: unchanged; not tried on the decoder) |
+| 0051 | SPS rewriter: `max_dec_frame_buffering` raised bit-exactly (avcC and in-band), refused for anything unexpected |
+| 0052 | The player raises the DPB by `LIVI_H264_DPB_EXTRA` (default 1; 0: off) so GStreamer's decoder outputs each picture at once. Proven against libgstcodecs 1.26.2 with a fake decoder; not on the hardware decoder |
+| 0053 | A media audio stream is answered at once (`LIVI_AUDIO_ANSWER_FIRST`) and holds 4 s (`LIVI_AUDIO_HOLD_MS`), the newest 1 s played (`LIVI_AUDIO_HOLD_PLAY_MS`) |
+| 0054 | A media audio output waits for the video's first picture (`LIVI_AUDIO_DEFER_MS`, 1500) and for the audio server's socket; one retry |
+| 0055 | The preload loads the screen's video elements first |
+| 0056 | The first decoded picture is counted by a probe, read through `first_pictures()` |
+| 0057 | The preload loads the configured AAC decoder, not a fixed `faad` |
 
 Patches 0001 through 0016 correspond to the fork branch `openp2000/main-pr` (2026-12-16): the branches named above with the author address of 0009 and 0010 set to the GitHub noreply address; same tree (`c5396452`).
 

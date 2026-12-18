@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 16:56:00 +1100
-Subject: [PATCH 36/50] OpenP2000: the /info configuration is rebuilt at the
+Subject: [PATCH 36/57] OpenP2000: the /info configuration is rebuilt at the
  control connection
 
 Every /info rebuilt the stack configuration (addresses, access point state,

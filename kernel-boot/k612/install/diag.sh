@@ -31,6 +31,8 @@
 # the records of failed boots that bootlog.sh keeps there, already masked, go
 # into the dump as bootlog.txt), /tmp/hostapd-essential.conf. Every text that is written goes
 # through diag_mask: IPv4/IPv6/MAC addresses masked (openp2000-carplay's rules),
+# the network name (the live one, and any carplay_ with a four-digit suffix) and
+# SSH key fingerprints (SHA256:...) masked,
 # lines that look like they carry a secret dropped (openp2000-carplay's rule for
 # the LIVI logs; for the system logs the key=value form of it), and any line
 # holding the unit's live passphrase or credential dropped (the values are
@@ -87,6 +89,10 @@ DIAG_DROP_RE='pass(word|phrase)|psk|secret|wifiPassword|private'
 # hostapd), whose own messages say "passphrase" in prose ("same network name
 # and passphrase as the stock system") but never print one.
 DIAG_DROP_KV_RE='(pass(word|phrase)|psk|secret|credential)[^[:space:]]*[[:space:]]*[=:]|wifiPassword|private'
+# Unit identifiers that are not addresses: the network name's suffix (carplay_
+# and four hex digits of the MAC, flash-carry.sh) and SSH key fingerprints
+# (p2000-ssh's "SSH ready ... SHA256:..." in net.log and the kernel log).
+DIAG_ID_RE='s/carplay_[0-9A-Fa-f]{4}/carplay_<id>/g; s/SHA256:[A-Za-z0-9+\/=]+/SHA256:<fp>/g'
 
 # diag_secrets: the live secret values (passphrase, PSK, credential) into a
 # 0600 file in RAM, one per line, for grep -v -F. Values under 6 characters
@@ -103,16 +109,25 @@ diag_secrets() {
 	# keep values of 6 characters or more, one per line, without CR
 	(umask 077; tr -d '\r' < "$dg_sec" | while IFS= read -r dg_v; do [ "${#dg_v}" -ge 6 ] && printf '%s\n' "$dg_v"; done > "$dg_sec.n") 2>/dev/null
 	mv -f "$dg_sec.n" "$dg_sec"
+	# the live network name, masked as <ssid> (a name set by hand need not be
+	# carplay_ and four hex digits); only a name of 4 to 32 letters, digits,
+	# '_', '-' and '.', so that it is safe in a sed pattern ('.' escaped)
+	dg_v=$(sed -n -E 's/^[[:space:]]*ssid=//p' "$DIAG_CARRY/hostapd.conf" "$DIAG_TMPROOT/hostapd-essential.conf" 2>/dev/null | tr -d '\r' | head -n 1)
+	: > "$DIAG_DIR/.ssid"
+	case $dg_v in ????*) case $dg_v in *[!A-Za-z0-9_.-]* | ?????????????????????????????????*) ;; *)
+		printf '%s\n' "$dg_v" | sed 's/\./\\./g' > "$DIAG_DIR/.ssid" ;; esac ;; esac
+	dg_v=
 }
-diag_secrets_drop() { rm -f "$DIAG_DIR/.secrets" "$DIAG_DIR/.secrets.n"; }
+diag_secrets_drop() { rm -f "$DIAG_DIR/.secrets" "$DIAG_DIR/.secrets.n" "$DIAG_DIR/.ssid"; }
 
 # diag_mask [livi]: stdin to stdout, secrets dropped, addresses masked.
 diag_mask() {
 	dg_re=$DIAG_DROP_KV_RE
 	[ "${1:-}" = livi ] && dg_re=$DIAG_DROP_RE
 	dg_sec=$DIAG_DIR/.secrets
+	dg_ss=; [ -s "$DIAG_DIR/.ssid" ] && read -r dg_ss < "$DIAG_DIR/.ssid"
 	if [ -s "$dg_sec" ]; then grep -a -v -F -f "$dg_sec"; else cat; fi |
-		grep -a -v -i -E "$dg_re" | sed -E "$DIAG_ADDR_RE"
+		grep -a -v -i -E "$dg_re" | sed -E "$DIAG_ID_RE; ${dg_ss:+s/$dg_ss/<ssid>/g; }$DIAG_ADDR_RE"
 }
 
 # ---- the dump -------------------------------------------------------------------------

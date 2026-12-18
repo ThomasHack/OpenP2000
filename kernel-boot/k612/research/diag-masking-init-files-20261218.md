@@ -35,14 +35,21 @@ phone's pairing. Both are now masked.
   `kmsg.log`, `coldboot.txt`, `snap-*.txt` through `diag_mask`. If `diag.sh` is
   missing nothing is written from those sources and the start goes on.
 
+## Follow-up (same day)
+
+- `DIAG_ID_RE` also masks `cid=<uuid>` (LIVI's connection id, key kept, boundary
+  before `cid`) and `UUID <uuid>` (the UBIFS volume UUID in the kernel log lines).
+- Checked a third record (run15) with the new filter: no UUID, MAC, IP,
+  fingerprint or `carplay_` value left; remaining long hex is build data (the
+  `wens` cert hash, the kmod directory id) and the filter's own text in `ps`.
+
 ## Not changed, listed
 
 - `diag_mask`'s `<addr>` rule also rewrites SCSI addresses (`sd 0:0:0:0:` becomes
   `sd <addr>`) and the start of IPv6 wildcard sockets in `netstat` (`:::34809`).
   Harmless for the analysis done so far; the rule is shared with `mask()`.
-- UBIFS volume UUIDs in the kernel log (`media format ... UUID`), a connection id
-  `cid=<uuid>` and the BlueZ `iap_client/<uuid>` path in LIVI and bootlog lines:
-  not clearly tied to the unit or the phone, left as they are.
+- The BlueZ `iap_client/<uuid>` path in bootlog lines: LIVI's fixed profile UUID
+  constant (one value in the record), not an identifier.
 - `kmsg.log`: the `wens` X.509 certificate hash and the root image's kernel id
   (hex) in the autostart log: build data, not identifiers.
 - No phone name, Bluetooth name, DHCP host name or USB serial number was present

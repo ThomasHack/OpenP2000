@@ -19,7 +19,9 @@
 #               the boot at its first write; a boot that wrote nothing is not
 #               counted). KIND: ok (the access point came up by itself: the
 #               ONLY write of a healthy boot, one appended line of about 60
-#               bytes), noap (not up at the watcher's deadline), recovered,
+#               bytes), noap (not up at the watcher's deadline, or earlier
+#               with cause latched: the Wi-Fi chip stopped answering on USB,
+#               the watcher's fast path), recovered,
 #               failed (a recovery round ended without it), gaveup (the
 #               watcher's cap), down (it went away later), radio (up by
 #               every check, but deaf: cause rxerr = the Wi-Fi chip's receive

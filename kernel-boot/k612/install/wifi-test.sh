@@ -40,6 +40,10 @@ world() {
 	ln -s "$S/devices/platform/soc/e0400000.usb/musb-hdrc.1.auto" "$S/bus/platform/devices/musb-hdrc.1.auto"
 	ln -s "$S/devices/platform/soc/e0000000.usb/musb-hdrc.0.auto" "$S/bus/platform/devices/musb-hdrc.0.auto"
 	for f in bind unbind; do : > "$S/bus/usb/drivers/rtw_8821cu/$f"; : > "$S/bus/platform/drivers/musb-hdrc/$f"; done
+	# the glues (patch 0018's vbus_off_ms, 10 at boot), usb0's and usb1's
+	for g in e0000000.usb e0400000.usb; do
+		ln -s "$S/devices/platform/soc/$g" "$S/bus/platform/devices/$g"; echo 10 > "$S/devices/platform/soc/$g/vbus_off_ms"
+	done
 	echo 0 > "$R/pidn"; : > "$R/trace"
 	printf '#!/bin/sh\necho "LIVI_LATE $*" >> "%s/trace"\n' "$R" > "$R/bin/p2000-autostart"; chmod 755 "$R/bin/p2000-autostart"
 	: > "$R/hostapd-bin"; chmod 755 "$R/hostapd-bin"
@@ -88,6 +92,11 @@ good() {
 	echo dropbear > "$R/ps/9000"; echo 9000 > "$R/varrun/dropbear.pid"
 	: > "$R/run/p2000-carry.started"; echo 0 > "$R/run/p2000-net.status"
 }
+# the kernel lines of a chip that stopped answering on USB (2026-12-18's formats)
+latch_lines() {
+	printf '%s\n' "[ $CLOCK.51] musb-hdrc musb-hdrc.1.auto: ep2 RX three-strikes error" "[ $CLOCK.51] rtw_8821cu 2-1:1.0: read register 0x5 failed with -71" \
+		"[ $CLOCK.62] rtw_8821cu 2-1:1.0: invalid fw checksum" "[ $CLOCK.62] rtw_8821cu 2-1:1.0: failed to download firmware" >> "$R/kmsg"
+}
 # <<< fake
 
 # watch: the watcher on the fake unit until the clock reaches LIMIT
@@ -114,10 +123,10 @@ df() { echo "Filesystem 1K-blocks Used Available Use% Mounted on"; echo "ubi2:p2
 ww_up() { echo "\$CLOCK"; }
 diag_up() { echo "\$CLOCK"; }
 say() { tr_ "SAY \$*"; }
-dmesg() { echo "[ 1.0] usb 2-1: fake kernel line at \$CLOCK"; cat "\$R/kmsg" 2>/dev/null; }
+dmesg() { tr_ "DMESG \$CLOCK"; echo "[ 1.0] usb 2-1: fake kernel line at \$CLOCK"; cat "\$R/kmsg" 2>/dev/null; }
 kill() { case \$1 in -0) [ -f "\$R/ps/\$2" ] ;; -9) rm -f "\$R/ps/\$2" ;; *) rm -f "\$R/ps/\$1" ;; esac; }
 pidof() { r=; for f in "\$R"/ps/*; do [ -f "\$f" ] && [ "\$(cat "\$f")" = "\$1" ] && r="\$r \${f##*/}"; done; [ -n "\$r" ] && echo \$r; }
-ifconfig() { tr_ "IFCONFIG \$*"; [ -e "\$S/class/net/wlan0" ]; }
+ifconfig() { tr_ "IFCONFIG \$*"; [ -e "\$S/class/net/wlan0" ] || return 1; [ ! -f "\$R/latched" ] || { latch_lines; return 1; }; }
 udhcpd() { tr_ "UDHCPD \$*"; spawn udhcpd > /dev/null; }
 hostapd() {
 	tr_ "HOSTAPD \$*"
@@ -138,7 +147,11 @@ tick() {
 		[ "\$DRV_OK" = 1 ] && [ -e "\$S/bus/usb/devices/2-1" ] && dev_bind; fi
 	p=\$S/bus/platform/drivers/musb-hdrc
 	if [ -s "\$p/unbind" ]; then tr_ "USB_UNBIND \$(cat "\$p/unbind")"; : > "\$p/unbind"; rm -rf "\$S/devices/\$USB2/2-1" "\$S/bus/usb/devices/2-1" "\$S/bus/usb/devices/2-1:1.0" "\$S/class/net/wlan0"; fi
-	if [ -s "\$p/bind" ]; then tr_ "USB_BIND \$(cat "\$p/bind")"; : > "\$p/bind"; [ "\$USB_OK" = 1 ] && { dev_add; dev_bind; }; fi
+	if [ -s "\$p/bind" ]; then v=\$(cat "\$S/devices/platform/soc/e0400000.usb/vbus_off_ms" 2>/dev/null)
+		tr_ "USB_BIND \$(cat "\$p/bind") vbus=\$v"; : > "\$p/bind"; [ "\$USB_OK" = 1 ] && { dev_add; dev_bind; }
+		# a latched chip answers again after a VBUS off of at least \$R/latched ms
+		if [ -f "\$R/latched" ] && [ "\${v:-0}" -ge "\$(cat "\$R/latched")" ]; then rm -f "\$R/latched"; tr_ HEALED; fi
+	fi
 	if [ -n "\$EV_AT" ] && [ "\$CLOCK" -ge "\$EV_AT" ]; then EV_AT=; eval "\$EV_CMD"; fi
 	[ -z "\$TICK_CMD" ] || eval "\$TICK_CMD"
 	if [ "\$AUTO_NET" = 1 ] && [ -e "\$S/class/net/wlan0" ] && [ ! -f "\$R/run/p2000-net.status" ]; then good; tr_ INIT_NET_UP; fi
@@ -214,6 +227,52 @@ world; : > "$R/run/p2000-carry.started"; USB_OK=0; LIMIT=500; watch
 [ "$(tc 'USB_BIND')" = 2 ] && [ "$(acts)" = 2 ] && ev "every step that applies was tried for 'nousb'" && ev "step usb1: no wlan0 within 20 s" &&
 	b=$(grep ' wifi: action 2/' "$EV" | cut -d' ' -f1) && [ "$b" -ge 125 ] &&
 	ok "wifi: usb1 that never comes back: step 4 twice in all (WW_MAX_USB), the second only after the 60 s pause, then recorded only" || bad "wifi: usb twice $(dump)"
+
+# ---- the chip stopped answering on USB (latched; research/wifi-selfheal-20261218.md) ----------
+# init's "ifconfig wlan0 up" failed at about 5 s with the 2026-12-18 kernel lines (wlan0 present,
+# network status 1). latched MS: that start, and a chip that answers again after a VBUS off of MS
+latched() { world; carry; dev_add; dev_bind; : > "$R/run/p2000-carry.started"; echo 1 > "$R/run/p2000-net.status"; echo "$1" > "$R/latched"; latch_lines; }
+v1() { cat "$S/devices/platform/soc/e0400000.usb/vbus_off_ms"; }
+v0() { cat "$S/devices/platform/soc/e0000000.usb/vbus_off_ms"; }
+steps() { grep ' wifi: action ' "$EV" | sed 's/.*: step \([0-9]\) for.*/\1/' | tr -d '\n'; }
+# a long VBUS off heals it: step 4 at once (not at 30 s), 2000 ms, the network step; the record says latched
+latched 1500; state; LIMIT=100; watch
+a=$(grep ' wifi: action 1/' "$EV" | cut -d' ' -f1); r=$(grep ' wifi: recovered by step 4' "$EV" | cut -d' ' -f1)
+[ "$(acts)" = 1 ] && [ "$a" -le 6 ] && ev "fast path at 4 s, before the 30 s deadline: the Wi-Fi chip stopped answering on USB (2 rtw88 lines: firmware download failed or -71, the last: 'rtw_8821cu 2-1:1.0: failed to download firmware'; 1 three-strikes errors on musb-hdrc.1.auto; network start status 1)" &&
+	ev "step 4 for 'latched' (the Wi-Fi chip stopped answering on USB" && ev "step usb1: VBUS off 2000 ms at this bind" && [ "$(tc 'USB_BIND musb-hdrc.1.auto vbus=2000')" = 1 ] &&
+	[ "$(tc HEALED)" = 1 ] && [ "$(v1)" = 10 ] && [ "$(v0)" = 10 ] && [ "$(tc DRV_)" = 0 ] && [ "$(tc musb-hdrc.0.auto)" = 0 ] && [ "$(tc HOSTAPD)" = 1 ] && [ "$(tc UDHCPD)" = 1 ] &&
+	[ -n "$r" ] && [ "$r" -lt 30 ] && hist | grep -q '^1 noap at=4s steps=0 usb=0 cause=latched ' && [ "$(hkinds)" = "noap recovered " ] && ls "$R/diag" | grep -q '^kmsg-01-latched-4s.txt$' &&
+	ok "wifi: chip silent on USB after init's ifconfig failed: step 4 at $a s (not at 30 s, no steps 1-3), usb1 VBUS off 2000 ms then 10 again (usb0 untouched), the network step, back at $r s; history noap (cause latched), recovered" || bad "wifi: latched fast $(hkinds) $(dump)"
+# 2000 ms is not enough, 4000 ms is: the second step 4 follows in the same round with twice the time
+latched 3000; LIMIT=150; watch
+[ "$(acts)" = 2 ] && [ "$(steps)" = 44 ] && [ "$(tc 'vbus=2000')" = 1 ] && [ "$(tc 'vbus=4000')" = 1 ] && [ "$(tc HEALED)" = 1 ] && [ "$(v1)" = 10 ] &&
+	ev "recovered by step 4" && [ "$(grep ' wifi: action 2/' "$EV" | cut -d' ' -f1)" -lt 30 ] && [ "$(tc DRV_)" = 0 ] &&
+	ok "wifi: chip still silent after 2000 ms: step 4 again at once with 4000 ms, recovered; no steps 1-3" || bad "wifi: latched twice $(dump)"
+# nothing brings it back: two long cycles, then the ladder as before; the cap of 6 holds
+latched 99999; LIMIT=400; watch
+[ "$(steps)" = 441231 ] && [ "$(tc USB_BIND)" = 2 ] && [ "$(tc 'vbus=2000')" = 1 ] && [ "$(tc 'vbus=4000')" = 1 ] && [ "$(v1)" = 10 ] &&
+	ev "giving up at .*the cap of 6 steps is reached" && ! ev "action 7/" &&
+	ok "wifi: chip never answers again: step 4 twice (2000, 4000 ms), then steps 1 2 3 1 as before, given up at the cap of 6" || bad "wifi: latched never $(steps) $(dump)"
+# a kernel without patch 0018 (no vbus_off_ms): step 4 as before, said so, no file made
+latched 1500; rm -f "$S/devices/platform/soc/e0400000.usb/vbus_off_ms"; LIMIT=60; watch
+[ "$(steps)" = 44 ] && ev "the glue has no vbus_off_ms (kernel without patch 0018): VBUS off 10 ms" && [ ! -e "$S/devices/platform/soc/e0400000.usb/vbus_off_ms" ] && [ "$(tc HEALED)" = 0 ] &&
+	ok "wifi: glue without vbus_off_ms: step 4 still runs (10 ms, as before), the log says so" || bad "wifi: latched old glue $(dump)"
+# the off switch also stops the fast path
+latched 1500; : > "$R/run/p2000-wifi-watch.off"; LIMIT=60; watch
+[ "$(acts)" = 0 ] && [ "$(tc USB_)" = 0 ] && ev "recovery off (p2000-wifi-watch.off)" && ok "wifi: p2000-wifi-watch.off stops the fast path too" || bad "wifi: latched off $(dump)"
+# the same lines for a device on usb0 (a USB Wi-Fi stick on the outside port, 1-1): no fast path; the old ladder at 30 s
+world; carry; dev_add; dev_bind; : > "$R/run/p2000-carry.started"; echo 1 > "$R/run/p2000-net.status"; echo 2 > "$R/hostapd-fails"
+printf '%s\n' "[ 5.51] rtw_8821cu 1-1:1.0: read register 0x5 failed with -71" "[ 5.62] rtw_8821cu 1-1:1.0: failed to download firmware" > "$R/kmsg"; LIMIT=120; watch
+[ "$(acts)" = 2 ] && ev "action 1/6 at 30 s: step 1 for 'hostapd'" && ! ev "fast path" && [ "$(tc USB_)" = 0 ] &&
+	ok "wifi: the same kernel lines for a device on usb0: not the chip, no fast path, steps 1-2 at the deadline as before" || bad "wifi: latched usb0 $(dump)"
+# later in the run (up at first, then hostapd gone and the chip silent): step 4 after one unhealthy check
+world; good; EV_AT=60 EV_CMD='rm -f "$R/ps/$(cat "$R/varrun/hostapd.pid")"; echo 1500 > "$R/latched"; latch_lines'; LIMIT=150; watch
+a=$(grep ' wifi: action 1/' "$EV" | cut -d' ' -f1)
+[ "$(acts)" = 1 ] && [ "$(steps)" = 4 ] && [ "$a" -le 70 ] && ev "unhealthy and the Wi-Fi chip stopped answering on USB" && [ "$(tc HEALED)" = 1 ] && ev "recovered by step 4" &&
+	ok "wifi: chip silent later in the run: step 4 at $a s after one unhealthy check, recovered" || bad "wifi: latched later $(dump)"
+# a healthy boot reads the kernel log only for the deadline's snapshot (the fast path's check never runs)
+world; dev_add; dev_bind; EV_AT=12 EV_CMD=good; LIMIT=13; watch
+[ "$(tc DMESG)" = 1 ] && [ "$(tc USB_)" = 0 ] && ok "wifi: a healthy boot never reads the kernel log for the fast path (one read: the deadline snapshot)" || bad "wifi: healthy dmesg reads $(tc DMESG) $(dump)"
 
 # the cap: an access point that never comes up runs steps 1-4, then 1-2 a round later, and stops at 6
 world; carry; dev_add; dev_bind; : > "$R/run/p2000-carry.started"; echo 1 > "$R/run/p2000-net.status"; AP_OK=0; LIMIT=700; watch
@@ -394,12 +453,15 @@ same() { a=$(grep -o -E -- "$1" "$T/init" | sort -u); b=$(grep -o -E -- "$1" "$K
 	[ -n "$a" ] && [ "$a" = "$b" ]; }
 same 'hostapd -B -t -f [^;|&]*\.conf' && same "grep -E '\\^\\(interface[^']*'" && same 'udhcpd \$c/udhcpd\.conf' &&
 	ok "wifi: hostapd (and its essential-settings fallback) and udhcpd command lines are init's net_up's" || bad "wifi: command lines differ from net_up"
+# the glue's vbus_off_ms: only usb1's ($WW_CTRL), in one place
+[ "$(grep -c 'vbus_off_ms$' "$K/install/wifi-watch.sh")" = 1 ] && grep -q '^	wv_f=\$WW_SYS/bus/platform/devices/\$WW_CTRL/vbus_off_ms$' "$K/install/wifi-watch.sh" &&
+	ok "wifi: the watcher writes vbus_off_ms of usb1's glue (WW_CTRL) only, in one function" || bad "wifi: vbus_off_ms written elsewhere"
 # Dropbear: only /bin/p2000-ssh starts it (net_up: boot; the watcher: ensure)
 grep -q '^	p2000-ssh boot ' "$T/init" && ! grep -q 'dropbear -E' "$T/init" && grep -q '"\$WW_SSH" ensure' "$K/install/wifi-watch.sh" &&
 	! grep -q 'dropbear -E' "$K/install/wifi-watch.sh" && grep -q 'c/dropbear -E -j -k -T 3 -r ' "$K/install/p2000-ssh" &&
 	ok "wifi: Dropbear is started only by p2000-ssh (init's net_up: boot, the watcher: ensure), with the stock options" || bad "wifi: Dropbear started elsewhere"
 grep -n 'mtd\|ubi\|nandwrite\|flash_erase\|p2000-mcu-ready\|/dev/ttyAMA\|gpio/export\|/sys/class/gpio' "$K/install/wifi-watch.sh" | grep -v '^[0-9]*:#' && bad "wifi: the watcher touches NAND, the MCU or a GPIO" ||
-	ok "wifi: the watcher has no NAND, MCU or GPIO access (VBUS only through musb-hdrc's own bind)"
+	ok "wifi: the watcher has no NAND, MCU or GPIO access (VBUS only through musb-hdrc's own bind and the glue's vbus_off_ms)"
 
 # ---- the RAM record and its dump -------------------------------------------------------------
 world; good; mkdir -p "$R/newroot/tmp" "$R/newroot/root/.config/LIVI" "$R/tmp/openp2000-ui"

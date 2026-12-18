@@ -27,8 +27,12 @@
 #   4 usb1      the usb1 controller (e0400000.usb) re-initialised through its
 #               driver: musb-hdrc unbound and bound, so the glue's set_mode
 #               soft-resets the controller and power-cycles VBUS (GPIO 117,
-#               10 ms low, 300 ms settle), exactly as at boot. GPIO 117 is
-#               never touched directly (the glue owns it).
+#               10 ms low, 300 ms settle), as at boot. Before the bind the
+#               watcher asks the glue for a long VBUS off time on usb1 only
+#               (its sysfs attribute vbus_off_ms, kernel patch 0018):
+#               WW_VBUS_OFF_MS (2000 ms) the first time in a budget, twice that
+#               (at most 5000) the second, and 10 (the boot value) again when
+#               the step is over. GPIO 117 is never touched directly (the glue owns it).
 #
 # Bounded: WW_MAX_ACTIONS (6) steps in one budget, at most WW_MAX_USB (2) of
 # them step 4; a budget lasts until WW_HEAL_S (600 s) after its last step, or
@@ -62,6 +66,23 @@
 # point was not up at the deadline, or went away later, a history line and
 # the record at the deadline and again after each recovery round that changes
 # the outcome (ww_persist; bounded there). The watcher itself writes no NAND.
+#
+# The chip stopped answering on USB (ww_latched, 2026-12-18,
+# research/wifi-selfheal-20261218.md): rtw88 probed the chip, but at its first
+# use every transfer failed (kernel: "read register 0x5 failed with -71",
+# "failed to download firmware", musb "ep2 RX three-strikes error"), and steps
+# 1 to 3 cannot help (seen on the car: step 3's USB reset got -71 too). When
+# rtw88 lines of that kind for usb1's device are newer than the last step:
+#   - at boot, as soon as init's network start has failed (its status not 0)
+#     or there is no wlan0, the watcher does not wait for the 30 s deadline:
+#     the cause is "latched" and step 4 (the long VBUS off) is taken at once;
+#   - in a recovery round, step 4 is taken instead of the cause's cheapest
+#     step, and a round starts after one unhealthy check, not two (the
+#     pause after a failed round still applies), while WW_MAX_USB allows.
+#     After that the ladder is as before (the caps, pauses and budgets above
+#     are unchanged; WW_HEAL_S later a fresh budget allows step 4 again).
+# The boot check reads the kernel log only in those two states, so a healthy
+# boot never reads it.
 #
 # Up, but nobody came (ww_session_check): once per boot, WW_SESSION_S (240 s)
 # after the start, with the access point healthy, LIVI's core log is looked at
@@ -130,11 +151,12 @@ WW_PROC=${WW_PROC:-/proc}
 WW_RXERR_CHECKS=${WW_RXERR_CHECKS:-3}	# receive errors still rising after this many checks: rxerr
 WW_DEAF_S=${WW_DEAF_S:-90}		# a phone on Bluetooth this long, nothing on the Wi-Fi: deaf
 WW_HEAL_S=${WW_HEAL_S:-600}		# healthy this long after the last step (or after the cap): a fresh budget
+WW_VBUS_OFF_MS=${WW_VBUS_OFF_MS:-2000}	# step 4: usb1's VBUS off this long (twice that the second time, at most 5000)
 # ---------------------------------------------------------------------------------
 
 ww_actions=0 ww_usb=0 ww_step=0 ww_gave_up= ww_last= ww_livi_done= ww_retry_at=0 ww_net_before=0
 ww_netwait_at= ww_unstuck= ww_pers= ww_before=0 ww_sess_done=
-ww_nact=0 ww_act_at=0 ww_gave_at=0 ww_rx_last=0 ww_rx_up=0 ww_bt_n= ww_bt_at= ww_bt_sta=0 ww_bt_ses=0 ww_sta_prev=0 ww_ses_prev=0 ww_self= ww_core_size= ww_cp=0 ww_cs=0
+ww_sig_seen= ww_sig_why= ww_nact=0 ww_act_at=0 ww_gave_at=0 ww_rx_last=0 ww_rx_up=0 ww_bt_n= ww_bt_at= ww_bt_sta=0 ww_bt_ses=0 ww_sta_prev=0 ww_ses_prev=0 ww_self= ww_core_size= ww_cp=0 ww_cs=0
 
 ww_up() { wv_u=; read -r wv_u _ 2>/dev/null < /proc/uptime; echo "${wv_u%%.*}"; }
 ww_log() { diag_note "wifi: $*"; }
@@ -166,6 +188,33 @@ ww_dev() {
 	return 1
 }
 ww_bound() { [ "$(readlink "$WW_SYS/bus/usb/devices/$ww_if/driver" 2>/dev/null | sed 's#.*/##')" = "$WW_DRV" ]; }
+
+# ---- the chip stopped answering on USB (see the top: latched) ---------------------------
+# ww_sig: "COUNT LAST" of the rtw88 lines for a device on usb1 that show it: its
+# firmware download failed, or a register access failed with -71 (EPROTO)
+ww_sig() {
+	wv_b=$(ww_bus) || { echo 0; return 0; }
+	dmesg 2>/dev/null | grep -a -E "$WW_DRV $wv_b-[0-9.]+:[0-9.]+: (failed to download firmware|(read|write) register 0x[0-9a-f]+ failed with -71)" |
+		awk '{ n++; l = $0 } END { print n + 0, l }'
+}
+# ww_latched: such lines, newer than the last step (ww_act keeps the state at
+# its start); sets ww_sig_why. 0 = latched.
+ww_latched() {
+	wv_g=$(ww_sig)
+	case $wv_g in 0 | "0 "*) return 1 ;; esac
+	[ "$wv_g" != "$ww_sig_seen" ] || return 1
+	wv_t=0; wv_m=$(ww_musb) && wv_t=$(dmesg 2>/dev/null | grep -a -c "$wv_m: ep[0-9]* [RT]X three-strikes error")
+	ww_sig_why="the Wi-Fi chip stopped answering on USB (${wv_g%% *} rtw88 lines: firmware download failed or -71, the last: '$(echo "${wv_g#* }" | sed 's/^\[[ 0-9.]*\] //' | cut -c1-90)'; ${wv_t:-0} three-strikes errors on ${wv_m:-usb1}; network start status $(ww_read "$WW_RUN/p2000-net.status"))"
+	return 0
+}
+# ww_boot_latched: the boot's fast path (see the top); reads the kernel log only
+# while init's network start has failed or there is no wlan0
+ww_boot_latched() {
+	if [ -e "$WW_SYS/class/net/wlan0" ]; then
+		case $(ww_read "$WW_RUN/p2000-net.status") in '' | 0 | none) return 1 ;; esac
+	fi
+	ww_latched
+}
 
 # ww_classify: sets ww_cause (a code) and ww_why (one line); 0 = healthy.
 # ww_first: the cheapest step for that cause (0 = none can help).
@@ -474,20 +523,38 @@ ww_musb() {
 	done
 	return 1
 }
+# the glue's VBUS off time for usb1's next bind (patch 0018), never usb0's;
+# 1 if this kernel's glue has no such attribute
+ww_vbus_set() {
+	wv_f=$WW_SYS/bus/platform/devices/$WW_CTRL/vbus_off_ms
+	[ -f "$wv_f" ] && echo "$1" > "$wv_f" 2>/dev/null
+}
 ww_step_usb() {
 	wv_m=$(ww_musb) || { ww_log "step usb1: no musb-hdrc device under $WW_CTRL"; return 1; }
 	wv_p=$WW_SYS/bus/platform/drivers/musb-hdrc
 	ww_usb=$((ww_usb + 1))
 	echo "$wv_m" > "$wv_p/unbind" 2>/dev/null || ww_log "step usb1: unbind $wv_m refused"
 	sleep 1
-	echo "$wv_m" > "$wv_p/bind" 2>/dev/null || { ww_log "step usb1: bind $wv_m refused (usb1 is now off until a restart)"; return 1; }
-	ww_after_usb "step usb1"
+	wv_o=$((WW_VBUS_OFF_MS * ww_usb)); [ "$wv_o" -le 5000 ] || wv_o=5000
+	if ww_vbus_set "$wv_o"; then
+		ww_log "step usb1: VBUS off $wv_o ms at this bind (the glue's vbus_off_ms; the boot uses 10 ms)"
+	else
+		ww_log "step usb1: the glue has no vbus_off_ms (kernel without patch 0018): VBUS off 10 ms, as at boot"
+	fi
+	# (the kernel spends the off time inside this write; the boot value is put
+	# back once the step is over)
+	echo "$wv_m" > "$wv_p/bind" 2>/dev/null || { ww_vbus_set 10; ww_log "step usb1: bind $wv_m refused (usb1 is now off until a restart)"; return 1; }
+	ww_log "step usb1: $wv_m bound at $(ww_up) s"
+	ww_after_usb "step usb1"; wv_r=$?
+	ww_vbus_set 10
+	return "$wv_r"
 }
 
 # ww_act STEP: one step, counted; logged with the kernel log before it.
 ww_act() {
 	ww_actions=$((ww_actions + 1)) ww_nact=$((ww_nact + 1)) ww_act_at=$(ww_up)
 	ww_net_before=0; [ -f "$WW_RUN/p2000-net.status" ] && ww_net_before=1
+	ww_sig_seen=$(ww_sig)
 	diag_snap "before-step-$ww_nact-$1"
 	ww_log "action $ww_actions/$WW_MAX_ACTIONS at $(ww_up) s: step $1 for '$ww_cause' ($ww_why)"
 	say "wifi: $ww_why; recovery step $1 ($ww_actions of at most $WW_MAX_ACTIONS)"
@@ -508,11 +575,16 @@ ww_recover() {
 	ww_step=0
 	while :; do
 		ww_classify && return 0
-		# (netstuck has a first step only until its one step ran: never step 2,
-		# which would start a second hostapd beside init's)
-		if [ "$ww_first" = 0 ]; then ww_log "cause '$ww_cause': $ww_why (no recovery step applies)"; return 1; fi
-		wv_s=$ww_first; [ "$wv_s" -gt "$ww_step" ] || wv_s=$((ww_step + 1))
-		[ "$wv_s" = 4 ] && [ "$ww_usb" -ge "$WW_MAX_USB" ] && wv_s=5
+		if [ "$ww_usb" -lt "$WW_MAX_USB" ] && ww_latched; then
+			# the chip stopped answering: step 4 (the long VBUS off), not 1 to 3
+			ww_cause=latched ww_why=$ww_sig_why wv_s=4
+		else
+			# (netstuck has a first step only until its one step ran: never step 2,
+			# which would start a second hostapd beside init's)
+			if [ "$ww_first" = 0 ]; then ww_log "cause '$ww_cause': $ww_why (no recovery step applies)"; return 1; fi
+			wv_s=$ww_first; [ "$wv_s" -gt "$ww_step" ] || wv_s=$((ww_step + 1))
+			[ "$wv_s" = 4 ] && [ "$ww_usb" -ge "$WW_MAX_USB" ] && wv_s=5
+		fi
 		if [ "$wv_s" -gt 4 ]; then
 			ww_retry_at=$(($(ww_up) + WW_RETRY_S))
 			ww_log "every step that applies was tried for '$ww_cause' ($ww_why); next round after $ww_retry_at s"
@@ -571,25 +643,37 @@ ww_persist_round() {
 wifi_watch() {
 	ww_status "booting"
 	read -r ww_self _ 2>/dev/null < "$WW_PROC/self/stat"
-	# boot: reads only, until healthy or the deadline
+	# boot: reads only, until healthy, the deadline, or the chip stopped
+	# answering (the fast path, see the top: latched)
+	wv_fast=
 	while ! ww_classify && [ "$(ww_up)" -lt "$WW_DEADLINE_S" ]; do
-		ww_note_state; sleep "$WW_BOOT_POLL_S"
+		ww_note_state
+		if ww_boot_latched; then wv_fast=1; break; fi
+		sleep "$WW_BOOT_POLL_S"
 	done
 	ww_note_state
-	diag_snap "deadline-$(ww_up)s"
+	if [ -n "$wv_fast" ]; then diag_snap "latched-$(ww_up)s"; else diag_snap "deadline-$(ww_up)s"; fi
 	if [ "$ww_cause" = ok ]; then
 		ww_log "access point up by $(ww_up) s"
 		ww_persist ok
 	else
 		# a start still in progress gets up to 30 s more before anything is done
 		wv_i=0
-		while ! ww_classify && [ "$wv_i" -lt 15 ]; do
+		while [ -z "$wv_fast" ] && ! ww_classify && [ "$wv_i" -lt 15 ]; do
 			case $ww_cause in netwait | carrywait | nohostapd) ;; *) break ;; esac
 			sleep 2; wv_i=$((wv_i + 1))
 		done
+		[ -z "$wv_fast" ] || ww_classify
 		ww_note_state
 		if [ "$ww_cause" = ok ]; then
 			ww_persist ok
+		elif [ -n "$wv_fast" ]; then
+			ww_log "fast path at $(ww_up) s, before the $WW_DEADLINE_S s deadline: $ww_sig_why (state: $ww_cause); step 4 (usb1 re-bound, VBUS off $WW_VBUS_OFF_MS ms) now, steps 1 to 3 skipped"
+			ww_cause=latched ww_why=$ww_sig_why
+			ww_persist noap
+			ww_before=$ww_actions
+			ww_recover
+			ww_persist_round "$ww_before"
 		else
 			ww_log "not up at the deadline ($(ww_up) s): $ww_cause ($ww_why)"
 			ww_persist noap
@@ -616,8 +700,14 @@ wifi_watch() {
 		ww_note_state
 		wv_bad=$((wv_bad + 1))
 		# (a cause no step can help is recorded by ww_note_state only)
-		[ "$wv_bad" -ge 2 ] && [ "$ww_first" != 0 ] && [ -z "$ww_gave_up" ] && [ "$(ww_up)" -ge "$ww_retry_at" ] || continue
-		ww_log "unhealthy twice in a row: $ww_cause ($ww_why)"
+		[ -z "$ww_gave_up" ] && [ "$(ww_up)" -ge "$ww_retry_at" ] || continue
+		if [ "$wv_bad" -ge 2 ] && [ "$ww_first" != 0 ]; then
+			ww_log "unhealthy twice in a row: $ww_cause ($ww_why)"
+		elif [ "$ww_usb" -lt "$WW_MAX_USB" ] && ww_latched; then
+			ww_log "unhealthy and $ww_sig_why: a recovery round now"
+		else
+			continue
+		fi
 		# it was up and went away: the state before any step
 		case $ww_pers in ok | recovered) ww_persist down ;; esac
 		ww_before=$ww_actions

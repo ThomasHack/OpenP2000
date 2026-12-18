@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 20:57:22 +1100
-Subject: [PATCH 19/39] OpenP2000: LIVI_CAMERAS=0 leaves the camera watch out
+Subject: [PATCH 19/42] OpenP2000: LIVI_CAMERAS=0 leaves the camera watch out
 
 Once the media host was up, core had it start GStreamer's device monitor for
 cameras and list the video devices every 3 s for as long as it ran. The P2000

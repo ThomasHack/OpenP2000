@@ -1,8 +1,8 @@
 # The OpenP2000 fork of LIVI as patches
 
-`openp2000-0001` to `openp2000-0039` are the whole OpenP2000 fork of LIVI
+`openp2000-0001` to `openp2000-0042` are the whole OpenP2000 fork of LIVI
 (https://github.com/f-io/LIVI, by Lasse Heitgres and the LIVI authors, GPL-3.0-or-later)
-as thirty-nine topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
+as forty-two topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
 `git format-patch --zero-commit --no-signature 6f08c8c8` from the fork branch `openp2000/wave2`; do not edit
 them by hand.
 
@@ -52,6 +52,9 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0037 | The MFi certificate is kept in memory after its first valid read; the chip still signs every time |
 | 0038 | `[vstats]` stamps each picture at its input, before decoding: new fields at the end of each summary (decode times, input gaps, stalls) |
 | 0039 | One `[gst_video] start:` line per step from the pipeline's build to the first decoded picture, with free contiguous memory. Measurement only |
+| 0040 | Failed pages are logged, rate-limited (the first and every 15th), timeouts included |
+| 0041 | A watch on the Wi-Fi leg after `CarPlayStartSession` over Bluetooth: no session after 15 s, the start is sent once more |
+| 0042 | The watch's second window is 60 s; then only the iAP2 link is given up, never for a phone core does not list for reconnecting, never during a call. `LIVI_BT_START_WINDOW_S`, `LIVI_BT_START_DROP_S` (0: off / never give up). Tested offline; the wiring into `run_bluetooth` not end to end |
 
 Patches 0001 through 0016 correspond to the fork branch `openp2000/main-pr` (2026-12-16): the branches named above with the author address of 0009 and 0010 set to the GitHub noreply address; same tree (`c5396452`).
 

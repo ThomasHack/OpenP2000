@@ -1,0 +1,97 @@
+wifi: rtw88: keep a USB chip powered while its interface is idle.
+
+INSTALL BUILD ONLY (applied by install/inner.sh to the spike tree the install
+build copies, after the spike's rtw88 patches 0008, 0013 and 0016). Applies
+to Linux 6.12.118.
+
+rtw88 powers the MAC off whenever mac80211 reports the hardware idle
+(inactive power save, IPS) and on again, with a full firmware download, when
+it leaves idle. mac80211 reports idle right after every interface start, so
+an access point costs a power-on at the interface start and another one when
+hostapd starts the access point (and one more at every hostapd restart). On
+the P2000's RTL8821CU (on the ARK1668's musb) the chip sometimes stopped
+answering every USB transfer right after the power-on sequence set
+APFM_ONMAC (register 0x05 bit 0): at the first interface start (three starts
+in a row, 2026-12-18) and when hostapd's access point left idle ("failed to
+leave ips state", 2026-12-18). Only a power cut seems to clear that state.
+
+New: rtw_ips_allowed(). For a USB chip, rtw_ops_config() and the IPS work no
+longer call rtw_enter_ips(), so the chip stays on from the interface's start
+to its stop and rtw_leave_ips() finds it powered. The firmware recovery still
+powers it off and on. PCIe and SDIO chips are unchanged. The module parameter
+rtw88_core.ips_usb (default N, writable at run time) restores the upstream
+behaviour. The first time IPS is skipped the driver logs "idle: the chip
+stays powered while the interface is up (rtw88_core.ips_usb=0)". Cost: the
+chip's idle power while the interface is up and no access point runs.
+research/wifi-chip-lockup-20261218.md.
+
+--- a/drivers/net/wireless/realtek/rtw88/mac80211.c
++++ b/drivers/net/wireless/realtek/rtw88/mac80211.c
+@@ -97,7 +97,8 @@ static int rtw_ops_config(struct ieee80211_hw *hw, u32 changed)
+ 
+ 	if ((changed & IEEE80211_CONF_CHANGE_IDLE) &&
+ 	    (hw->conf.flags & IEEE80211_CONF_IDLE) &&
+-	    !test_bit(RTW_FLAG_SCANNING, rtwdev->flags))
++	    !test_bit(RTW_FLAG_SCANNING, rtwdev->flags) &&
++	    rtw_ips_allowed(rtwdev))
+ 		rtw_enter_ips(rtwdev);
+ 
+ out:
+--- a/drivers/net/wireless/realtek/rtw88/main.c
++++ b/drivers/net/wireless/realtek/rtw88/main.c
+@@ -306,7 +306,8 @@ static void rtw_ips_work(struct work_struct *work)
+ 	struct rtw_dev *rtwdev = container_of(work, struct rtw_dev, ips_work);
+ 
+ 	mutex_lock(&rtwdev->mutex);
+-	if (rtwdev->hw->conf.flags & IEEE80211_CONF_IDLE)
++	if ((rtwdev->hw->conf.flags & IEEE80211_CONF_IDLE) &&
++	    rtw_ips_allowed(rtwdev))
+ 		rtw_enter_ips(rtwdev);
+ 	mutex_unlock(&rtwdev->mutex);
+ }
+--- a/drivers/net/wireless/realtek/rtw88/ps.c
++++ b/drivers/net/wireless/realtek/rtw88/ps.c
+@@ -10,6 +10,33 @@
+ #include "coex.h"
+ #include "debug.h"
+ 
++/*
++ * P2000: a USB chip is not powered off while its interface is idle. Each
++ * inactive power save (IPS) round trip powers the MAC off and, when the
++ * interface leaves idle, on again with a full firmware download. On the
++ * P2000's RTL8821CU (on the ARK1668's musb) the chip sometimes stopped
++ * answering every USB transfer right after the power-on sequence set
++ * APFM_ONMAC (register 0x05 bit 0), and only a power cut brought it back:
++ * once at the first interface start, once when hostapd's access point left
++ * idle ("failed to leave ips state", 2026-12-18). Skipping IPS removes the
++ * power-on at every idle exit (the access point's start, a hostapd restart);
++ * the chip stays on from the interface's start to its stop. The firmware
++ * recovery still powers the chip off and on. Idle power is no concern in a
++ * car. rtw88_core.ips_usb=1 restores the upstream behaviour.
++ */
++static bool rtw_ips_usb;
++module_param_named(ips_usb, rtw_ips_usb, bool, 0644);
++MODULE_PARM_DESC(ips_usb, "Power a USB chip off while its interface is idle (default: N, it stays on while the interface is up)");
++
++bool rtw_ips_allowed(struct rtw_dev *rtwdev)
++{
++	if (rtw_hci_type(rtwdev) != RTW_HCI_TYPE_USB || READ_ONCE(rtw_ips_usb))
++		return true;
++
++	dev_info_once(rtwdev->dev, "idle: the chip stays powered while the interface is up (rtw88_core.ips_usb=0)\n");
++	return false;
++}
++
+ static int rtw_ips_pwr_up(struct rtw_dev *rtwdev)
+ {
+ 	int ret;
+--- a/drivers/net/wireless/realtek/rtw88/ps.h
++++ b/drivers/net/wireless/realtek/rtw88/ps.h
+@@ -17,6 +17,7 @@
+ 
+ int rtw_enter_ips(struct rtw_dev *rtwdev);
+ int rtw_leave_ips(struct rtw_dev *rtwdev);
++bool rtw_ips_allowed(struct rtw_dev *rtwdev);
+ 
+ void rtw_power_mode_change(struct rtw_dev *rtwdev, bool enter);
+ void rtw_enter_lps(struct rtw_dev *rtwdev, u8 port_id);

@@ -73,11 +73,17 @@ for sym in p2000_tx_gate_store p2000_tx_gate_show pl011_gate_timeout; do
 done
 # Start-up and self-healing patches: 0017 (Jitter RNG test at first use), 0018
 # (the MUSB glue's vbus_off_ms, research/wifi-selfheal-20261218.md).
-for n in jitterentropy-kcapi musb_ark; do
+for n in jitterentropy-kcapi musb_ark ps mac80211 usb; do
   [ -f "$OUT/w1-$n.log" ] && [ ! -s "$OUT/w1-$n.log" ] && ok "W=1 build of $n.c with its start-up patch: no warnings" || bad "W=1 build of $n.c warned or did not run"
 done
 for sym in vbus_off_ms_store vbus_off_ms_show; do
   grep -q " $sym$" "$map" && ok "MUSB glue: $sym in the kernel (patch 0018)" || bad "MUSB glue: $sym missing (patch 0018)"
+done
+# Wi-Fi chip lock-up at power-on (research/wifi-chip-lockup-20261218.md): 0019
+# (no IPS for a USB chip, rtw88_core.ips_usb) and 0020 (receive URBs only while
+# powered, rtw88_usb.rx_powered_only).
+for sym in rtw_ips_allowed __param_ips_usb __param_rx_powered_only; do
+  grep -q " $sym$" "$map" && ok "rtw88: $sym in the kernel (patches 0019, 0020)" || bad "rtw88: $sym missing (patches 0019, 0020)"
 done
 grep -qx "0 failed" "$OUT/mcu-ready-test.txt" 2>/dev/null && [ "$(grep -c '^ok' "$OUT/mcu-ready-test.txt")" -ge 34 ] &&
   ok "p2000-mcu-ready host test: $(grep -c '^ok' "$OUT/mcu-ready-test.txt") checks pass" || bad "p2000-mcu-ready host test failed or missing"

@@ -81,6 +81,21 @@ grep -q 'vbus_off_ms' "$S/drivers/usb/musb/musb_ark.c" ||
   (cd "$S" && patch -s -p1 < /k612/patches/0018-usb-musb-ark-long-vbus-off-on-request.patch) ||
   die "0018-usb-musb-ark-long-vbus-off-on-request.patch does not apply"
 grep -q 'vbus_off_ms' "$S/drivers/usb/musb/musb_ark.c" || die "0018 missing"
+# Wi-Fi chip lock-up at power-on (research/wifi-chip-lockup-20261218.md), in
+# every install build, applied once like 0018, on top of the spike's rtw88
+# patches 0008, 0013 and 0016: 0019 keeps a USB chip powered while its
+# interface is idle (no IPS power-off and power-on; rtw88_core.ips_usb=1
+# restores upstream), 0020 submits the receive URBs only while the chip is
+# powered (rtw88_usb.rx_powered_only=0 restores upstream).
+R=drivers/net/wireless/realtek/rtw88
+grep -q 'rtw_ips_allowed' "$S/$R/ps.c" ||
+  (cd "$S" && patch -s -p1 < /k612/patches/0019-wifi-rtw88-keep-usb-chip-powered-while-idle.patch) ||
+  die "0019-wifi-rtw88-keep-usb-chip-powered-while-idle.patch does not apply"
+grep -q 'rtw_ips_allowed' "$S/$R/ps.c" && grep -q 'rtw_ips_allowed' "$S/$R/mac80211.c" && grep -q 'rtw_ips_allowed' "$S/$R/main.c" || die "0019 missing"
+grep -q 'rx_powered_only' "$S/$R/usb.c" ||
+  (cd "$S" && patch -s -p1 < /k612/patches/0020-wifi-rtw88-usb-rx-urbs-only-while-powered.patch) ||
+  die "0020-wifi-rtw88-usb-rx-urbs-only-while-powered.patch does not apply"
+grep -q 'rx_powered_only' "$S/$R/usb.c" && grep -q 'rx_started' "$S/$R/usb.h" || die "0020 missing"
 # The install device trees (the second includes the first, which includes the spike's).
 cp /k612/ark1668-p2000-spike.dts /k612/ark1668-p2000-install.dts /k612/install/ark1668-p2000-install-mcutx.dts "$S/$D/"
 # The OpenP2000 boot splash the install device tree includes with /incbin/
@@ -421,7 +436,8 @@ make -s -C "$S" O="$O" -j1 drivers/tty/serial/amba-pl011.o > /tmp/pl011.log 2>&1
   { cat /tmp/pl011.log >&2; die "amba-pl011.c does not build"; }
 grep -c 'p2000_tx_gate' "$S/drivers/tty/serial/amba-pl011.c" > $OUTD/pl011-gate-count.txt
 # The start-up patches, the same way (verify: empty logs).
-for f in crypto/jitterentropy-kcapi drivers/usb/musb/musb_ark; do
+for f in crypto/jitterentropy-kcapi drivers/usb/musb/musb_ark drivers/net/wireless/realtek/rtw88/ps \
+         drivers/net/wireless/realtek/rtw88/mac80211 drivers/net/wireless/realtek/rtw88/usb; do
   n=${f##*/}
   make -s -C "$S" O="$O" -j1 W=1 $f.o > $OUTD/w1-$n.log 2>&1 || { cat $OUTD/w1-$n.log >&2; die "$f.c does not build"; }
   [ ! -s $OUTD/w1-$n.log ] || { cat $OUTD/w1-$n.log >&2; die "$f.c: W=1 warnings"; }

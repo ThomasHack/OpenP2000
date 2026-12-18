@@ -1,0 +1,146 @@
+wifi: rtw88: usb: receive URBs only while the chip is powered.
+
+INSTALL BUILD ONLY (applied by install/inner.sh to the spike tree the install
+build copies, after the spike's rtw88 patches 0008, 0013 and 0016, and after
+0019). Applies to Linux 6.12.118.
+
+Upstream 6.12 submits the receive URBs once at probe and keeps them pending
+for the life of the device: while the chip is powered off and while each
+power-on sequence runs. The vendor's own driver starts its receive transfers
+only after the chip is initialised and stops them before it powers the chip
+down (from memory of that driver, not checked here). On the P2000's
+RTL8821CU (on the ARK1668's musb) the chip sometimes stopped answering on USB
+right after the power-on sequence set APFM_ONMAC (register 0x05 bit 0); the
+first error each time was "ep2 RX three-strikes error" on the bulk IN
+endpoint (2026-12-18). The power-on at probe, the only one with no receive
+URB pending, never failed in the logged starts. Whether the pending IN
+transfers cause the lock-up is not known.
+
+New: rtw_usb_start() (rtw_hci_start(), at the end of every power-on, when the
+MAC is configured) submits the receive URBs; rtw_usb_stop() (rtw_hci_stop(),
+before every power-off) kills them and stops patch 0016's retry work; probe
+no longer submits them while the chip is off and logs "rx: receive URBs only
+while the chip is powered (rtw88_usb.rx_powered_only=1)". Each start resets
+0016's retry state (idle bits, wait, a halted endpoint is cleared). Both run
+under rtwdev->mutex; a flag keeps the URBs from being submitted twice. With
+rtw88_usb.rx_powered_only=0 (writable at run time, effective from the next
+power-on or power-off) the upstream behaviour returns: submitted at probe,
+never killed. A power-on that fails now leaves no receive URB pending, so a
+chip that locks up at power-on no longer adds "rx: urb error" lines; the
+-71 and "failed to download firmware" lines stay.
+research/wifi-chip-lockup-20261218.md.
+
+--- a/drivers/net/wireless/realtek/rtw88/usb.c
++++ b/drivers/net/wireless/realtek/rtw88/usb.c
+@@ -22,6 +22,26 @@ module_param_named(switch_usb_mode, rtw_switch_usb_mode, bool, 0644);
+ MODULE_PARM_DESC(switch_usb_mode,
+ 		 "Set to N to disable switching to USB 3 mode to avoid potential interference in the 2.4 GHz band (default: Y)");
+ 
++/*
++ * P2000: the receive URBs are submitted at each power-on (when the MAC is
++ * configured, rtw_hci_start()) and killed at each power-off
++ * (rtw_hci_stop()), instead of once at probe for the life of the device.
++ * Upstream 6.12 keeps bulk IN transfers pending while the chip is powered
++ * off and while the power-on sequence runs. On the P2000's RTL8821CU (on the
++ * ARK1668's musb) the chip sometimes stopped answering on USB right after
++ * the power-on sequence set APFM_ONMAC (register 0x05 bit 0); the first
++ * symptom each time was a three-strikes error on the bulk IN endpoint
++ * (2026-12-18). The power-on at probe, the only one with no receive URB
++ * pending, never failed. Whether the pending IN transfers cause the
++ * lock-up is not known; this removes them from every power transition.
++ * rtw88_usb.rx_powered_only=0 restores the upstream behaviour (from the
++ * next power-on; at boot only on the kernel command line).
++ */
++static bool rtw_usb_rx_powered_only = true;
++module_param_named(rx_powered_only, rtw_usb_rx_powered_only, bool, 0644);
++MODULE_PARM_DESC(rx_powered_only,
++		 "Submit the receive URBs only while the chip is powered on (default: Y)");
++
+ #define RTW_USB_MAX_RXQ_LEN	512
+ 
+ struct rtw_usb_txcb {
+@@ -1013,13 +1033,45 @@ static int rtw_usb_setup(struct rtw_dev *rtwdev)
+ 	return 0;
+ }
+ 
++/* Submit all receive URBs, once; under rtwdev->mutex. */
++static void rtw_usb_rx_start(struct rtw_usb *rtwusb)
++{
++	int i;
++
++	if (rtwusb->rx_started)
++		return;
++	rtwusb->rx_started = true;
++
++	/* The URBs are killed and the retry work is stopped. */
++	WRITE_ONCE(rtwusb->rx_idle, 0);
++	WRITE_ONCE(rtwusb->rx_retry_ms, RTW_USB_RX_RETRY_MIN_MS);
++	if (READ_ONCE(rtwusb->rx_halted)) {
++		WRITE_ONCE(rtwusb->rx_halted, false);
++		usb_clear_halt(rtwusb->udev,
++			       usb_rcvbulkpipe(rtwusb->udev, rtwusb->pipe_in));
++	}
++	WRITE_ONCE(rtwusb->rx_stop, false);
++
++	for (i = 0; i < RTW_USB_RXCB_NUM; i++)
++		rtw_usb_rx_resubmit(rtwusb, &rtwusb->rx_cb[i]);
++}
++
+ static int rtw_usb_start(struct rtw_dev *rtwdev)
+ {
++	rtw_usb_rx_start(rtw_get_usb_priv(rtwdev));
+ 	return 0;
+ }
+ 
++/* Before the MAC is powered off: kill the receive URBs (rx_powered_only). */
+ static void rtw_usb_stop(struct rtw_dev *rtwdev)
+ {
++	struct rtw_usb *rtwusb = rtw_get_usb_priv(rtwdev);
++
++	if (!rtwusb->rx_started || !READ_ONCE(rtw_usb_rx_powered_only))
++		return;
++
++	rtw_usb_cancel_rx_bufs(rtwusb);
++	rtwusb->rx_started = false;
+ }
+ 
+ static void rtw_usb_deep_ps(struct rtw_dev *rtwdev, bool enter)
+@@ -1145,16 +1197,21 @@ static int rtw_usb_init_rx(struct rtw_dev *rtwdev)
+ 	return 0;
+ }
+ 
++/*
++ * At probe the chip is powered off again (rtw_chip_efuse_disable()). With
++ * rx_powered_only the receive URBs wait for the first power-on.
++ */
+ static void rtw_usb_setup_rx(struct rtw_dev *rtwdev)
+ {
+ 	struct rtw_usb *rtwusb = rtw_get_usb_priv(rtwdev);
+-	int i;
+ 
+-	for (i = 0; i < RTW_USB_RXCB_NUM; i++) {
+-		struct rx_usb_ctrl_block *rxcb = &rtwusb->rx_cb[i];
+-
+-		rtw_usb_rx_resubmit(rtwusb, rxcb);
+-	}
++	mutex_lock(&rtwdev->mutex);
++	if (!READ_ONCE(rtw_usb_rx_powered_only) ||
++	    test_bit(RTW_FLAG_POWERON, rtwdev->flags))
++		rtw_usb_rx_start(rtwusb);
++	else
++		rtw_info(rtwdev, "rx: receive URBs only while the chip is powered (rtw88_usb.rx_powered_only=1)\n");
++	mutex_unlock(&rtwdev->mutex);
+ }
+ 
+ static void rtw_usb_deinit_rx(struct rtw_dev *rtwdev)
+--- a/drivers/net/wireless/realtek/rtw88/usb.h
++++ b/drivers/net/wireless/realtek/rtw88/usb.h
+@@ -98,6 +98,8 @@ struct rtw_usb {
+ 	struct delayed_work rx_retry_work;
+ 	unsigned int rx_retry_ms;
+ 	bool rx_stop, rx_halted;
++	/* the receive URBs are submitted (rtw_usb_rx_start()) */
++	bool rx_started;
+ 	u32 rx_err;
+ };
+ 

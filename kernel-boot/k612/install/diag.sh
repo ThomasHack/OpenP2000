@@ -98,9 +98,10 @@ DIAG_DROP_KV_RE='(pass(word|phrase)|psk|secret|credential)[^[:space:]]*[[:space:
 # (avahi-publish-service ... pi=<uuid> pk=<64 hex>, in the process list), the
 # phone's USB transport identifier (LIVI's CarPlayAvailability line), a USB
 # device's serial number (the kernel's "SerialNumber:" line) and the phone's
-# pairing id in LIVI's "pair-verify ... verified <uuid>" line. The key stays,
+# pairing id in LIVI's "pair-verify ... verified <uuid>" line, its connection id
+# (cid=<uuid>) and the UBIFS volume UUID in the kernel log ("UUID <uuid>"). The key stays,
 # the value goes. Not touched: uptime stamps, versions, register values (0x05).
-DIAG_ID_RE='s/carplay_[0-9A-Fa-f]{4}/carplay_<id>/g; s/SHA256:[A-Za-z0-9+\/=]+/SHA256:<fp>/g; s/(usb_transport_identifier[:=][[:space:]]*(Some\()?")[^"]*"/\1<id>"/g; s/(^|[^A-Za-z0-9_])(pi|pk)=[^[:space:]]+/\1\2=<id>/g; s/(SerialNumber[:=][[:space:]]*)[^[:space:]].*/\1<serial>/; s/(verified )[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}/\1<id>/g'
+DIAG_ID_RE='s/carplay_[0-9A-Fa-f]{4}/carplay_<id>/g; s/SHA256:[A-Za-z0-9+\/=]+/SHA256:<fp>/g; s/(usb_transport_identifier[:=][[:space:]]*(Some\()?")[^"]*"/\1<id>"/g; s/(^|[^A-Za-z0-9_])(pi|pk)=[^[:space:]]+/\1\2=<id>/g; s/(SerialNumber[:=][[:space:]]*)[^[:space:]].*/\1<serial>/; s/(verified )[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}/\1<id>/g; s/(^|[^A-Za-z0-9_])(cid=)[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}/\1\2<id>/g; s/(UUID )[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}/\1<id>/g'
 
 # diag_secrets: the live secret values (passphrase, PSK, credential) into a
 # 0600 file in RAM, one per line, for grep -v -F. Values under 6 characters

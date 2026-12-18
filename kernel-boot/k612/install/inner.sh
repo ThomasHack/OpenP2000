@@ -287,7 +287,9 @@ diff $OUTD/config-spike "$O/.config" > $OUTD/config.diff || true
 # access point, which a U-Boot boot does not have); the install autostart as
 # /bin/p2000-autostart and the shared one as its library; /init is the shared
 # init with install/init.patch (banner, carry from the stick, hygiene, diag
-# file, restart handler); the hygiene rule as a library for both.
+# file, restart handler, the masking of the files it writes to the stick);
+# the hygiene rule and diag.sh (the RAM diagnostic record, its dump and the
+# masking) as libraries for both.
 mkdir -p "$O/p2000-initramfs"
 patch -s -o "$O/p2000-initramfs/init-install" /k612/initramfs/init /k612/install/init.patch > /dev/null ||
   die "install/init.patch does not apply to initramfs/init"
@@ -295,7 +297,7 @@ patch -s -o "$O/p2000-initramfs/init-install" /k612/initramfs/init /k612/install
 sed -e '/^dir \/lib\/firmware\/rtl_bt /d' -e '/^file \/lib\/firmware\/rtl_bt\//d' \
     -e 's#^file /bin/p2000-autostart /k612/initramfs/p2000-autostart #file /bin/p2000-autostart /k612/install/p2000-autostart #' \
     -e 's#^file /bin/hostapd [^ ]* 0755 0 0$#file /bin/hostapd /k612/install/hostapd-wait 0755 0 0#' \
-    -e 's#^dir /lib/p2000 0755 0 0$#&\nfile /lib/p2000/p2000-autostart.sh /k612/initramfs/p2000-autostart 0644 0 0\nfile /lib/p2000/stick-hygiene.sh /k612/install/stick-hygiene.sh 0644 0 0#' \
+    -e 's#^dir /lib/p2000 0755 0 0$#&\nfile /lib/p2000/p2000-autostart.sh /k612/initramfs/p2000-autostart 0644 0 0\nfile /lib/p2000/stick-hygiene.sh /k612/install/stick-hygiene.sh 0644 0 0\nfile /lib/p2000/diag.sh /k612/install/diag.sh 0644 0 0#' \
     -e "s#^file /init /k612/initramfs/init 0755 0 0\$#file /init $O/p2000-initramfs/init-install 0755 0 0#" \
     -e 's#/out/dl/#/spike/dl/#' \
     "$O/initramfs-base.list" > "$O/initramfs-install-base.list"
@@ -303,20 +305,20 @@ grep -q '^file /bin/p2000-autostart /k612/install/p2000-autostart ' "$O/initramf
   grep -q '^file /lib/p2000/p2000-autostart.sh /k612/initramfs/p2000-autostart ' "$O/initramfs-install-base.list" &&
   grep -q '^file /bin/hostapd /k612/install/hostapd-wait 0755 0 0$' "$O/initramfs-install-base.list" &&
   grep -q '^file /lib/p2000/stick-hygiene.sh ' "$O/initramfs-install-base.list" &&
+  grep -q '^file /lib/p2000/diag.sh /k612/install/diag.sh 0644 0 0$' "$O/initramfs-install-base.list" &&
   grep -q "^file /init $O/p2000-initramfs/init-install 0755 0 0\$" "$O/initramfs-install-base.list" &&
   ! grep -q 'rtl_bt\|/out/' "$O/initramfs-install-base.list" || die "rewriting the initramfs list failed"
 # NAND variant: /init gets install/init-nand.patch on top (NAND root first,
 # stick root as fallback; the cold-start carry from the flash); /bin/p2000-autostart
 # is install/p2000-autostart-nand with the install autostart as its library;
-# nand-root.sh, flash-carry.sh, diag.sh (the RAM diagnostic record and its
-# hot-plug dump), bootlog.sh (the boot history and failed boots' records in the
+# nand-root.sh, flash-carry.sh, bootlog.sh (the boot history and failed boots' records in the
 # flash state), wifi-watch.sh (the access point's watcher) and p2000-state.
 if [ "$VARIANT" = nand ]; then
   patch -s -o "$O/p2000-initramfs/init-nand" "$O/p2000-initramfs/init-install" /k612/install/init-nand.patch > /dev/null ||
     die "install/init-nand.patch does not apply to the install init"
   sed -i -e "s#^file /init $O/p2000-initramfs/init-install 0755 0 0\$#file /init $O/p2000-initramfs/init-nand 0755 0 0#" \
       -e 's#^file /bin/p2000-autostart /k612/install/p2000-autostart #file /bin/p2000-autostart /k612/install/p2000-autostart-nand #' \
-      -e 's#^file /lib/p2000/stick-hygiene.sh .*$#&\nfile /lib/p2000/p2000-autostart-install.sh /k612/install/p2000-autostart 0644 0 0\nfile /lib/p2000/nand-root.sh /k612/install/nand-root.sh 0644 0 0\nfile /lib/p2000/flash-carry.sh /k612/install/flash-carry.sh 0644 0 0\nfile /lib/p2000/diag.sh /k612/install/diag.sh 0644 0 0\nfile /lib/p2000/wifi-watch.sh /k612/install/wifi-watch.sh 0644 0 0\nfile /lib/p2000/bootlog.sh /k612/install/bootlog.sh 0644 0 0\nfile /lib/p2000/wifi-country.tab /k612/install/wifi-country.tab 0644 0 0#' \
+      -e 's#^file /lib/p2000/stick-hygiene.sh .*$#&\nfile /lib/p2000/p2000-autostart-install.sh /k612/install/p2000-autostart 0644 0 0\nfile /lib/p2000/nand-root.sh /k612/install/nand-root.sh 0644 0 0\nfile /lib/p2000/flash-carry.sh /k612/install/flash-carry.sh 0644 0 0\nfile /lib/p2000/wifi-watch.sh /k612/install/wifi-watch.sh 0644 0 0\nfile /lib/p2000/bootlog.sh /k612/install/bootlog.sh 0644 0 0\nfile /lib/p2000/wifi-country.tab /k612/install/wifi-country.tab 0644 0 0#' \
       "$O/initramfs-install-base.list"
   echo "file /bin/p2000-state /k612/install/p2000-state 0755 0 0" >> "$O/initramfs-install-base.list"
   # The boot history and the records of failed boots in the flash state (bootlog.sh,

@@ -88,7 +88,7 @@ autostart() { [ -f /newroot/etc/p2000-root ] && echo "AUTOSTART \$(cat /newroot/
 net_up() { echo NET_UP; return 0; }
 splash_console() { echo "SPLASH_CONSOLE \$*"; }
 stick_hygiene() { echo "none on the stick"; }
-dmesg() { :; }
+dmesg() { [ -f $R/dmesg ] && command cat $R/dmesg; return 0; }
 sync() { :; }
 umount() { echo "UMOUNT \$*"; case "\$1" in */r/ro | */flash/v) rm -rf "\$1"/* ;; esac; return 0; }
 mount() {
@@ -110,6 +110,9 @@ sleep() { echo "SLEEP \$1"; case \$1 in 0.25) QS=\$((QS + 1)); [ \$((QS % 4)) = 
 	[ $LATESTICK = 1 ] && [ \$SLEEPS = 3 ] && : > $R/dev/sda1; $SLEEPHOOK; [ \$SLEEPS -ge $MAXS ] && exit 0; }
 cat() { if [ "\$1" = /proc/cmdline ]; then echo "$CMDLINE"; else command cat "\$@"; fi; }
 STUB
+		# diag.sh and the masking helpers, which init sources and defines before its main part
+		sed -n '/^diag_ok=$/,/^boot_mask() /p' "$T/init" | sed "s#/lib/p2000/diag.sh#$K/install/diag.sh#g"
+		echo 'diag_blk() { [ -e "$1" ]; }'
 		sed -n '/^say "init started/,$p' "$T/init"
 	} | sed -e "s#/run/p2000-net.status#$R/net.status#g" -e "s#/run/p2000-update.status#$R/update.status#g" \
 	        -e "s#/run/p2000-autostart.status#$R/autostart.status#g" \
@@ -117,7 +120,7 @@ STUB
 	        -e "s#/newroot/#$R/newroot/#g" -e "s#/carry.tmp/carry#@CTC@#g" -e "s#/carry#$R/carry#g" -e "s#@CTC@#$R/carry.tmp/carry#g" \
 	        -e 's#\[ -b "\$d" \]#[ -e "$d" ]#' \
 	        -e "s#^\. /lib/p2000/nand-root.sh#. $T/nand-root.sh#" -e "s#^\. /lib/p2000/flash-carry.sh#. $T/flash-carry.sh#" \
-	        -e "s#^\. /lib/p2000/diag.sh#. $K/install/diag.sh; diag_blk() { [ -e \"\\\$1\" ]; }#" -e "s#^\. /lib/p2000/wifi-watch.sh#. $T/wifi-watch.sh#" -e "s#^\. /lib/p2000/bootlog.sh#. $K/install/bootlog.sh#" \
+	        -e "s#^\. /lib/p2000/wifi-watch.sh#. $T/wifi-watch.sh#" -e "s#^\. /lib/p2000/bootlog.sh#. $K/install/bootlog.sh#" \
 	        -e "s#/run/p2000-carry.started#$R/run/carry.started#g" -e 's#< /proc/kmsg#< /dev/null#' > "$T/test.sh"
 	sh "$T/test.sh" > "$T/out" 2>&1
 	# the network start runs in the background: wait for its status (at most ~3 s)
@@ -933,6 +936,17 @@ fake; stick; run
 grep -q 'run started at 5 s, logs saved at' "$R/mnt/p2000-diag/run1/started.txt" 2>/dev/null && [ -f "$R/mnt/p2000-diag/run1/coldboot.txt" ] &&
 	before "AUTOSTART p2000 NAND" "SAY stick: first write done" && has "SAY init quiet" &&
 	ok "no p2000-diag.on: kmsg.log and coldboot.txt saved once the autostart is done, then init goes quiet" || bad "deferred save: $(grep SAY "$T/out" | tr '\n' '|')"
+# the boot logs init writes pass diag.sh's masking (fake values in the real line formats)
+fake; stick
+printf '%s\n' "[ 5.0] p2000-612: flash carry: access point (ssid carplay_9f3a; passphrase from the flash state)" \
+	"[ 8.6] p2000-612: ssh: SSH ready on 192.168.43.1:22 at 8.43 s (SHA256:FAKEfp0123456789+/abcdEFGH)" "[ 9.0] wlan0: STA 11:22:33:44:55:66 IEEE 802.11: associated" \
+	"[ 9.1] p2000-coldboot: sys +1ec: 0 -> 1" "[ 9.2] p2000-612: vpu reg 0x05 = 0x1f, uptime 7.25" > "$R/dmesg"
+run
+k=$R/mnt/p2000-diag/run1/kmsg.log
+! grep -q -E 'carplay_9f3a|FAKEfp0123456789|192\.168\.43\.1|11:22:33:44:55:66' "$k" "$R/mnt/p2000-diag/run1/coldboot.txt" &&
+	grep -q 'ssid carplay_<id>; passphrase' "$k" && grep -q 'SSH ready on <ip4>:22 at 8.43 s (SHA256:<fp>)' "$k" && grep -q 'STA <addr> IEEE' "$k" &&
+	grep -q 'vpu reg 0x05 = 0x1f, uptime 7.25' "$k" && grep -q 'p2000-coldboot: sys +1ec: 0 -> 1' "$R/mnt/p2000-diag/run1/coldboot.txt" &&
+	ok "NAND init: kmsg.log and coldboot.txt are masked (network name, fingerprint, IPv4, MAC); register values and uptime figures kept" || bad "NAND kmsg.log masking: $(cat "$k" 2>&1 | head -5 | tr '\n' '|')"
 fake; stick; echo dynamic > "$R/ubi/ubi0_0/type"; STICKROOT=0; run
 has "SAY stick: kernel log saved" && ! has AUTOSTART && ok "no root at all: the boot logs are saved at once" || bad "no root logs: $(grep SAY "$T/out" | tr '\n' '|')"
 fake; usbstorage; : > "$R/dev/sda"; MAXS=20; run

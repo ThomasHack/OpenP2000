@@ -50,7 +50,7 @@
  # - Shows on the panel what the kernel found, then a heartbeat every 6 s while
  #   the system starts.
  # - If kboot passed the unit's carry archive (initrd, unpacked to /carry), it
-@@ -125,21 +168,13 @@
+@@ -139,21 +182,13 @@
  	# The unit's udhcpd.conf keeps leases in /data (RAM here: no NAND driver).
  	mkdir -p /data && touch /var/lib/misc/udhcpd.leases /data/udhcpd.leases
  	udhcpd $c/udhcpd.conf || say "udhcpd failed to start"
@@ -79,7 +79,7 @@
  }
  
  # The update hygiene rule (stick_hygiene) and the restart handler: without it
-@@ -182,8 +217,8 @@
+@@ -196,8 +231,8 @@
  # p2000-root.sqsh is in the stick's top directory, mount it read-only under a
  # RAM overlay at /newroot, with this system's /dev, /proc and /sys inside.
  # p2000-autostart (below) starts the services in it; "p2000-root CMD..." runs
@@ -90,15 +90,15 @@
  	img=/mnt/p2000-root.sqsh
  	[ -f "$img" ] || { say "no p2000-root.sqsh on the stick: no stick root this boot"; return 0; }
  	mkdir -p /r/ro /r/rw /newroot
-@@ -264,6 +299,17 @@
+@@ -278,6 +313,17 @@
  		echo none > /run/p2000-net.status
  	fi
  }
 +# NAND variant: the cold-start carry from the flash (flash-carry.sh) and its
 +# carry_start, which replaces the one above from here on.
 +. /lib/p2000/flash-carry.sh
-+# NAND variant: the RAM record and the access point's watcher, from here on.
-+. /lib/p2000/diag.sh
++# NAND variant: the boot history and the access point's watcher, from here on
++# (diag.sh is sourced near the top of init, install/init.patch).
 +# what survives a boot without an access point (the flash state's diag/)
 +. /lib/p2000/bootlog.sh
 +. /lib/p2000/wifi-watch.sh
@@ -108,7 +108,7 @@
  [ -d /carry ] && carry_start
  # p2000-carry.cpio in the stick's top directory: the same newc archive kboot
  # passes (carry/hostapd.conf, hostkey, ...; k419/carry.sh) but without the
-@@ -316,8 +362,45 @@
+@@ -330,8 +376,46 @@
  # stick_state: the USB disk's SCSI state ("running" while it works), without
  # a child process.
  stick_state() { st=; read -r st 2>/dev/null < "/sys/block/$disk/device/state"; echo "$st"; }
@@ -133,10 +133,11 @@
 +	# One line per write: on 2026-11-22 a 23-byte file reached
 +	# the stick but a whole-log write never did, so nothing
 +	# here depends on a large transfer.
-+	dmesg | while IFS= read -r l; do echo "$l" >> "$dir/kmsg.log"; done; sync
++	boot_prep
++	dmesg | boot_mask | while IFS= read -r l; do echo "$l" >> "$dir/kmsg.log"; done; sync
 +	say "stick: kernel log saved ($(wc -c < "$dir/kmsg.log") bytes)"
 +	: >> "$dir/coldboot.txt"
-+	dmesg | grep 'p2000-coldboot' | while IFS= read -r l; do echo "$l" >> "$dir/coldboot.txt"; done; sync
++	dmesg | grep 'p2000-coldboot' | boot_mask | while IFS= read -r l; do echo "$l" >> "$dir/coldboot.txt"; done; sync
 +	say "stick: cold-boot register log saved ($(($(wc -l < "$dir/coldboot.txt"))) lines)"
 +}
 +# The deferred save: once the autostart has finished (its status ends in
@@ -156,7 +157,7 @@
  stick_mount() {
  	for d in /dev/sd[a-z][1-9] /dev/sd[a-z]; do
  		[ -b "$d" ] || continue
-@@ -333,23 +416,15 @@
+@@ -347,24 +431,15 @@
  			fi
  			disk=${d##*/}
  			disk=${disk%%[0-9]*}
@@ -172,10 +173,11 @@
 -			# One line per write: on 2026-11-22 a 23-byte file reached
 -			# the stick but a whole-log write never did, so nothing
 -			# here depends on a large transfer.
--			dmesg | while IFS= read -r l; do echo "$l" >> "$dir/kmsg.log"; done; sync
+-			boot_prep
+-			dmesg | boot_mask | while IFS= read -r l; do echo "$l" >> "$dir/kmsg.log"; done; sync
 -			say "stick: kernel log saved ($(wc -c < "$dir/kmsg.log") bytes)"
 -			: >> "$dir/coldboot.txt"
--			dmesg | grep 'p2000-coldboot' | while IFS= read -r l; do echo "$l" >> "$dir/coldboot.txt"; done; sync
+-			dmesg | grep 'p2000-coldboot' | boot_mask | while IFS= read -r l; do echo "$l" >> "$dir/coldboot.txt"; done; sync
 -			say "stick: cold-boot register log saved ($(($(wc -l < "$dir/coldboot.txt"))) lines)"
 +			# plugged in while the NAND root runs: the RAM record goes to it
 +			# (diag_hot_save below), not the line-by-line boot logs
@@ -185,8 +187,8 @@
  				# Stop at the first failed write or when the stick leaves the
  				# "running" state: on 2026-11-22 every storage error line was
  				# written back to the failing stick, which caused more errors.
-@@ -358,17 +433,30 @@
- 					echo "$l" >> "$dir/kmsg.log" || break
+@@ -373,17 +448,30 @@
+ 					printf '%s\n' "$l" | boot_mask >> "$dir/kmsg.log" || break
  				done < /proc/kmsg
  				echo "p2000-612: stick logging stopped (write failed or stick not running)" > /dev/kmsg) 2>/dev/null &
 +				say "logging to $d as p2000-diag/run$i"
@@ -221,7 +223,7 @@
  			return 0
  		fi
  	done
-@@ -392,23 +480,36 @@
+@@ -407,23 +495,36 @@
  		say "stick: logging done; remount refused, $dev stays mounted -o sync"
  	fi
  }
@@ -263,7 +265,7 @@
  		read -r net 2>/dev/null < /run/p2000-net.status || net="not finished"
  		say "init quiet at $(uptime_s) s (network status $net, stick ${dir:-not mounted}); p2000.diag=1 keeps the diagnostics"
  		echo "init quiet at $(uptime_s) s: network status $net, stick ${dir:-not mounted}"
-@@ -422,7 +523,9 @@
+@@ -437,7 +538,9 @@
  		# stick. Without a stick root the banner stays the last thing on
  		# the screen.
  		[ -f /newroot/etc/p2000-root ] || no_root_banner
@@ -274,7 +276,7 @@
  		continue
  	fi
  	if [ $((n % 3)) -eq 0 ]; then
-@@ -440,5 +543,6 @@
+@@ -455,5 +558,6 @@
  		if [ ! -f /newroot/etc/p2000-root ] && [ $((n % 15)) -eq 3 ]; then no_root_banner; fi
  		mirror
  	fi

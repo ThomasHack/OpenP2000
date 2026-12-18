@@ -399,14 +399,14 @@ if nand:
         "initramfs /init is initramfs/init + install/init.patch + install/init-nand.patch")
     extra = (("bin/p2000-autostart", "install/p2000-autostart-nand"), ("lib/p2000/p2000-autostart-install.sh", "install/p2000-autostart"),
              ("lib/p2000/nand-root.sh", "install/nand-root.sh"), ("lib/p2000/flash-carry.sh", "install/flash-carry.sh"),
-             ("lib/p2000/diag.sh", "install/diag.sh"), ("lib/p2000/wifi-watch.sh", "install/wifi-watch.sh"),
+             ("lib/p2000/wifi-watch.sh", "install/wifi-watch.sh"),
              ("bin/p2000-state", "install/p2000-state"), ("lib/p2000/addon-root.sh", "install/addon-root.sh"),
              ("bin/p2000-ssh", "install/p2000-ssh"), ("lib/p2000/bootlog.sh", "install/bootlog.sh"),
              ("bin/p2000-bootlog", "install/p2000-bootlog"), ("bin/p2000-wifi-country", "install/p2000-wifi-country"))
 else:
     say(r.returncode == 0 and files.get("init") == rd(pinit), "initramfs /init is initramfs/init + install/init.patch")
     extra = (("bin/p2000-autostart", "install/p2000-autostart"),)
-for f, src in extra + (("lib/p2000/stick-hygiene.sh", "install/stick-hygiene.sh"),
+for f, src in extra + (("lib/p2000/stick-hygiene.sh", "install/stick-hygiene.sh"), ("lib/p2000/diag.sh", "install/diag.sh"),
                ("lib/p2000/p2000-autostart.sh", "initramfs/p2000-autostart"), ("bin/p2000-root", "initramfs/p2000-root"),
                ("bin/hostapd", "install/hostapd-wait"),
                ("lib/p2000/carplay-outer.sh", "rootfs/outer/carplay-outer.sh"), ("lib/p2000/carplay-config.sh", "rootfs/outer/carplay-config.sh")):
@@ -560,7 +560,7 @@ PY
 # ---- init and autostart: shared tests, install init, install steps -------------------
 INIT="$K612/initramfs/init"
 sh -n "$INIT" && sh -n "$K612/initramfs/p2000-autostart" && sh -n "$K612/install/p2000-autostart" && sh -n "$K612/install/hostapd-wait" &&
-  sh -n "$K612/install/stick-hygiene.sh" && ok "init, the shared and the install autostart, hostapd-wait, stick-hygiene parse" || bad "syntax error"
+  sh -n "$K612/install/stick-hygiene.sh" && sh -n "$K612/install/diag.sh" && ok "init, the shared and the install autostart, hostapd-wait, stick-hygiene, diag.sh parse" || bad "syntax error"
 t=$(sh "$K612/initramfs/autostart-test.sh" "$K612/initramfs" 2>&1); rc=$?
 [ "$rc" = 0 ] && printf '%s\n' "$t" | grep -q "^ok: autostart: fresh unit" && ok "shared autostart offline checks pass" ||
   { printf '%s\n' "$t" | grep '^FAIL'; bad "shared autostart offline checks: $rc failed"; }

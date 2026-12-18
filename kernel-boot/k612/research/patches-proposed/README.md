@@ -1,8 +1,8 @@
 # The OpenP2000 fork of LIVI as patches
 
-`openp2000-0001` to `openp2000-0042` are the whole OpenP2000 fork of LIVI
+`openp2000-0001` to `openp2000-0050` are the whole OpenP2000 fork of LIVI
 (https://github.com/f-io/LIVI, by Lasse Heitgres and the LIVI authors, GPL-3.0-or-later)
-as forty-two topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
+as fifty topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
 `git format-patch --zero-commit --no-signature 6f08c8c8` from the fork branch `openp2000/wave2`; do not edit
 them by hand.
 
@@ -55,6 +55,14 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0040 | Failed pages are logged, rate-limited (the first and every 15th), timeouts included |
 | 0041 | A watch on the Wi-Fi leg after `CarPlayStartSession` over Bluetooth: no session after 15 s, the start is sent once more |
 | 0042 | The watch's second window is 60 s; then only the iAP2 link is given up, never for a phone core does not list for reconnecting, never during a call. `LIVI_BT_START_WINDOW_S`, `LIVI_BT_START_DROP_S` (0: off / never give up). Tested offline; the wiring into `run_bluetooth` not end to end |
+| 0043 | An audio stream's ports are bound before its output is waited for |
+| 0044 | The media host stamps each step of an audio stream's answer |
+| 0045 | Core stamps the answer (read, matched, resumed) and, for a long wait, what it cost (CPU, faults, run-queue wait) |
+| 0046 | `LIVI_AUDIO_PREWARM_DELAY_MS` holds the audio prewarms back (unset: unchanged) |
+| 0047 | The media host logs the caps appsrc really carries (CarPlay: avc, au, codec_data) |
+| 0048 | The media host logs the phone's SPS facts |
+| 0049 | Video traces: which element holds a picture, three more start steps |
+| 0050 | `LIVI_H264_COMPLIANCE` sets the decoder's output mode (unset: unchanged; not tried on the decoder) |
 
 Patches 0001 through 0016 correspond to the fork branch `openp2000/main-pr` (2026-12-16): the branches named above with the author address of 0009 and 0010 set to the GitHub noreply address; same tree (`c5396452`).
 

@@ -71,9 +71,13 @@ python3 -I "$K612/branding/make-bootlogo.py" check "$K612/branding/bootlogo.jpg"
 for sym in p2000_tx_gate_store p2000_tx_gate_show pl011_gate_timeout; do
   grep -q " $sym$" "$map" && ok "transmit gate: $sym in the kernel" || bad "transmit gate: $sym missing"
 done
-# Start-up patches: 0017 (Jitter RNG test at first use).
-for n in jitterentropy-kcapi; do
+# Start-up and self-healing patches: 0017 (Jitter RNG test at first use), 0018
+# (the MUSB glue's vbus_off_ms, research/wifi-selfheal-20261218.md).
+for n in jitterentropy-kcapi musb_ark; do
   [ -f "$OUT/w1-$n.log" ] && [ ! -s "$OUT/w1-$n.log" ] && ok "W=1 build of $n.c with its start-up patch: no warnings" || bad "W=1 build of $n.c warned or did not run"
+done
+for sym in vbus_off_ms_store vbus_off_ms_show; do
+  grep -q " $sym$" "$map" && ok "MUSB glue: $sym in the kernel (patch 0018)" || bad "MUSB glue: $sym missing (patch 0018)"
 done
 grep -qx "0 failed" "$OUT/mcu-ready-test.txt" 2>/dev/null && [ "$(grep -c '^ok' "$OUT/mcu-ready-test.txt")" -ge 34 ] &&
   ok "p2000-mcu-ready host test: $(grep -c '^ok' "$OUT/mcu-ready-test.txt") checks pass" || bad "p2000-mcu-ready host test failed or missing"

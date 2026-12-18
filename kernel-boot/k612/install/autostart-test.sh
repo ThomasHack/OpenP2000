@@ -328,6 +328,16 @@ pause() { rec "PAUSE $1"; }'
 [ "$(grep -c '^PAUSE 0.05$' "$U/trace")" = 200 ] && [ "$(st lcd)" = "failed (fb0 is not the LCD driver)" ] && ! grep -q UI_START "$U/trace" &&
 	ok "an LCD that never comes: 200 polls of 0.05 s (10 s, as before), lcd failed, no UI" || bad "LCD never: $(grep -c '^PAUSE' "$U/trace") / $(st lcd)"
 
+# the install main() (with bt_bg_start, bt_join and net_config) does the shared main's steps: the
+# same status steps, the same calls into the services, the outer script and the background parts.
+# A step added to the shared main fails this until the install main has it too.
+steps_in() { sed -n "$2" "$1" | grep -v '^[[:space:]]*#' |
+	grep -oE '(mark [a-z-]+|load_group|audio_start|audio_wait|media_start|media_wait|before_done|write_config|ui_start|lcd_start|settings_show|settings|in_root [a-z0-9-]+ [a-z]+( bt| audio)?|outer [a-z]+|rm -f "\$LIVI_T"|rm -f "\$MODS)' | sort -u; }
+sb=$(steps_in "$K/initramfs/p2000-autostart" '/^main() {/,/^}/p')
+ib=$(steps_in "$K/install/p2000-autostart" '/^bt_bg_start() {/,/^}/p; /^bt_join() {/,/^}/p; /^net_config() {/,/^}/p; /^main() {/,/^}/p')
+[ -n "$sb" ] && [ "$sb" = "$ib" ] && ok "install main() has the shared main's steps ($(printf '%s\n' "$sb" | wc -l | tr -d ' ') kinds), only in another order" ||
+	bad "install main() and the shared main differ in their steps: $(printf '%s\n' "$sb" > "$T/sb"; printf '%s\n' "$ib" > "$T/ib"; diff "$T/sb" "$T/ib" | grep '^[<>]' | tr '\n' ' ')"
+
 # ---- settings without a program per line ----------------------------------------------
 # The same file through the shared settings() and the install one: the same values and messages;
 # the shared one runs tr for each line, the install one none.

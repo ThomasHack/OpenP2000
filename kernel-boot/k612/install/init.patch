@@ -25,7 +25,38 @@
  # - Shows on the panel what the kernel found, then a heartbeat every 6 s while
  #   the system starts.
  # - If kboot passed the unit's carry archive (initrd, unpacked to /carry), it
-@@ -121,6 +139,20 @@
+@@ -49,7 +67,21 @@
+ mirror() { read -r fb0name < /sys/class/graphics/fb0/name 2>/dev/null || fb0name=; [ "$fb0name" = simple ] && [ -c /dev/fb1 ] && dd if=/dev/fb0 of=/dev/fb1 bs=5120 count=480 2>/dev/null; }
+ irqs() { while read -r n c rest; do case "$rest" in *"$1"*) echo "$c"; return;; esac; done < /proc/interrupts; }
+ 
++# What init writes to the stick (kmsg.log, coldboot.txt, snap-*.txt) goes
++# through diag.sh's diag_mask: MAC, IPv4 and IPv6 addresses, SSH key
++# fingerprints, the network name, the pairing id and the phone's USB
++# identifier masked, lines that look like a secret dropped (the same rules as
++# the dump's). Never at the cost of the boot: if diag.sh is missing nothing
++# is written from those sources (never an unmasked line) and init goes on.
++diag_ok=
++[ -f /lib/p2000/diag.sh ] && . /lib/p2000/diag.sh && diag_ok=1
++# boot_prep: the live secrets and the network name for the masking (RAM, 0600)
++boot_prep() { [ "$diag_ok" = 1 ] && { diag_init && diag_secrets; } 2>/dev/null; return 0; }
++# boot_mask: stdin to stdout, masked
++boot_mask() { if [ "$diag_ok" = 1 ]; then diag_mask; else cat > /dev/null; fi; }
++
+ collect() {
++	boot_prep
+ 	{
+ 		echo "== uptime"; cat /proc/uptime
+ 		echo "== version"; cat /proc/version
+@@ -70,7 +102,7 @@
+ 		echo "== platform devices"; ls -l /sys/bus/platform/devices/
+ 		echo "== block"; cat /proc/partitions
+ 		echo "== dmesg"; dmesg
+-	} > "$1" 2>&1
++	} 2>&1 | boot_mask > "$1"
+ }
+ 
+ # Network and SSH from the carry archive. Runs in the background; its own
+@@ -124,6 +156,20 @@
  	say "SSH ready on $addr:22 at $(uptime_s) s (same host key as the stock system)"
  }
  
@@ -46,7 +77,7 @@
  # Keep a reserve of free memory for atomic kernel allocations (the Wi-Fi
  # driver's 32 KiB receive buffers): on 2026-11-22 the page cache from reading
  # the stick left under 8 MiB free and Wi-Fi reception stopped.
-@@ -197,9 +229,9 @@
+@@ -200,9 +246,9 @@
  autostart() {
  	[ -f /newroot/etc/p2000-root ] || return 0
  	for a in $(cat /proc/cmdline); do
@@ -58,7 +89,7 @@
  	say "autostart: starting at $(uptime_s) s (progress in /run/p2000-autostart.status)"
  	(p2000-autostart >> /var/log/p2000-autostart.log 2>&1 < /dev/null &)
  }
-@@ -218,13 +250,62 @@
+@@ -221,13 +267,62 @@
  	say "init goes quiet once the stick root and the network are up (p2000.diag=1 keeps the diagnostics)"
  # /run/p2000-net.status: net_up's exit status once it has finished, or
  # "none"; the main loop waits for it before going quiet.
@@ -128,7 +159,7 @@
  dir=
  dev=
  disk=sda
-@@ -240,6 +321,13 @@
+@@ -243,6 +338,13 @@
  		# sync: a crash after this point still leaves what was written.
  		if mount -t vfat -o sync "$d" /mnt 2>/dev/null; then
  			dev=$d
@@ -142,17 +173,26 @@
  			disk=${d##*/}
  			disk=${disk%%[0-9]*}
  			i=1
-@@ -255,6 +343,9 @@
+@@ -256,19 +358,31 @@
+ 			# One line per write: on 2026-11-22 a 23-byte file reached
+ 			# the stick but a whole-log write never did, so nothing
  			# here depends on a large transfer.
- 			dmesg | while IFS= read -r l; do echo "$l" >> "$dir/kmsg.log"; done; sync
+-			dmesg | while IFS= read -r l; do echo "$l" >> "$dir/kmsg.log"; done; sync
++			boot_prep
++			dmesg | boot_mask | while IFS= read -r l; do echo "$l" >> "$dir/kmsg.log"; done; sync
  			say "stick: kernel log saved ($(wc -c < "$dir/kmsg.log") bytes)"
 +			: >> "$dir/coldboot.txt"
-+			dmesg | grep 'p2000-coldboot' | while IFS= read -r l; do echo "$l" >> "$dir/coldboot.txt"; done; sync
++			dmesg | grep 'p2000-coldboot' | boot_mask | while IFS= read -r l; do echo "$l" >> "$dir/coldboot.txt"; done; sync
 +			say "stick: cold-boot register log saved ($(($(wc -l < "$dir/coldboot.txt"))) lines)"
  			if [ "$diag" = 1 ]; then
  				# Stop at the first failed write or when the stick leaves the
  				# "running" state: on 2026-11-22 every storage error line was
-@@ -266,6 +357,14 @@
+ 				# written back to the failing stick, which caused more errors.
+ 				(while IFS= read -r l; do
+ 					[ "$(stick_state)" = running ] || break
+-					echo "$l" >> "$dir/kmsg.log" || break
++					printf '%s\n' "$l" | boot_mask >> "$dir/kmsg.log" || break
+ 				done < /proc/kmsg
  				echo "p2000-612: stick logging stopped (write failed or stick not running)" > /dev/kmsg) 2>/dev/null &
  			fi
  			say "logging to $d as p2000-diag/run$i"
@@ -167,7 +207,7 @@
  			root_up && autostart
  			return 0
  		fi
-@@ -310,13 +409,16 @@
+@@ -313,13 +427,16 @@
  		read -r net 2>/dev/null < /run/p2000-net.status || net="not finished"
  		say "init quiet at $(uptime_s) s (network status $net, stick ${dir:-not mounted}); p2000.diag=1 keeps the diagnostics"
  		echo "init quiet at $(uptime_s) s: network status $net, stick ${dir:-not mounted}"
@@ -185,7 +225,7 @@
  		sleep 60
  		continue
  	fi
-@@ -328,6 +430,11 @@
+@@ -331,6 +448,11 @@
  		echo "  net: $(tail -n 1 /var/log/net.log 2>/dev/null)"
  		tail -n 3 /var/log/hostapd.log 2>/dev/null | sed 's/^/  ap: /'
  		dmesg | grep -iE 'usb|musb|sd[a-z]|rtw' | tail -n 3 | sed 's/^/  k: /'

@@ -14,21 +14,26 @@
 # p2000-state flash-sync):
 #
 #   history     one line per event, newest last, the last BL_HIST_KEEP kept:
-#                 N KIND at=Ts steps=S usb=U cause=CODE k=KERNEL
+#                 N KIND at=Ts steps=S usb=U cause=CODE [start=E] k=KERNEL
 #               N is the boot number (the last line's number + 1, fixed for
 #               the boot at its first write; a boot that wrote nothing is not
 #               counted). KIND: ok (the access point came up by itself: the
-#               ONLY write of a healthy boot, one appended line of about 60
-#               bytes), noap (not up at the watcher's deadline, or earlier
+#               only write of a healthy boot besides the clock line, one
+#               appended line of about 60 bytes), noap (not up at the watcher's deadline, or earlier
 #               with cause latched: the Wi-Fi chip stopped answering on USB,
 #               the watcher's fast path), recovered,
 #               failed (a recovery round ended without it), gaveup (the
 #               watcher's cap), down (it went away later), radio (up by
 #               every check, but deaf: cause rxerr = the Wi-Fi chip's receive
 #               errors kept rising, deaf = a phone connected over Bluetooth and
-#               nothing joined; the watcher rebinds rtw88 after it). T is the
+#               nothing joined, latched = the chip stopped answering on USB
+#               while the access point was called up; the watcher rebinds
+#               rtw88 after it, or re-binds usb1 with a long VBUS off when
+#               the chip stopped answering on USB). T is the
 #               uptime, S and U the watcher's steps in its current budget
 #               (all, and usb1 re-binds).
+#               clock (the phone set the system clock; the line has
+#               start=UNIXTIME, when this boot began: bl_clock; one per boot).
 #               nosession (the access point is up, but no CarPlay session
 #               started within the watcher's WW_SESSION_S; cause: nophone =
 #               no phone connected over Bluetooth and none joined the access
@@ -57,7 +62,8 @@
 # then the network name's suffix (four digits of the MAC) and SSH key
 # fingerprints are masked too.
 #
-# Write and wear budget. A healthy boot: one append (one 4 KiB data node, one
+# Write and wear budget. A healthy boot: one append, two once the phone set
+# the clock (each one 4 KiB data node, one
 # inode node, flushed by the mount's -o sync: about three 2 KiB pages), and
 # once in BL_HIST_TRIM - BL_HIST_KEEP boots a rewrite of at most 8 KiB. A
 # failed boot: at most BL_BOOT_LINES lines and BL_BOOT_RECS records of at most
@@ -155,7 +161,9 @@ bl_line() (
 	bl_kind=$(printf '%s' "$1" | tr -c -d 'a-z' | cut -c1-12)
 	bl_cause=$(printf '%s' "${5:-}" | tr -c -d 'a-z0-9' | cut -c1-16)
 	bl_k=$(uname -r 2>/dev/null | tr -c -d 'A-Za-z0-9._-' | cut -c1-40)
-	(umask 077; echo "$(bl_boot_n) ${bl_kind:-event} at=$(bl_num "${2:-}")s steps=$(bl_num "${3:-}") usb=$(bl_num "${4:-}") cause=${bl_cause:-none} k=${bl_k:-unknown}" >> "$bl_h") || exit 1
+	# (bl_clock's start=: a Unix time, up to 10 digits)
+	bl_st=; case ${BL_START:-} in '' | *[!0-9]* | ???????????*) ;; *) bl_st=" start=$BL_START" ;; esac
+	(umask 077; echo "$(bl_boot_n) ${bl_kind:-event} at=$(bl_num "${2:-}")s steps=$(bl_num "${3:-}") usb=$(bl_num "${4:-}") cause=${bl_cause:-none}$bl_st k=${bl_k:-unknown}" >> "$bl_h") || exit 1
 	sync
 	bl_l=$(wc -l < "$bl_h" 2>/dev/null); bl_l=$((bl_l + 0))
 	bl_b=$(wc -c < "$bl_h" 2>/dev/null); bl_b=$((bl_b + 0))
@@ -165,6 +173,13 @@ bl_line() (
 	fi
 	exit 0
 )
+
+# bl_clock AT STEPS USB START: one "clock" history line, once the phone has set
+# the system clock (the watcher's ww_clock_note): START is the Unix time this
+# boot began. The unit has no RTC, so this is the only wall time the history
+# has; the next boot's START minus this one's is the time from one start to the
+# next (this boot's run plus the time the unit was off). No record.
+bl_clock() ( BL_START=$4; bl_line clock "$1" "$2" "$3" set )
 
 # ---- the record ---------------------------------------------------------------------
 bl_cat() ( bl_v=; read -r bl_v 2>/dev/null < "$1"; echo "${bl_v:-$2}" )
@@ -221,7 +236,7 @@ bl_state() (
 		echo "bluetoothd is not running"
 	fi
 	echo "== LIVI"
-	for bl_a in 'phone connected' 'active session' 'MFi auth' 'published _airplay'; do
+	for bl_a in 'phone connected' 'active session' 'CarPlayStartSession sent' 'control connection from' 'RECORD (session started)' 'MFi auth' 'published _airplay'; do
 		echo "core log has '$bl_a': $({ cat "$BL_ROOT/tmp/livi-core.log.1" "$BL_ROOT/tmp/livi-core.log"; } 2>/dev/null | grep -a -c "$bl_a")"
 	done
 	echo "== usb (bus-port vendor:product, interface driver)"

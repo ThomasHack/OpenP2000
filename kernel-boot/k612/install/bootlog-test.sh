@@ -83,6 +83,10 @@ hist | tail -n 1 | grep -q '^58 ok ' && ok "bootlog: the boot number is the last
 # arguments are reduced to codes and numbers: nothing free-form reaches the history
 world; run 'bl_line "ok; rm -rf /" "12 34" "x" "" "a b/../c\$(id)" "ignored"'
 [ "$(hist | cut -d' ' -f1-6)" = "1 okrmrf at=0s steps=0 usb=0 cause=abcid" ] && ok "bootlog: history fields are reduced to letters, digits and numbers" || bad "bootlog: sanitising $(hist)"
+# the clock line (bl_clock): start= only for a number of at most 10 digits, never in another line
+world; run 'bl_event ok 15 0 0 ok x; bl_clock 22 1 0 1797570000; bl_clock 30 0 0 "17975$(id)"; bl_clock 31 0 0 17975700001; bl_line down 40 0 0 hostapd'
+[ "$(hist | cut -d' ' -f1-7 | tr '\n' '|')" = "1 ok at=15s steps=0 usb=0 cause=ok k=$(uname -r | tr -c -d 'A-Za-z0-9._-' | cut -c1-40)|1 clock at=22s steps=1 usb=0 cause=set start=1797570000|1 clock at=30s steps=0 usb=0 cause=set k=$(uname -r | tr -c -d 'A-Za-z0-9._-' | cut -c1-40)|1 clock at=31s steps=0 usb=0 cause=set k=$(uname -r | tr -c -d 'A-Za-z0-9._-' | cut -c1-40)|1 down at=40s steps=0 usb=0 cause=hostapd k=$(uname -r | tr -c -d 'A-Za-z0-9._-' | cut -c1-40)|" ] &&
+	[ "$(ls -A "$(D)")" = history ] && ok "bootlog: the clock line carries start= (a Unix time of at most 10 digits, nothing else), no record; other lines have no start=" || bad "bootlog: clock line $(hist | tr '\n' '|')"
 # bounded: 6 lines per boot; over 96 lines the newest 64 are kept
 world; run 'i=0; while [ $i -lt 20 ]; do bl_line down $i 0 0 hostapd; i=$((i + 1)); done'
 [ "$(hist | wc -l)" -eq 6 ] && ok "bootlog: one boot adds at most 6 history lines" || bad "bootlog: lines per boot $(hist | wc -l)"

@@ -802,3 +802,13 @@ LIVI patches 0040 to 0042, masking in the dump. Built by `release/build-release.
 - zImage `d3a52d874af5a1cf648817ada2db7ab09f489059b2d78ff798299cdd5b933a01`
 - rootfs.img `6e27ee1b22ae66ac041d918d35a1163a1975e11a9cfae935f06ce15eb4ef7925`
 - update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`
+
+## 0.5.0-alpha.speedtest7 (2026-12-18, test build, not a release)
+
+speedtest6 plus LIVI patches 0043 to 0050 (audio answer, video traces), the 8 s prewarm delay and
+the masking of init's own files. Built by `release/build-release.sh` from a53907d (branch
+`perf/wave2`, local): exit 0, all gates. **Built, not on the car, not on a stick.**
+
+- zImage `3726eb956c895793a476043af08d65bca6c142ba2488ff511573aff0026f9bb9`
+- rootfs.img `14ae17ed4817d4bc1620bae1754805af03c6895806fa501a91f95515bbe70e8d`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`

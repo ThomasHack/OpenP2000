@@ -822,3 +822,14 @@ preload order) and the last masking rules. Built by `release/build-release.sh` f
 - zImage `8374a52d750cd737d0a0724f0c0f7f9521f08ef936eeda94ffcc53ebe15618dd`
 - rootfs.img `8dc2174b90f636a4ef6307a44ba724c235262ccc8034ab4d2dc4c04757644849`
 - update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`
+
+## 0.5.0-alpha.speedtest9 (2026-12-19, test build, not a release)
+
+speedtest8 plus LIVI patches 0058 to 0061 (Bluetooth adapter first, the audio preload yields to the
+video start, audio prewarms wait for a calm video, first clock syncs 100 ms apart). Built by
+`release/build-release.sh` from 2a04eb2 (branch `perf/wave2`, local): exit 0, all gates, 631 of 688
+PEBs. **Built, not on the car, not on a stick.**
+
+- zImage `8374a52d750cd737d0a0724f0c0f7f9521f08ef936eeda94ffcc53ebe15618dd`
+- rootfs.img `2cc1a279acf95d7daeefaf53f8507f40bf5de9b382d865f7a429d190c0b1ece4`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`

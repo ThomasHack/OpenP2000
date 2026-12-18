@@ -73,6 +73,14 @@ grep -q 'jent_powerup_test' "$S/crypto/jitterentropy-kcapi.c" ||
   (cd "$S" && patch -s -p1 < /k612/patches/0017-crypto-jitterentropy-power-up-test-at-first-use.patch) ||
   die "0017-crypto-jitterentropy-power-up-test-at-first-use.patch does not apply"
 grep -q 'jent_powerup_test' "$S/crypto/jitterentropy-kcapi.c" || die "0017 missing"
+# Wi-Fi self-healing (research/wifi-selfheal-20261218.md), in every install
+# build, applied once like 0017: 0018 gives the MUSB glue a sysfs attribute
+# vbus_off_ms (default 10 = unchanged) that the Wi-Fi watcher raises for its
+# usb1 re-bind only. src/musb_ark.c (part of the pinned spike image) stays as is.
+grep -q 'vbus_off_ms' "$S/drivers/usb/musb/musb_ark.c" ||
+  (cd "$S" && patch -s -p1 < /k612/patches/0018-usb-musb-ark-long-vbus-off-on-request.patch) ||
+  die "0018-usb-musb-ark-long-vbus-off-on-request.patch does not apply"
+grep -q 'vbus_off_ms' "$S/drivers/usb/musb/musb_ark.c" || die "0018 missing"
 # The install device trees (the second includes the first, which includes the spike's).
 cp /k612/ark1668-p2000-spike.dts /k612/ark1668-p2000-install.dts /k612/install/ark1668-p2000-install-mcutx.dts "$S/$D/"
 # The OpenP2000 boot splash the install device tree includes with /incbin/
@@ -413,7 +421,7 @@ make -s -C "$S" O="$O" -j1 drivers/tty/serial/amba-pl011.o > /tmp/pl011.log 2>&1
   { cat /tmp/pl011.log >&2; die "amba-pl011.c does not build"; }
 grep -c 'p2000_tx_gate' "$S/drivers/tty/serial/amba-pl011.c" > $OUTD/pl011-gate-count.txt
 # The start-up patches, the same way (verify: empty logs).
-for f in crypto/jitterentropy-kcapi; do
+for f in crypto/jitterentropy-kcapi drivers/usb/musb/musb_ark; do
   n=${f##*/}
   make -s -C "$S" O="$O" -j1 W=1 $f.o > $OUTD/w1-$n.log 2>&1 || { cat $OUTD/w1-$n.log >&2; die "$f.c does not build"; }
   [ ! -s $OUTD/w1-$n.log ] || { cat $OUTD/w1-$n.log >&2; die "$f.c: W=1 warnings"; }

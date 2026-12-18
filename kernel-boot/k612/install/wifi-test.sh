@@ -23,6 +23,9 @@ ok() { echo "ok: $*"; }
 bad() { echo "FAIL: $*"; fails=$((fails + 1)); }
 rnd() { od -An -N9 -tx1 /dev/urandom | tr -d ' \n'; }
 PASS=fakepass$(rnd) CRED=fakecred$(rnd) HKEY=fakehostkey$(rnd) CFGPASS=fakecfg$(rnd) OTHER=fakeother$(rnd)
+# identifiers that are not secrets but must not reach a dump: an SSH host key fingerprint,
+# the network name's unit suffix, and a network name set by hand
+FPB=Zq$(rnd)+/Ab SFX=$(rnd | cut -c1-4) SSID2=MyCar.$(rnd | cut -c1-6)
 
 # ---- the fake unit -----------------------------------------------------------------------
 USB2=platform/soc/e0400000.usb/musb-hdrc.1.auto/usb2
@@ -465,14 +468,16 @@ grep -n 'mtd\|ubi\|nandwrite\|flash_erase\|p2000-mcu-ready\|/dev/ttyAMA\|gpio/ex
 
 # ---- the RAM record and its dump -------------------------------------------------------------
 world; good; mkdir -p "$R/newroot/tmp" "$R/newroot/root/.config/LIVI" "$R/tmp/openp2000-ui"
+sed "s/^ssid=.*/ssid=$SSID2/" "$R/carry/hostapd.conf" > "$R/k2"; cat "$R/k2" > "$R/carry/hostapd.conf"
 printf '{"wifiSsid":"carplay_eeff","wifiPassword":"%s"}\n' "$CFGPASS" > "$R/newroot/root/.config/LIVI/config.json"
 cp "$R/carry/hostapd.conf" "$R/tmp/hostapd-essential.conf"
-{ echo "net: start at 6.3 s"; echo "net: passphrase check $PASS"; echo "wlan0 192.168.43.1 ok"; } > "$R/logs/net.log"
+{ echo "net: start at 6.3 s"; echo "net: passphrase check $PASS"; echo "wlan0 192.168.43.1 ok"
+	echo "p2000-ssh: SSH ready on 192.168.43.1:22 at 8.43 s (host key: state; login: set; SHA256:$FPB)"; } > "$R/logs/net.log"
 { echo "1.0: wlan0: AP-ENABLED"; echo "2.0: wlan0: AP-STA-CONNECTED aa:bb:cc:dd:ee:ff"; echo "3.0: wpa_passphrase=$PASS"; echo "4.0: psk=$OTHER"; } >> "$R/logs/hostapd.log"
 echo "Child connection from 192.168.43.23:50123" > "$R/logs/dropbear.log"
 { echo "4.5 start 6.12"; echo "25.2 done 0"; } > "$R/run/p2000-autostart.status"
 echo "p2000-autostart: config: written" > "$R/logs/p2000-autostart.log"
-{ echo "core: session from fe80::1c2b:3cff:fe4d:5e6f%wlan0"; echo "core: wifiPassword=$CFGPASS"; echo "helper: secret $OTHER"; echo "core: plain line $CRED"; echo "core: video 30 fps"; } > "$R/newroot/tmp/livi-core.log"
+{ echo "core: session from fe80::1c2b:3cff:fe4d:5e6f%wlan0"; echo "core: network $SSID2 up"; echo "core: wifiPassword=$CFGPASS"; echo "helper: secret $OTHER"; echo "core: plain line $CRED"; echo "core: video 30 fps"; } > "$R/newroot/tmp/livi-core.log"
 echo "ui: started" > "$R/tmp/openp2000-ui/log"
 # the start's timing record, and LIVI's CarPlay identity and pairings (kept in the flash state; never dumped)
 mkdir -p "$R/newroot/run" "$R/newroot/root/.config/LIVI/cp"
@@ -481,7 +486,7 @@ CPPRIV=c0ffee11c0ffee22c0ffee33c0ffee44c0ffee55c0ffee66c0ffee77c0ffee88 CPPEER=f
 printf '{"priv":"%s","pub":"ab","pi":"5b0e6a2c-fake"}' "$CPPRIV" > "$R/newroot/root/.config/LIVI/cp/identity.json"
 printf '{"phone-1":"%s"}' "$CPPEER" > "$R/newroot/root/.config/LIVI/cp/pairings.json"
 mkdir -p "$R/state/diag"; echo "7 noap at=30s steps=0 usb=0 cause=nousb k=6.12.118-install-nand" > "$R/state/diag/history"
-echo "boot 7: noap at 30 s; earlier record line" > "$R/state/diag/rec-7.txt"
+{ echo "boot 7: noap at 30 s; earlier record line"; echo "an old record: ssid carplay_$SFX, SHA256:$FPB, $SSID2"; } > "$R/state/diag/rec-7.txt"
 # a fake /proc for the summary's CPU section (diag_cpu): process 845 is core, 1250 the media host
 pst() { mkdir -p "$R/proc/$1/task/$2"; echo "$2 ($3) S 1 1 1 0 -1 4194560 $7 0 $6 0 $4 $5 0 0 20 0 1 0 100 1000 100 1 1 1 0 0 0 0 0 0 0 0 0 0 17 0 0 0 0 0 0" > "$R/proc/$1/task/$2/stat"; }
 pst 845 845 livi-core 200 100 7 5000; pst 845 850 tokio-rt-worker 300 50 2 100; pst 845 851 "odd (name)" 10 0 0 1
@@ -502,7 +507,9 @@ BL_STATE=$R/state BL_MOUNTS=$R/mounts BL_RUN=$R/run BL_STICK=$R/mnt
 . "$K/install/bootlog.sh"
 diag_up() { echo 77.5; }
 dmesg() { printf '%s\n' "[ 1.35] musb-ark e0400000.usb: host mode (controller reset, VBUS power-cycled)" "[ 8.19] p2000-612: wlan0 up as 192.168.43.1 after 8.16 s" \
-	"[ 12.2] p2000-612: access point started (same network name and passphrase as the stock system)" "[ 12.3] p2000-612: stray $PASS" "[ 12.4] p2000-coldboot: sys +1ec: 0 -> 1" "[ 13.0] wlan0: STA 11:22:33:44:55:66 IEEE 802.11: authenticated"; }
+	"[ 12.2] p2000-612: access point started (same network name and passphrase as the stock system)" "[ 12.3] p2000-612: stray $PASS" "[ 12.4] p2000-coldboot: sys +1ec: 0 -> 1" "[ 13.0] wlan0: STA 11:22:33:44:55:66 IEEE 802.11: authenticated" \
+	"[ 5.09] p2000-612: flash carry: SSH identity from nowhere (none in userdata), access point (ssid carplay_$SFX; passphrase from the flash state), DHCP and Dropbear from our root" \
+	"[ 8.64] p2000-612: ssh: SSH ready on 192.168.43.1:22 at 8.43 s (host key: state; login: set; SHA256:$FPB)" "[ 8.70] p2000-612: access point $SSID2 started"; }
 ps() { echo "  1 root init"; echo "  9 root hostapd -B -t -f /var/log/hostapd.log -P /var/run/hostapd.pid /carry/hostapd.conf"; }
 netstat() { :; }
 ifconfig() { echo "wlan0 Link encap:Ethernet HWaddr 00:E0:4C:12:EE:FF inet addr:192.168.43.1"; }
@@ -513,9 +520,9 @@ diag_save "$R/mnt/p2000-diag/run1" && echo "SAVED \$diag_files"
 EOF
 sh "$T/d.sh" > "$T/dout" 2>&1
 O=$R/mnt/p2000-diag/run1
-leaks() { for kv in "passphrase=$PASS" "credential=$CRED" "hostkey=$HKEY" "config.json=$CFGPASS" "other-psk=$OTHER" "cp-identity=$CPPRIV" "cp-pairing=$CPPEER" "cp-pairing-id=5b0e6a2c-fake"; do
+leaks() { for kv in "fingerprint=$FPB" "ssid-suffix=carplay_$SFX" "ssid=$SSID2" "passphrase=$PASS" "credential=$CRED" "hostkey=$HKEY" "config.json=$CFGPASS" "other-psk=$OTHER" "cp-identity=$CPPRIV" "cp-pairing=$CPPEER" "cp-pairing-id=5b0e6a2c-fake"; do
 	grep -r -q -F -- "${kv#*=}" "$O" 2>/dev/null && printf '%s ' "${kv%%=*}"; done; }
-[ -z "$(leaks)" ] && ok "diag: no planted secret (passphrase, credential, host key, LIVI config password, a psk=) in the dump" ||
+[ -z "$(leaks)" ] && ok "diag: no planted secret (passphrase, credential, host key, LIVI config password, a psk=) and no host key fingerprint or network name in the dump" ||
 	bad "diag: leaked: $(leaks)"
 [ ! -e "$O/hostapd.conf" ] && [ ! -e "$O/config.json" ] && [ ! -e "$O/hostkey" ] && [ ! -e "$O/owner.credential" ] && ! ls "$O" | grep -q carry &&
 	[ ! -e "$R/diag/.secrets" ] && [ ! -e "$R/diag/out" ] && ok "diag: no carry file, credential or config.json copied; the secrets list and staging gone from RAM" || bad "diag: files $(ls -a "$O" "$R/diag" | tr '\n' ' ')"
@@ -527,6 +534,12 @@ grep -q "^12.40 carplay core start$" "$O/boot-times.txt" && grep -q "^9.80 servi
 	ok "diag: the timing record (/run/p2000-boot-times) in boot-times.txt and the summary; no CarPlay identity or pairing file" || bad "diag: boot times $(ls "$O" | tr '\n' ' ')"
 grep -q '^7 noap at=30s ' "$O/bootlog.txt" && grep -q '^== rec-7.txt$' "$O/bootlog.txt" && grep -q 'earlier record line' "$O/bootlog.txt" &&
 	ok "diag: the stick dump carries the flash state's boot history and kept records (bootlog.txt)" || bad "diag: bootlog.txt $(cat "$O/bootlog.txt" 2>&1 | head -5)"
+# the fingerprint and the network names are masked, not dropped, in every file that had them
+grep -q 'SHA256:<fp>' "$O/net.log" && grep -q 'SHA256:<fp>' "$O/kmsg-now.txt" && grep -q 'ssid carplay_<id>;' "$O/kmsg-now.txt" && grep -q 'access point <ssid> started' "$O/kmsg-now.txt" &&
+	grep -q 'SHA256:<fp>' "$O/kmsg-01-deadline-30s.txt" && grep -q 'carplay_<id>' "$O/kmsg-01-deadline-30s.txt" && grep -q 'network <ssid> up' "$O/livi-core.log" &&
+	grep -q 'an old record: ssid carplay_<id>, SHA256:<fp>, <ssid>' "$O/bootlog.txt" && [ ! -e "$R/diag/.ssid" ] &&
+	ok "diag: host key fingerprint, carplay_ suffix and the live network name masked in net.log, the kernel logs, LIVI's log and bootlog.txt; the name list gone from RAM" ||
+	bad "diag: ids $(grep -h -c -e '<fp>' -e '<id>' -e '<ssid>' "$O/net.log" "$O/kmsg-now.txt" "$O/bootlog.txt" 2>&1 | tr '\n' ' ')"
 # the CPU budget in the summary: per process and per thread since the boot, the faults, no command line
 c=$(sed -n '/^== cpu since boot/,/^== mounts/p' "$O/summary.txt")
 printf '%s\n' "$c" | grep -q '^1000 0 500 3000 20 5 40' && printf '%s\n' "$c" | grep -q '^pgmajfault 77$' && ! printf '%s\n' "$c" | grep -q nr_free_pages &&

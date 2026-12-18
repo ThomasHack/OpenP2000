@@ -751,3 +751,19 @@ Second set of start-up changes (`../research/boot-wave2-20261218.md`) on the fir
 Checked in the image itself: the GStreamer registry is there (162,266 B, 37 plugin files, neither
 device plugin named); the UI was linked with the order file (1616 of 1619 sections); the media host
 carries the plugin preloading. Offline before the build: ten script suites, 994 LIVI host tests.
+
+## 0.5.0-alpha.speedtest3 (2026-12-18, test build, not a release)
+
+speedtest2 plus two changes after its start on the car (`../research/boot-wave2-20261218.md`):
+the media host loads the first streams' plugins right after it connects to core, and a record for
+a stick found early is saved no sooner than 45 s of uptime. Built by `release/build-release.sh`
+from 70a9562 (branch `perf/wave2`, local): exit 0, 1,217 s, all gates. Written to the owner's
+stick and read back. **Built, not on the car.** The image was not unpacked for this build.
+
+| File | Bytes | SHA-256 |
+| --- | --- | --- |
+| zImage | 3,652,173 | `01d13bd789332bb05dd081ba8429ad2d3976079d3c6b1848db7f7fd076363d0d` |
+| rootfs.img | 82,575,360 (630 of 688 PEBs) | `99862b89a139d73e9fc0ca90ec606cd1e1fc0cdbb7b53768868c059f892e3cd6` |
+| update | 20 | `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e` |
+
+speedtest2 on the car: faster (first picture 25.3 s of uptime), music played (owner).

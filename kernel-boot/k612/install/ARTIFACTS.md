@@ -780,3 +780,14 @@ Written to the owner's stick and read back. **Built, not on the car.** The image
 | zImage | 3,655,917 | `e76877180971fbe9f22fc916c9e463195ee7d71327a8b980e4b8308d4296fd29` |
 | rootfs.img | 82,575,360 (630 of 688 PEBs) | `880b186e9b336bb9b5e2967ad3c28347499c3637887133095d80c872a3683379` |
 | update | 20 | `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e` |
+
+## 0.5.0-alpha.speedtest5 (2026-12-18, test build, not a release)
+
+speedtest4 plus the third set (`../research/boot-wave3-20261218.md`): Bluetooth's services in the
+background from the start of the autostart, fewer programs before core, LIVI patches 0034 to 0039.
+Built by `release/build-release.sh` from bd12d4f (branch `perf/wave2`, local): exit 0, all gates.
+**Built, not on the car, not on a stick.** The image was not unpacked.
+
+- zImage `eece4e238e95bf34886d3da04f1b5b1f6a97dc960bf5377020c53635ffc57585`
+- rootfs.img `743f1bb05dfc2bc083b5df375f540639adc6c083902dda971f334e9dc9e7843b`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`

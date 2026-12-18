@@ -767,3 +767,16 @@ stick and read back. **Built, not on the car.** The image was not unpacked for t
 | update | 20 | `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e` |
 
 speedtest2 on the car: faster (first picture 25.3 s of uptime), music played (owner).
+
+## 0.5.0-alpha.speedtest4 (2026-12-18, test build, not a release)
+
+speedtest3 plus the Wi-Fi watcher's fast path with a long VBUS off (kernel patch 0018) and audio
+outputs started off the media host's loop (LIVI patches 0032, 0033). Built by
+`release/build-release.sh` from b66c739 (branch `perf/wave2`, local): exit 0, 1,202 s, all gates.
+Written to the owner's stick and read back. **Built, not on the car.** The image was not unpacked.
+
+| File | Bytes | SHA-256 |
+| --- | --- | --- |
+| zImage | 3,655,917 | `e76877180971fbe9f22fc916c9e463195ee7d71327a8b980e4b8308d4296fd29` |
+| rootfs.img | 82,575,360 (630 of 688 PEBs) | `880b186e9b336bb9b5e2967ad3c28347499c3637887133095d80c872a3683379` |
+| update | 20 | `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e` |

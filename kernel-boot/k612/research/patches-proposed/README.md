@@ -1,8 +1,8 @@
 # The OpenP2000 fork of LIVI as patches
 
-`openp2000-0001` to `openp2000-0031` are the whole OpenP2000 fork of LIVI
+`openp2000-0001` to `openp2000-0033` are the whole OpenP2000 fork of LIVI
 (https://github.com/f-io/LIVI, by Lasse Heitgres and the LIVI authors, GPL-3.0-or-later)
-as thirty-one topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
+as thirty-three topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
 `git format-patch --zero-commit --no-signature 6f08c8c8` from the fork branch `openp2000/wave2`; do not edit
 them by hand.
 
@@ -44,6 +44,8 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0029 | UI: per-frame log behind `OPENP2000_FRAME_LOG`, CPU time and page faults in the start-up trace |
 | 0030 | UI link order (`platform/p2000/ui-link-order.ld`, tree `d8194af2`): the code run up to the first frame is linked together, so about half as much is read from NAND before it. Frames are byte-identical to 0.5.0's. Measured offline only (`../ui-first-frame-20261218.md`) |
 | 0031 | The media host starts that plugin loading itself, right after it connects to core. On the car (speedtest2) loading from the control connection took 3.5 s and overlapped the receiver requests; the media audio stream got no answer within 4 s |
+| 0032 | The media host logs each audio stream's answer: ports, time to answer, time the output took |
+| 0033 | Audio outputs are built and started on their own thread; the ports are answered within about 0.25 s, never before both sockets are bound, and packets that arrive meanwhile are held (newest 64) and played first. On the car the first AAC output's start blocked the host's loop for about 5 s (`../audio-answer-20261218.md`). Tested offline |
 
 Patches 0001 through 0016 correspond to the fork branch `openp2000/main-pr` (2026-12-16): the branches named above with the author address of 0009 and 0010 set to the GitHub noreply address; same tree (`c5396452`).
 

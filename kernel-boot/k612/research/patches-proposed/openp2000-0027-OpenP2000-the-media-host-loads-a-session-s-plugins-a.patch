@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 09:19:39 +1100
-Subject: [PATCH 27/31] OpenP2000: the media host loads a session's plugins at
+Subject: [PATCH 27/33] OpenP2000: the media host loads a session's plugins at
  the control connection
 
 With the NAND root's own GStreamer registry (OpenP2000 rootfs-nand

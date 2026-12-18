@@ -1,8 +1,8 @@
 # The OpenP2000 fork of LIVI as patches
 
-`openp2000-0001` to `openp2000-0057` are the whole OpenP2000 fork of LIVI
+`openp2000-0001` to `openp2000-0061` are the whole OpenP2000 fork of LIVI
 (https://github.com/f-io/LIVI, by Lasse Heitgres and the LIVI authors, GPL-3.0-or-later)
-as fifty-seven topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
+as sixty-one topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
 `git format-patch --zero-commit --no-signature 6f08c8c8` from the fork branch `openp2000/wave2`; do not edit
 them by hand.
 
@@ -70,6 +70,10 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0055 | The preload loads the screen's video elements first |
 | 0056 | The first decoded picture is counted by a probe, read through `first_pictures()` |
 | 0057 | The preload loads the configured AAC decoder, not a fixed `faad` |
+| 0058 | The helper starts the Bluetooth adapter first, on its own task (`LIVI_BT_ADAPTER_FIRST`, default on) |
+| 0059 | The audio preload yields to a starting video (`LIVI_GST_PREPARE_YIELD_MS`, 3000; `LIVI_GST_PREPARE_NICE`, 10); the AAC decoder loads first of the audio part |
+| 0060 | Audio prewarms wait for a calm video, one at a time (`LIVI_AUDIO_PREWARM_CALM_MS`, 3000; `LIVI_AUDIO_PREWARM_GAP_MS`, 2000) |
+| 0061 | The first three clock sync requests go out 100 ms apart (`LIVI_TIMESYNC_FAST_FIRST`, default on) |
 
 Patches 0001 through 0016 correspond to the fork branch `openp2000/main-pr` (2026-12-16): the branches named above with the author address of 0009 and 0010 set to the GitHub noreply address; same tree (`c5396452`).
 

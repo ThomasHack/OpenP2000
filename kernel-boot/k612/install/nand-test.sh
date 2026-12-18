@@ -142,7 +142,7 @@ fake; run
 has "MOUNT -t overlay -o lowerdir=$R/r/ro,upperdir=$R/r/rw/upper,workdir=$R/r/rw/work overlay $R/newroot" &&
 	has "MOUNT -t tmpfs -o size=48m,mode=755 tmpfs $R/r/rw" && has "MOUNT -o bind /dev $R/newroot/dev" && has "MOUNT -t tmpfs -o mode=1777 tmpfs $R/newroot/tmp" &&
 	ok "the same RAM overlay and /dev, /proc, /sys, /run, /tmp as the stick root" || bad "overlay commands"
-! has "MOUNT .*rw.*ubiblock\|MOUNT .*ubiblock.*rw" && ok "the squashfs is mounted read-only only" || bad "a read-write mount of the NAND volume"
+! sed "s|$R||g" "$T/out" | grep -q "MOUNT .*rw.*ubiblock\|MOUNT .*ubiblock.*rw" && ok "the squashfs is mounted read-only only" || bad "a read-write mount of the NAND volume"
 ! has SPLASH_CONSOLE && ok "boot splash: the NAND root boot never asks for the console (research/boot-branding.md)" || bad "splash: console asked for: $(grep SPLASH_CONSOLE "$T/out" | head -n 1)"
 
 # each refusal, with a stick root to fall back to (the stick is already there)

@@ -812,3 +812,13 @@ the masking of init's own files. Built by `release/build-release.sh` from a53907
 - zImage `3726eb956c895793a476043af08d65bca6c142ba2488ff511573aff0026f9bb9`
 - rootfs.img `14ae17ed4817d4bc1620bae1754805af03c6895806fa501a91f95515bbe70e8d`
 - update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`
+
+## 0.5.0-alpha.speedtest8 (2026-12-18, test build, not a release)
+
+speedtest7 plus LIVI patches 0051 to 0057 (one more DPB frame, media audio out of the video start,
+preload order) and the last masking rules. Built by `release/build-release.sh` from 8f22854 (branch
+`perf/wave2`, local): exit 0, all gates. **Built, not on the car, not on a stick.**
+
+- zImage `8374a52d750cd737d0a0724f0c0f7f9521f08ef936eeda94ffcc53ebe15618dd`
+- rootfs.img `8dc2174b90f636a4ef6307a44ba724c235262ccc8034ab4d2dc4c04757644849`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`

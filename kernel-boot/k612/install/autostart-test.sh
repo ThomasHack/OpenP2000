@@ -49,7 +49,7 @@ P2000_INSTALL_LIB=1 P2000_AUTOSTART_BASE="$K/initramfs/p2000-autostart" P2000_HY
 . "$K/install/p2000-autostart"
 U="$U"
 ROOT=\$U/root MODS=\$U/mods STATUS=\$U/run/status LOCK=\$U/run/lock SETTINGS=\$U/mnt/p2000-openmmi.conf UI_BIN=/nonexistent
-AUDIO_RC=\$U/run/audio-rc TIMES_LINK=\$U/run/boot-times-link MCU_RC=\$U/run/mcu-rc
+AUDIO_RC=\$U/run/audio-rc BT_RC=\$U/run/bt-rc TIMES_LINK=\$U/run/boot-times-link MCU_RC=\$U/run/mcu-rc
 CORE_LOG=\$U/root/tmp/livi-core.log LIVI_T=\$U/run/livi-t MEDIA_RC=\$U/run/media-rc
 # the shared autostart's background waits (initramfs/autostart-test.sh tests them): 0.3 s per poll
 poll_pause() { echo >> "\$U/run/clock"; }
@@ -97,7 +97,9 @@ last_status() { tail -n 1 "$U/run/status" | cut -d' ' -f2-; }
 # ---- the whole run --------------------------------------------------------------
 fresh; run ""
 [ "$(last_status)" = "done 0" ] && ok "fresh unit: every step, done 0" || { cat "$U/out"; bad "fresh unit: status $(last_status)"; }
-[ "$(sed -n '1,5p' "$U/run/status" | cut -d' ' -f2 | tr '\n' ' ')" = "start update modules mcu-ready lcd " ] &&
+# (the Bluetooth and MFi groups load in the background from right after these: their lines can
+# come anywhere before services-bt, see "Bluetooth's part" below)
+[ "$(cut -d' ' -f2 "$U/run/status" | grep -v -x -e bt -e i2c | sed -n '1,5p' | tr '\n' ' ')" = "start update modules mcu-ready lcd " ] &&
 	ok "status: start, update, modules, mcu-ready, then the shared steps" || bad "status order: $(cut -d' ' -f2 "$U/run/status" | tr '\n' ' ')"
 [ ! -e "$U/mnt/update" ] && [ "$(cat "$U/mnt/update.done")" = "$(printf 'kernel\r')" ] && [ "$(st update)" = "renamed to update.done" ] &&
 	ok "kernel-only update with the running kernel's zImage: renamed to update.done" || bad "update not renamed: $(st update)"
@@ -280,6 +282,74 @@ grep -q "^1.0 audio-wait adapter up after " "$U/run/status" && ok "a session (wi
 b=$(sed -n '/^audio_start() {/,/^}/p' "$K/initramfs/p2000-autostart" | grep -v 'core_log_has')
 i=$(sed -n '/^audio_start() {/,/^}/p' "$K/install/p2000-autostart" | grep -v 'core_log_has')
 [ -n "$b" ] && [ "$b" = "$i" ] && ok "install audio_start() = the shared one but for the trigger" || bad "install audio_start() drifted from the shared one"
+
+# ---- Bluetooth's part from the start, beside the picture (research/boot-wave3-scripts-20261218.md) ----
+# The services' start waits (5 s at most) until LIVI's configuration is written, and the LCD's
+# start waits until the services' start has been asked for: in the shared order (services after
+# the LCD, the UI and the groups, and before the config) both would time out ("LATE").
+BTBG='lcd_start() { w=0; while ! grep -q "^ROOT openp2000-services start bt$" "$U/trace" && [ $w -lt 100 ]; do sleep 0.05; w=$((w + 1)); done
+	if [ $w -lt 100 ]; then rec LCD_START; else rec LCD_START_LATE; fi; : > "$U/state/lcd"; }
+in_root() { rec "ROOT $*"; case "$*" in
+	"openp2000-services start bt") w=0; while [ ! -e "$U/state/config" ] && [ $w -lt 100 ]; do sleep 0.05; w=$((w + 1)); done
+		if [ $w -lt 100 ]; then rec BT_UP; else rec BT_UP_LATE; fi ;;
+	"openp2000-carplay start") : > "$U/state/livi" ;; esac; }'
+steps_of() { cut -d' ' -f2 "$U/run/status" | grep -x -E "$1" | tr '\n' ' ' | sed 's/ $//'; }
+fresh; run "$BTBG"
+! grep -q LATE "$U/trace" && [ "$(steps_of 'ui|config|keys|services-bt|livi')" = "ui config keys services-bt livi" ] &&
+	[ "$(st services-bt)" = ok ] && [ "$(st livi)" = started ] && [ "$(last_status)" = "done 0" ] &&
+	[ "$(grep -n -m1 'autostart services-bt starting in the background' "$U/root/run/p2000-boot-times" | cut -d: -f1)" -lt "$(grep -n -m1 'autostart lcd ' "$U/root/run/p2000-boot-times" | cut -d: -f1)" ] &&
+	ok "Bluetooth's services start before the LCD and run beside it; config and keys while they start; LIVI after services-bt" ||
+	bad "Bluetooth in the background: $(steps_of '.*') / $(grep -E 'LATE|^BT_UP|^LCD' "$U/trace" | tr '\n' ' ')"
+grep -n '' "$U/trace" | grep -E ':(INSMOD kmod/(bt|i2c)/|ROOT openp2000-services start bt$)' | cut -d: -f2- | tr '\n' ' ' | grep -q "^INSMOD kmod/bt/bt-m1.ko INSMOD kmod/bt/bt-m2.ko INSMOD kmod/bt/bt-m3.ko INSMOD kmod/i2c/i2c-m1.ko INSMOD kmod/i2c/i2c-m2.ko INSMOD kmod/i2c/i2c-m3.ko ROOT openp2000-services start bt" &&
+	[ "$(grep -n -m1 '^ROOT openp2000-carplay start$' "$U/trace" | cut -d: -f1)" -gt "$(grep -n -m1 '^BT_UP' "$U/trace" | cut -d: -f1)" ] &&
+	ok "in the background: the Bluetooth group, the MFi group, then the services; core's start only after they are up" ||
+	bad "Bluetooth order: $(tr '\n' '|' < "$U/trace")"
+# the network part not there yet at the UI: the shared order (services-bt and audio, then the wait, config, keys)
+fresh; rm "$U/state/carry"; run 'net_settled() { [ -e "$U/state/netdone" ]; }
+pause() { rec "PAUSE $1"; [ "$(grep -c "^PAUSE" "$U/trace")" -lt 3 ] || : > "$U/state/carry"; }'
+[ "$(steps_of 'services-bt|config|keys|livi')" = "services-bt config keys livi" ] && [ "$(grep -c '^PAUSE 0.2$' "$U/trace")" = 3 ] &&
+	[ "$(st config)" = written ] && [ "$(last_status)" = "done 0" ] &&
+	ok "carry late: services-bt first, then the wait for the network (0.2 s polls), config, keys and LIVI as before" ||
+	bad "carry late: $(steps_of '.*') / $(grep -c '^PAUSE' "$U/trace") pauses"
+# the background part's failures are counted in "done"
+fresh; run 'in_root() { rec "ROOT $*"; case "$*" in "openp2000-services start bt") return 1 ;; "openp2000-carplay start") : > "$U/state/livi" ;; esac; }'
+[ "$(st services-bt)" = failed ] && [ "$(last_status)" = "done 1" ] && ok "services-bt failed: marked as before, counted in done" ||
+	bad "services-bt failure: $(st services-bt) / $(last_status)"
+fresh; rm "$U/img/bt/bt-m2.ko"; run ""
+[ "$(st bt)" = "failed (insmod bt-m2.ko)" ] && [ "$(st i2c)" = loaded ] && [ "$(st services-bt)" = ok ] && [ "$(last_status)" = "done 1" ] &&
+	ok "a Bluetooth module that fails in the background: marked, the MFi group and the services still run, counted in done" ||
+	bad "bt group failure: $(tr '\n' '|' < "$U/run/status")"
+fresh; run 'lcd_start() { rec LCD_START; }
+pause() { rec "PAUSE $1"; [ "$(grep -c "^PAUSE" "$U/trace")" -lt 7 ] || : > "$U/state/lcd"; }'
+[ "$(grep -c '^PAUSE 0.05$' "$U/trace")" = 7 ] && [ "$(grep -c '^PAUSE' "$U/trace")" = 7 ] && [ "$(st lcd)" = started ] &&
+	ok "the LCD's wait polls every 0.05 s" || bad "LCD poll: $(grep '^PAUSE' "$U/trace" | sort | uniq -c | tr '\n' ' ')"
+fresh; run 'lcd_start() { rec LCD_START; }
+pause() { rec "PAUSE $1"; }'
+[ "$(grep -c '^PAUSE 0.05$' "$U/trace")" = 200 ] && [ "$(st lcd)" = "failed (fb0 is not the LCD driver)" ] && ! grep -q UI_START "$U/trace" &&
+	ok "an LCD that never comes: 200 polls of 0.05 s (10 s, as before), lcd failed, no UI" || bad "LCD never: $(grep -c '^PAUSE' "$U/trace") / $(st lcd)"
+
+# ---- settings without a program per line ----------------------------------------------
+# The same file through the shared settings() and the install one: the same values and messages;
+# the shared one runs tr for each line, the install one none.
+printf '# comment\r\nCP_HAND=rhd\r\nCP_DOCK=bo\rttom\r\n\r\nCP_DPI=1234\nCP_SAFE=1,2,3,4\r\nCP_VIEW=1,,2,3\nnot a pair\r\nCP_FOO=1\r\nCP_INPUT=touch\r\r\nCP_UI=0' > "$T/conf"
+settings_with() {
+	P2000_AUTOSTART_LIB=1 P2000_INSTALL_LIB=1 P2000_AUTOSTART_BASE="$K/initramfs/p2000-autostart" P2000_HYGIENE_LIB="$K/install/stick-hygiene.sh" sh -c '
+		. "$1"; TRLOG=$2.tr; tr() { echo TR >> "$TRLOG"; command tr "$@"; }
+		settings "$3"; settings_show' sh "$1" "$T/s-$2" "$T/conf" > "$T/s-$2" 2>&1
+}
+rm -f "$T"/s-*; settings_with "$K/initramfs/p2000-autostart" shared; settings_with "$K/install/p2000-autostart" install
+[ -s "$T/s-shared" ] && cmp -s "$T/s-shared" "$T/s-install" && [ ! -e "$T/s-install.tr" ] && [ "$(grep -c TR "$T/s-shared.tr")" = 11 ] &&
+	grep -q "^CP_HAND=rhd CP_DOCK=bottom CP_DPI=0 CP_SAFE=1,2,3,4 CP_VIEW=0,0,0,0 CP_INPUT=touch CP_UI=0$" "$T/s-install" &&
+	ok "settings: CRs (end and middle), comments, bad values, unknown keys: as the shared one, without a tr per line" ||
+	bad "settings differ: $(diff "$T/s-shared" "$T/s-install" | tr '\n' '|') tr: $(cat "$T/s-install.tr" 2>/dev/null | wc -l)"
+b=$(sed -n '/^settings() {/,/^}/p' "$K/initramfs/p2000-autostart" | grep -v '| tr -d ')
+i=$(sed -n '/^settings() {/,/^}/p' "$K/install/p2000-autostart" | grep -v 'CR_')
+[ -n "$b" ] && [ "$b" = "$i" ] && ok "install settings() = the shared one but for the CR line" || bad "install settings() drifted from the shared one"
+printf 'ark1668_lcdfb\n' > "$T/fbname"
+( P2000_INSTALL_LIB=1 P2000_AUTOSTART_BASE="$K/initramfs/p2000-autostart" P2000_HYGIENE_LIB="$K/install/stick-hygiene.sh"; . "$K/install/p2000-autostart"
+  FB0_NAME=$T/fbname; fb_is_lcd || exit 1; echo simplefb > "$T/fbname"; ! fb_is_lcd || exit 1; FB0_NAME=$T/none; ! fb_is_lcd || exit 1
+  SPLASH=$T/splash; echo splash > "$SPLASH"; [ "$(splash_state)" = splash ] || exit 1; SPLASH=$T/none; [ -z "$(splash_state)" ] ) &&
+	ok "fb_is_lcd and splash_state with the shell's read: LCD / not / no file; splash / no file" || bad "fb_is_lcd or splash_state"
 
 # ---- the shared parts are the shared file ----------------------------------------
 grep -q '^\. "${P2000_AUTOSTART_BASE:-/lib/p2000/p2000-autostart.sh}"$' "$K/install/p2000-autostart" &&

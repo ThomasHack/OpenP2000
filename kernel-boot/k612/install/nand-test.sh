@@ -380,7 +380,7 @@ ROOT_RO="$U/ro" ROOT_SRC="$U/run/root.src"
 . "$K/install/p2000-autostart-nand"
 U="$U"
 ROOT=\$U/root MODS=\$U/mods STATUS=\$U/run/status LOCK=\$U/run/lock SETTINGS=\$U/mnt/p2000-openmmi.conf UI_BIN=/nonexistent
-AUDIO_RC=\$U/run/audio-rc TIMES_LINK=\$U/run/boot-times-link MCU_RC=\$U/run/mcu-rc
+AUDIO_RC=\$U/run/audio-rc BT_RC=\$U/run/bt-rc TIMES_LINK=\$U/run/boot-times-link MCU_RC=\$U/run/mcu-rc
 CORE_LOG=\$U/root/tmp/livi-core.log LIVI_T=\$U/run/livi-t MEDIA_RC=\$U/run/media-rc
 # the shared autostart's background waits (initramfs/autostart-test.sh tests them): 0.3 s per poll
 poll_pause() { echo >> "\$U/run/clock"; }

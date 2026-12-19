@@ -256,7 +256,7 @@ diag_save() {
 	diag_tail "$DIAG_LOGS/p2000-autostart.log" 400 | diag_put autostart.log
 	diag_times | diag_put boot-times.txt
 	diag_tail "$DIAG_LOGS/mcu.log" 200 | diag_put mcu.log
-	diag_tail "$DIAG_TMPROOT/openp2000-ui/log" 200 | diag_put ui.log livi
+	diag_tail "$DIAG_TMPROOT/openp2000-ui/log" 4000 | diag_put ui.log livi
 	{ diag_tail "$DIAG_ROOT/tmp/livi-core.log.1" 200; diag_tail "$DIAG_ROOT/tmp/livi-core.log" 600; } | diag_put livi-core.log livi
 	diag_tail "$DIAG_ROOT/tmp/openp2000-keys.log" 200 | diag_put openp2000-keys.log livi
 	# the media host's own log (livi-gst-host; LIVI makes it new at each host start): [arkfb] lines, and

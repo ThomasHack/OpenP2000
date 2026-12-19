@@ -76,8 +76,19 @@ decoder pipeline anyway.
 
 A registry made on the unit (`GST_REGISTRY=<file>`, copied read-only from /root/.cache after a boot:
 the 171097 B file) names the two plugins with their real features and was accepted without a
-rewrite on the car (carplay-startup.md). It stays valid for any build with the same plugin file
-sizes, because every plugin file gets the base image's fixed time. build.sh now runs
-`gst-registry.sh checkunit` on such a file: a start in the build container may rescan only the
-two device plugins, so a file that does not match the root stops the build. Not measured: the
+rewrite on the car (carplay-startup.md). It records each plugin file's size and
+time, and the time is the image's fixed time, which the release build takes from the commit
+time (SOURCE_DATE_EPOCH). So the file is valid only for a root with the same plugin sizes AND
+the same file time: checked 2026-12-19 on the speedtest11 file (all 39 plugins record
+1797646115, the time of the commit that image was built at); with that time a start in the
+root's own GStreamer rescans only the two device plugins, with the next commit's time it
+rescans every plugin (checkunit refuses it), which on the unit would cost more than no
+registry. build.sh therefore reads the recorded time out of the file (gst-registry-mtime.py)
+and builds the NAND root with `mksquashfs -all-time` set to it (a later commit's files then
+carry the older time; nothing else uses it), and runs `gst-registry.sh checkunit` on the result:
+a start in the build container may rescan only the two device plugins, so a file that does not
+match the root (another plugin size, or any plugin changed) stops the build. The file is kept
+outside the repository (`*.bin` is ignored; the release build takes `GST_REGISTRY=<file>`), is
+made by the image just before, and must be made again whenever a plugin file changes (a new
+Debian snapshot, a GStreamer or FFmpeg change). Not measured: the
 gain on the car (needs the owner to copy the file off the unit and a flash).

@@ -860,3 +860,18 @@ Built by `release/build-release.sh` from 8a84c9e (branch `perf/wave2`, local): e
 - zImage `b4601f80bd3ebcfb46845427ee3848fe60e4cafe85eda01f91c934bbbd46affb`
 - rootfs.img `27f3e1fb9f6c6b220811ea559cbb77e12ce2dfe915a94a56193668f807d0d5ac`
 - update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`
+
+## 0.5.0-alpha.speedtest12 (2026-12-19, test build, not a release)
+
+speedtest11 plus LIVI patches 0073 to 0082: probes for core's stalls, slow handlers and hop times, the
+UI's loop passes; the UI shows the phone at the media host's first-picture mark instead of waiting for
+core; the media audio output's build waits for the start queue to drain; catch-up only on a queue that
+is not draining; a lean UI loop, a pre-rendered spinner and a blank flip. `LIVI_VIDEO_STARTED_ON_PICTURE`
+stays at its default (on). The dump keeps 2000 lines of the core log. The NAND root carries the
+GStreamer registry the unit made (the speedtest11 dump; the build's check against the root passed;
+BUILDINFO names its SHA-256). Built by `release/build-release.sh` from 916c2be (branch `perf/wave2`,
+local): exit 0, all gates, 632 of 688 PEBs, 1383 s. **Built, not on the car, not on a stick.**
+
+- zImage `8ec6933abd9c661d357c24b0fe6b45c03e1a6295354c9396e130397fba7daac5`
+- rootfs.img `75a1c13bf7de627a86300a0594a5010b0bf27f4df0e903c58059cc8a4fadf82c`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`

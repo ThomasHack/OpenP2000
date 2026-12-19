@@ -43,6 +43,14 @@ phone's pairing. Both are now masked.
   fingerprint or `carplay_` value left; remaining long hex is build data (the
   `wens` cert hash, the kmod directory id) and the filter's own text in `ps`.
 
+## Follow-up: UBI image sequence number
+
+- The UBI attach line `ubiN: ... image sequence number: <N>` (kernel log files and
+  `bootlog.txt`; one per attached volume device) is per unit and stable for the
+  user-data and state volumes. `DIAG_ID_RE` now writes `image sequence number: <id>`.
+- Other UBI lines in the record (erase counters, PEB counts, sizes) are wear and
+  layout data, left as they are; the UBIFS volume UUID was already masked.
+
 ## Not changed, listed
 
 - `diag_mask`'s `<addr>` rule also rewrites SCSI addresses (`sd 0:0:0:0:` becomes

@@ -26,7 +26,7 @@ PASS=fakepass$(rnd) CRED=fakecred$(rnd) HKEY=fakehostkey$(rnd) CFGPASS=fakecfg$(
 # identifiers that are not secrets but must not reach a dump: an SSH host key fingerprint,
 # the network name's unit suffix, and a network name set by hand
 # fake pairing id, accessory key, phone USB identifier, USB serial number and pair-verify id, in the real line formats
-PIID=0a1b2c3d-1111-2222-3333-444455556666 PKEY=a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4 USBID=0000FAKE00AB1234CD5678EF USBSER=FAKESERIAL0001 VERID=9e8d7c6b-5555-4444-3333-222211110000 CIDID=1a2b3c4d-9999-8888-7777-666655554444 VOLID=5e6f7a8b-1234-4321-abcd-0123456789ab
+PIID=0a1b2c3d-1111-2222-3333-444455556666 PKEY=a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4 USBID=0000FAKE00AB1234CD5678EF USBSER=FAKESERIAL0001 VERID=9e8d7c6b-5555-4444-3333-222211110000 CIDID=1a2b3c4d-9999-8888-7777-666655554444 VOLID=5e6f7a8b-1234-4321-abcd-0123456789ab SEQID=1234567890
 FPB=Zq$(rnd)+/Ab SFX=$(rnd | cut -c1-4) SSID2=MyCar.$(rnd | cut -c1-6)
 
 # ---- the fake unit -----------------------------------------------------------------------
@@ -618,7 +618,7 @@ diag_up() { echo 77.5; }
 dmesg() { printf '%s\n' "[ 1.35] musb-ark e0400000.usb: host mode (controller reset, VBUS power-cycled)" "[ 8.19] p2000-612: wlan0 up as 192.168.43.1 after 8.16 s" \
 	"[ 12.2] p2000-612: access point started (same network name and passphrase as the stock system)" "[ 12.3] p2000-612: stray $PASS" "[ 12.4] p2000-coldboot: sys +1ec: 0 -> 1" "[ 13.0] wlan0: STA 11:22:33:44:55:66 IEEE 802.11: authenticated" \
 	"[ 5.09] p2000-612: flash carry: SSH identity from nowhere (none in userdata), access point (ssid carplay_$SFX; passphrase from the flash state), DHCP and Dropbear from our root" \
-	"[ 4.1] usb 1-1: SerialNumber: $USBSER" "[ 3.2] UBIFS (ubi0:1): UBIFS: mounted UBI device 0, volume 1, name \"root\"" "[ 3.3] UBIFS (ubi0:1): FS size: 1 bytes; UUID $VOLID, small LPT model" "[ 3.4] bluetoothd: /livi/cp/iap_client/00000000-deca-fade-deca-deafdecacafe registered" "[ 4.2] p2000-612: vpu reg 0x05 = 0x1f, version 6.12.118, uptime 7.25" "[ 8.64] p2000-612: ssh: SSH ready on 192.168.43.1:22 at 8.43 s (host key: state; login: set; SHA256:$FPB)" "[ 8.70] p2000-612: access point $SSID2 started"; }
+	"[ 4.1] usb 1-1: SerialNumber: $USBSER" "[ 3.2] UBIFS (ubi0:1): UBIFS: mounted UBI device 0, volume 1, name \"root\"" "[ 3.3] UBIFS (ubi0:1): FS size: 1 bytes; UUID $VOLID, small LPT model" "[ 3.35] ubi0: max/mean erase counter: 2/1, WL threshold: 4096, image sequence number: $SEQID" "[ 3.4] bluetoothd: /livi/cp/iap_client/00000000-deca-fade-deca-deafdecacafe registered" "[ 4.2] p2000-612: vpu reg 0x05 = 0x1f, version 6.12.118, uptime 7.25" "[ 8.64] p2000-612: ssh: SSH ready on 192.168.43.1:22 at 8.43 s (host key: state; login: set; SHA256:$FPB)" "[ 8.70] p2000-612: access point $SSID2 started"; }
 ps() { echo "  1 root init"; echo "  8 root /usr/bin/avahi-publish-service -f LIVI _airplay._tcp 40431 deviceid=11:22:33:44:55:66 features=0x44540380,0x61 flags=0x4 model=LIVI srcvers=950.7.1 protovers=1.1 pi=$PIID pk=$PKEY"; echo "  9 root hostapd -B -t -f /var/log/hostapd.log -P /var/run/hostapd.pid /carry/hostapd.conf"; }
 netstat() { :; }
 ifconfig() { echo "wlan0 Link encap:Ethernet HWaddr 00:E0:4C:12:EE:FF inet addr:192.168.43.1"; }
@@ -655,8 +655,8 @@ grep -q 'pi=<id> pk=<id>' "$O/summary.txt" && grep -q 'usb_transport_identifier:
 	ok "diag: pairing id (pi=), accessory key (pk=), the phone's USB transport identifier, a USB serial number and the pair-verify id masked, the key names kept (summary, LIVI log, bootlog.txt, kernel log)" ||
 	bad "diag: identifiers: $(grep -r -h -E 'pi=|usb_transport|SerialNumber|verified' "$O" | cut -c1-120 | head -5)"
 grep -q 'opening iAP relay (cid=<id>, mtu 1400)' "$O/livi-core.log" && grep -q 'tunnel up (cid=<id>)' "$O/livi-core.log" && grep -q 'fid='"$CIDID"' mcid='"$CIDID"' kept' "$O/livi-core.log" &&
-	grep -q 'FS size: 1 bytes; UUID <id>, small LPT model' "$O/kmsg-now.txt" && ! grep -r -q "$VOLID" "$O" && grep -q 'iap_client/00000000-deca-fade-deca-deafdecacafe' "$O/kmsg-now.txt" &&
-	ok "diag: connection id (cid=) and the UBIFS volume UUID masked, other keys ending in cid and the fixed iap_client profile path kept" || bad "diag: cid/UUID: $(grep -r -h -E 'cid=|UUID|iap_client' "$O" | cut -c1-120 | head -5)"
+	grep -q 'FS size: 1 bytes; UUID <id>, small LPT model' "$O/kmsg-now.txt" && ! grep -r -q "$VOLID" "$O" && ! grep -r -q "$SEQID" "$O" && grep -q 'WL threshold: 4096, image sequence number: <id>$' "$O/kmsg-now.txt" && grep -q 'iap_client/00000000-deca-fade-deca-deafdecacafe' "$O/kmsg-now.txt" &&
+	ok "diag: connection id (cid=), the UBIFS volume UUID and the UBI image sequence number masked, other keys ending in cid and the fixed iap_client profile path kept" || bad "diag: cid/UUID: $(grep -r -h -E 'cid=|UUID|iap_client' "$O" | cut -c1-120 | head -5)"
 grep -q 'vpu reg 0x05 = 0x1f, version 6.12.118, uptime 7.25' "$O/kmsg-now.txt" && grep -q '^\[08:10:33.000\] \[uptime 22.500\] \[helper\] \[vpu\] reg 0x05 = 0x1f, decoder v6.12.118 ready$' "$O/livi-core.log" &&
 	ok "diag: uptime stamps, register values (0x05, 0x1f) and version strings are not rewritten by the masking" || bad "diag: values damaged: $(grep -r -h -E 'reg 0x05' "$O" | head -3)"
 # the CPU budget in the summary: per process and per thread since the boot, the faults, no command line

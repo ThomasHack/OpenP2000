@@ -586,6 +586,7 @@ echo "p2000-autostart: config: written" > "$R/logs/p2000-autostart.log"
 	echo "[08:10:29.064] [uptime 19.026] [helper] [cp] CarPlayAvailability wired=Some(CarPlayAvailabilityWiredAttributes { available: Some(true), usb_transport_identifier: Some(\"$USBID\") }) wireless=Some(CarPlayAvailabilityWirelessAttributes { available: Some(true), bluetooth_transport_identifier: Some(\"DC:A6:32:00:00:2E\") })"
 	echo "[08:10:32.000] [uptime 21.012] [cp] pair-verify M3->M4, verified $VERID"
 	echo "[08:10:32.100] [uptime 21.100] [cp] opening iAP relay (cid=$CIDID, mtu 1400)"; echo "[08:10:32.200] [uptime 21.200] [cp-sock] tunnel up (cid=$CIDID)"; echo "[08:10:32.300] [uptime 21.300] [cp] fid=$CIDID mcid=$CIDID kept"
+	echo "[08:10:30.000] [uptime 20.000] [helper] [bt] paging 7A:5B:3C:2D:1E:0F first: last session"
 	echo "[08:10:33.000] [uptime 22.500] [helper] [vpu] reg 0x05 = 0x1f, decoder v6.12.118 ready"; } > "$R/newroot/tmp/livi-core.log"
 echo "ui: started" > "$R/tmp/openp2000-ui/log"
 # the start's timing record, and LIVI's CarPlay identity and pairings (kept in the flash state; never dumped)
@@ -682,6 +683,8 @@ grep -q "^saved at 77.5 s, " "$O/done.txt" && grep -q "^SAVED " "$T/dout" && [ "
 	ok "diag: summary, record, kernel logs (3 snapshots kept, DIAG_SNAPS), service and LIVI logs written, done.txt last" || bad "diag: layout $(ls "$O" | tr '\n' ' ') $(cat "$T/dout")"
 ! grep -r -q -E 'aa:bb:cc:dd:ee:ff|11:22:33:44:55:66|00:E0:4C|192\.168\.43\.(1|23)|fe80::1c2b' "$O" && grep -q '<addr>' "$O/hostapd.log" && grep -q '<ip4>' "$O/dropbear.log" &&
 	grep -q '<ip6>' "$O/livi-core.log" && ok "diag: MAC, IPv4 and IPv6 addresses masked (openp2000-carplay's rules)" || bad "diag: addresses: $(grep -r -h -E 'aa:bb|11:22|00:E0|192\.168|fe80' "$O" | head -3)"
+! grep -q -i '7A:5B:3C:2D:1E:0F' "$O/livi-core.log" && grep -q '^\[08:10:30.000\] \[uptime 20.000\] \[helper\] \[bt\] paging <addr> first: last session$' "$O/livi-core.log" &&
+	ok "diag: the Bluetooth address in the helper's '[bt] paging <address> first: last session' line is masked" || bad "diag: bt paging line: $(grep -h 'paging' "$O/livi-core.log" | head -2)"
 grep -q 'access point started (same network name and passphrase' "$O/kmsg-now.txt" && grep -q 'core: video 30 fps' "$O/livi-core.log" &&
 	grep -q 'AP-ENABLED' "$O/hostapd.log" && grep -q 'host mode (controller reset, VBUS power-cycled)' "$O/kmsg-now.txt" &&
 	ok "diag: init's own lines that say 'passphrase' in prose are kept; ordinary log lines kept" || bad "diag: too much dropped"

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 12:07:27 +1100
-Subject: [PATCH 18/82] OpenP2000: pair from the screen, keep a pairing phone,
+Subject: [PATCH 18/86] OpenP2000: pair from the screen, keep a pairing phone,
  unblock SSH
 
 The P2000 UI had no pairing prompt: a phone's pairing request reached core

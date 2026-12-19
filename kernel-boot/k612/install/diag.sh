@@ -257,7 +257,7 @@ diag_save() {
 	diag_times | diag_put boot-times.txt
 	diag_tail "$DIAG_LOGS/mcu.log" 200 | diag_put mcu.log
 	diag_tail "$DIAG_TMPROOT/openp2000-ui/log" 4000 | diag_put ui.log livi
-	{ diag_tail "$DIAG_ROOT/tmp/livi-core.log.1" 400; diag_tail "$DIAG_ROOT/tmp/livi-core.log" 2000; } | diag_put livi-core.log livi
+	{ diag_tail "$DIAG_ROOT/tmp/livi-core.log.1" 1000; diag_tail "$DIAG_ROOT/tmp/livi-core.log" 5000; } | diag_put livi-core.log livi
 	diag_tail "$DIAG_ROOT/tmp/openp2000-keys.log" 200 | diag_put openp2000-keys.log livi
 	# the media host's own log (livi-gst-host; LIVI makes it new at each host start): [arkfb] lines, and
 	# the [vstats] video smoothness lines (a first-picture line per start with the uptime, a summary

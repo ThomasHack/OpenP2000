@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Sat, 19 Dec 2026 11:15:56 +1100
-Subject: [PATCH 64/82] OpenP2000: the helper starts at nice -5 until its
+Subject: [PATCH 64/86] OpenP2000: the helper starts at nice -5 until its
  adapter is up; step lines
 
 On the car (speedtest9, run17) the helper took 1.66 s from core's "starting

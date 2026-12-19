@@ -41,6 +41,8 @@
 # boost is switched off in this test build so the other changes can be measured; its log lines stay.
 # LIVI_GST_PREPARE_AAC_CALM_MS=6000 (fork patch 0062; test build): the AAC decoder preload waits until the first
 # picture is 6 s old so it does not load during the first seconds of video.
+# LIVI_AUDIO_SETTLE_MAX_MS=1000 (fork patch 0074): a media output's build waits for the video start's queue to
+# drain for 1 s at most (the 2.5 s default cap was reached in speedtest12 and not needed).
 # LIVI_DONGLE=0: no CarPlay dongle watcher (the P2000 has its own radio and MFi chip).
 # LIVI_CAMERAS=0: no camera watch (fork patch 0019; older cores ignore it): the reverse camera has
 # its own kernel driver and view, so LIVI never finds one and would list the devices every 3 s.
@@ -220,7 +222,7 @@ start() {
 			env HOME=/root USER=root XDG_RUNTIME_DIR=$RT DBUS_SESSION_BUS_ADDRESS=unix:path=$RT/bus \
 				LIVI_HELPER_BIN="$APP/livi-helperd" LIVI_GST_HOST_BIN="$APP/livi-gst-host" \
 				LIVI_NO_COMPOSITOR=1 LIVI_NO_UI=1 LIVI_GST_SINK=arkfb LIVI_ARKFB_DEVICE=/dev/fb4 \
-				LIVI_AA_WIRELESS=0 LIVI_CP_WIRED=1 LIVI_AUDIO_PREWARM_DELAY_MS=8000 LIVI_HELPER_START_NICE=0 LIVI_GST_PREPARE_AAC_CALM_MS=6000 LIVI_AA_USB=0 LIVI_DONGLE=0 LIVI_CAMERAS=0 LIVI_UPLINK_OPUS_ARGS=complexity=2 LIVI_AUDIO_PREWARM_OPUS_RATES=24000,16000 LIVI_AUDIO_REALTIME_SINK_ARGS=sync=false \
+				LIVI_AA_WIRELESS=0 LIVI_CP_WIRED=1 LIVI_AUDIO_PREWARM_DELAY_MS=8000 LIVI_HELPER_START_NICE=0 LIVI_GST_PREPARE_AAC_CALM_MS=6000 LIVI_AUDIO_SETTLE_MAX_MS=1000 LIVI_AA_USB=0 LIVI_DONGLE=0 LIVI_CAMERAS=0 LIVI_UPLINK_OPUS_ARGS=complexity=2 LIVI_AUDIO_PREWARM_OPUS_RATES=24000,16000 LIVI_AUDIO_REALTIME_SINK_ARGS=sync=false \
 				LIVI_AUDIO_AAC_DECODER=avdec_aac LIVI_AUDIO_SINK_CAPS=audio/x-raw \
 				LIVI_CALL_MIC_HELPER=/usr/local/sbin/openp2000-call-aec LIVI_CALL_MIC_DEVICE=p2000_mic LIVI_CALL_MIC_WAIT_MS=4000 \
 				LIVI_AUDIO_REALTIME_MAX_DELAY_MS=120 LIVI_UPLINK_MAX_DELAY_MS=200 \

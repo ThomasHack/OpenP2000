@@ -306,11 +306,56 @@ grep -n '' "$U/trace" | grep -E ':(INSMOD kmod/(bt|i2c)/|ROOT openp2000-services
 	bad "Bluetooth order: $(tr '\n' '|' < "$U/trace")"
 # the network part not there yet at the UI: the shared order (services-bt and audio, then the wait, config, keys)
 fresh; rm "$U/state/carry"; run 'net_settled() { [ -e "$U/state/netdone" ]; }
-pause() { rec "PAUSE $1"; [ "$(grep -c "^PAUSE" "$U/trace")" -lt 3 ] || : > "$U/state/carry"; }'
+pause() { rec "PAUSE $1"; [ "$(grep -c "^PAUSE 0.2$" "$U/trace")" -lt 3 ] || : > "$U/state/carry"; }'
 [ "$(steps_of 'services-bt|config|keys|livi')" = "services-bt config keys livi" ] && [ "$(grep -c '^PAUSE 0.2$' "$U/trace")" = 3 ] &&
 	[ "$(st config)" = written ] && [ "$(last_status)" = "done 0" ] &&
 	ok "carry late: services-bt first, then the wait for the network (0.2 s polls), config, keys and LIVI as before" ||
 	bad "carry late: $(steps_of '.*') / $(grep -c '^PAUSE' "$U/trace") pauses"
+# CONFIG_DURING_BT: the carry comes while Bluetooth's services still start (they wait, 5 s at
+# most, for the configuration): config and keys then, LIVI after services-bt
+line_of() { grep -n -m1 -x -e "$1" "$U/trace" | cut -d: -f1; }
+BTWAIT='net_settled() { [ -e "$U/state/netdone" ]; }
+in_root() { rec "ROOT $*"; case "$*" in
+	"openp2000-services start bt") w=0; while [ ! -e "$U/state/config" ] && [ $w -lt 100 ]; do sleep 0.05; w=$((w + 1)); done
+		if [ $w -lt 100 ]; then rec BT_UP; else rec BT_UP_LATE; fi ;;
+	"openp2000-carplay start") : > "$U/state/livi" ;; esac; }'
+fresh; rm "$U/state/carry"; run "$BTWAIT"'
+pause() { rec "PAUSE $1"; [ "$(grep -c "^PAUSE 0.1$" "$U/trace")" -lt 2 ] || : > "$U/state/carry"; }'
+! grep -q LATE "$U/trace" && [ "$(steps_of 'services-bt|config|keys|livi')" = "config keys services-bt livi" ] &&
+	[ "$(grep -c '^PAUSE 0.1$' "$U/trace")" -ge 2 ] && [ "$(st config)" = written ] && [ "$(st livi)" = started ] &&
+	[ "$(last_status)" = "done 0" ] && grep -q "^1.0 autostart config while Bluetooth starts$" "$U/root/run/p2000-boot-times" &&
+	[ "$(line_of BT_UP)" -lt "$(line_of 'ROOT openp2000-carplay start')" ] &&
+	ok "carry during Bluetooth's start: config and keys at once (0.1 s polls), services-bt, then LIVI; a boot-times line" ||
+	bad "carry during Bluetooth: $(steps_of '.*') / $(grep -E 'LATE|^BT_UP|^PAUSE|^CONFIG' "$U/trace" | tr '\n' ' ')"
+# ... and wlan0 later still: config during Bluetooth's start, the wait for wlan0 after services-bt
+fresh; rm "$U/state/carry"; : > "$U/state/nowlan"; run "$BTWAIT"'
+pause() { rec "PAUSE $1"; [ "$(grep -c "^PAUSE 0.1$" "$U/trace")" -lt 2 ] || : > "$U/state/carry"; [ "$(grep -c "^PAUSE 0.2$" "$U/trace")" -lt 2 ] || rm -f "$U/state/nowlan"; }'
+! grep -q LATE "$U/trace" && [ "$(steps_of 'services-bt|config|keys|livi')" = "config keys services-bt livi" ] &&
+	[ "$(grep -c '^PAUSE 0.2$' "$U/trace")" = 2 ] && [ "$(line_of CONFIG)" -lt "$(line_of BT_UP)" ] &&
+	[ "$(line_of BT_UP)" -lt "$(line_of 'PAUSE 0.2')" ] && [ "$(line_of 'PAUSE 0.2')" -lt "$(line_of 'ROOT openp2000-carplay start')" ] &&
+	[ "$(st livi)" = started ] && [ "$(last_status)" = "done 0" ] &&
+	ok "carry during Bluetooth's start, wlan0 after it: config first, LIVI only once wlan0 is there (0.2 s polls)" ||
+	bad "wlan0 late: $(steps_of '.*') / $(grep -E 'LATE|^BT_UP|^PAUSE|^CONFIG|carplay' "$U/trace" | tr '\n' ' ')"
+# CONFIG_DURING_BT=0: the shared order even when the carry comes during Bluetooth's start
+fresh; rm "$U/state/carry"; run 'CONFIG_DURING_BT=0
+net_settled() { [ -e "$U/state/netdone" ]; }
+pause() { rec "PAUSE $1"; }
+in_root() { rec "ROOT $*"; case "$*" in
+	"openp2000-services start bt") : > "$U/state/carry"; sleep 0.5; rec BT_UP ;;
+	"openp2000-carplay start") : > "$U/state/livi" ;; esac; }'
+[ "$(steps_of 'services-bt|config|keys|livi')" = "services-bt config keys livi" ] && ! grep -q '^PAUSE 0.1$' "$U/trace" &&
+	[ "$(line_of BT_UP)" -lt "$(line_of CONFIG)" ] && ! grep -q "config while Bluetooth" "$U/root/run/p2000-boot-times" &&
+	[ "$(last_status)" = "done 0" ] &&
+	ok "CONFIG_DURING_BT=0: services-bt, then config and keys, as before" ||
+	bad "CONFIG_DURING_BT=0: $(steps_of '.*') / $(grep -E '^BT_UP|^PAUSE|^CONFIG' "$U/trace" | tr '\n' ' ')"
+# no carry ever and the network start finished during Bluetooth's start: config skipped, no LIVI
+fresh; rm "$U/state/carry"; run 'net_settled() { [ -e "$U/state/netdone" ]; }
+in_root() { rec "ROOT $*"; case "$*" in "openp2000-services start bt") sleep 0.5; rec BT_UP ;; "openp2000-carplay start") : > "$U/state/livi" ;; esac; }
+pause() { rec "PAUSE $1"; [ "$(grep -c "^PAUSE 0.1$" "$U/trace")" -lt 2 ] || : > "$U/state/netdone"; }'
+[ "$(st config)" = "skipped (no access point configuration: no carry archive)" ] && [ "$(st livi)" = "not started" ] &&
+	! grep -q '^CONFIG$\|^ROOT openp2000-carplay start$' "$U/trace" && [ "$(st services-bt)" = ok ] &&
+	ok "network start finished without a carry during Bluetooth's start: config skipped, LIVI not started, as before" ||
+	bad "no carry: $(steps_of '.*') / $(st config) / $(st livi)"
 # the background part's failures are counted in "done"
 fresh; run 'in_root() { rec "ROOT $*"; case "$*" in "openp2000-services start bt") return 1 ;; "openp2000-carplay start") : > "$U/state/livi" ;; esac; }'
 [ "$(st services-bt)" = failed ] && [ "$(last_status)" = "done 1" ] && ok "services-bt failed: marked as before, counted in done" ||

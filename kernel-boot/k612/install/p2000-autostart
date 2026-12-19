@@ -313,12 +313,33 @@ audio_start() {
 #     failures are added to the count. Core still starts only after Bluetooth's services are up.
 #   - when the network part LIVI needs is there already (the carry and wlan0, or init's network
 #     start finished), the configuration and the keys run before that wait, while bluetoothd loads;
-#     otherwise the shared order: services-bt, audio, then the wait for the network, config, keys.
+#     if the carry comes while bluetoothd still loads, they run then and wlan0 is waited for after
+#     services-bt (CONFIG_DURING_BT below); otherwise the shared order: services-bt, audio, then
+#     the wait for the network, config, keys.
 #   - the LCD's wait polls every 0.05 s instead of 0.2 s, 10 s at most as before.
 # The step names, their results, the timeouts and the "done <failed>" count are the shared ones.
 BT_RC=/run/p2000-autostart.bt-rc
 LCD_POLL=0.05 LCD_POLLS=200
 bt_pid=
+# CONFIG_DURING_BT=1 (research/boot-btfirst-scripts-20261219.md): when the network part is not
+# there yet at the UI, LIVI's configuration and the keys still run while Bluetooth's part starts,
+# as soon as the carry (the access point's configuration, all the configuration needs) is there;
+# wlan0 (core reads its address) is then waited for after services-bt, before LIVI's start.
+# On the car (speedtest9 run17) the carry was there by 6.3 s, wlan0 at 7.4 s and services-bt at
+# 8.2 s, and the configuration (0.8 s) and keys (0.14 s) ran only after it: LIVI started at 9.26 s.
+# 0: the shared order (services-bt, then the wait for the network, config, keys).
+CONFIG_DURING_BT=${CONFIG_DURING_BT:-1}
+BT_NET_POLL=0.1 BT_NET_POLLS=300
+# bt_running: Bluetooth's background part has not written its result yet
+bt_running() { [ -n "$bt_pid" ] && [ ! -e "$BT_RC" ]; }
+# config_early: while Bluetooth's part runs, wait (0.1 s polls, 30 s at most) for the carry or
+# init's network start to finish; true when one of them came before Bluetooth's part ended
+config_early() {
+	i=0
+	while bt_running && ! have_passphrase_source && ! net_settled && [ "$i" -lt "$BT_NET_POLLS" ]; do pause "$BT_NET_POLL"; i=$((i + 1)); done
+	bt_running || return 1
+	have_passphrase_source || net_settled
+}
 # bt_bg_start: the groups, then the services, in the background; "<failed marks> <services' exit>" in BT_RC
 bt_bg_start() {
 	rm -f "$BT_RC"
@@ -341,10 +362,15 @@ bt_join() {
 	rm -f "$LIVI_T"
 	audio_start
 }
-# net_config: the shared step 6 (wait for the carry and wlan0, then LIVI's configuration)
-net_config() {
+# net_wait: the shared step 6's wait (the carry and wlan0, or init's network start finished)
+net_wait() {
 	i=0
 	while ! livi_net_ready && ! net_settled && [ "$i" -lt 150 ]; do pause 0.2; i=$((i + 1)); done
+}
+# net_config [now]: the shared step 6 (net_wait, then LIVI's configuration); "now" leaves the
+# wait out (config_early has seen the carry or the network start finished)
+net_config() {
+	[ "${1:-}" = now ] || net_wait
 	livi=go
 	if livi_running && config_present; then mark config "kept (livi-core running)"
 	elif ! have_passphrase_source; then mark config "skipped (no access point configuration: no carry archive)"; livi=no
@@ -387,6 +413,14 @@ main() {
 		net_config
 		outer keys > /dev/null 2>&1 && mark keys ok || mark keys failed
 		bt_join
+	elif [ "$CONFIG_DURING_BT" = 1 ] && config_early; then
+		# the carry (or the network start's end) came while Bluetooth's part still runs
+		{ echo "$(now) autostart config while Bluetooth starts" >> "${TIMES:-$ROOT/run/p2000-boot-times}"; } 2>/dev/null
+		net_config now
+		outer keys > /dev/null 2>&1 && mark keys ok || mark keys failed
+		bt_join
+		# wlan0 for core, as net_config would have waited for it
+		[ "$livi" != go ] || net_wait
 	else
 		bt_join
 		net_config

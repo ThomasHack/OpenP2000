@@ -63,3 +63,21 @@ beyond that the phone's RTSP timeout is unknown. Proposal only.
 (updated = the two device plugins scanned; `rebuilt` or `NO hardware H.264 decoder` is a fault).
 `livi-core.log`: `media host connected, N s after its start` (expect well before 20 s) and
 `media host answered the screen receiver in N ms ... (host connected when asked)`.
+
+## Follow-up 2026-12-19: why GStreamer still takes ~1.8 s with the image registry
+
+Car logs (speedtest7, 8, 9: 1.50 to 2.4 s in 12 starts) all read "registry updated ... (162266 ->
+171097 B)". 162266 B is exactly the registry in the image, all 38 other plugins are accepted
+(no rescan); the 8.8 KB added are the two plugins left out on purpose (v4l2codecs,
+video4linux2), scanned on the unit at every boot and kept in the RAM overlay. So the registry is
+not stale: the 1.8 s is the cost of the design above, in the host's start, before the first
+CarPlay picture. Part of it (libgstvideo, libgudev, libv4l2, libgstcodecs) is read for the
+decoder pipeline anyway.
+
+A registry made on the unit (`GST_REGISTRY=<file>`, copied read-only from /root/.cache after a boot:
+the 171097 B file) names the two plugins with their real features and was accepted without a
+rewrite on the car (carplay-startup.md). It stays valid for any build with the same plugin file
+sizes, because every plugin file gets the base image's fixed time. build.sh now runs
+`gst-registry.sh checkunit` on such a file: a start in the build container may rescan only the
+two device plugins, so a file that does not match the root stops the build. Not measured: the
+gain on the car (needs the owner to copy the file off the unit and a flash).

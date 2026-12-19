@@ -71,5 +71,12 @@ rm -r $R/root/.cache; mv $P/libgstv4l2codecs.so /w/
 $G make $R $T > /tmp/m 2>&1 && bad "make accepted a root without the v4l2codecs dependency" || ok "make refuses when v4l2codecs is not seen with its device dependency: $(cat /tmp/m)"
 mv /w/libgstv4l2codecs.so $P/
 [ ! -e $R/root/.cache/gstreamer-1.0/registry.armv8l.bin ] && ok "nothing kept after the refusal" || bad "a registry was kept after the refusal"
+# checkunit: a registry from a full scan in the root (stands for the unit-made one) matches it; a plugin of another size does not
+rm -rf $R/root/.cache; mkdir -p $R/root/.cache/gstreamer-1.0; touch -d @$T $P/*.so
+gst env GST_REGISTRY=/root/.cache/gstreamer-1.0/registry.armv8l.bin gst-inspect-1.0 --version > /dev/null 2>&1
+$G checkunit $R $T > /tmp/u 2>&1 && ok "checkunit accepts a registry of the root: $(cut -c1-140 /tmp/u)" || bad "checkunit refused: $(cat /tmp/u)"
+cp $P/libgstopus.so /w/opus.keep; printf x >> $P/libgstopus.so
+$G checkunit $R $T > /tmp/u 2>&1 && bad "checkunit accepted a registry for a changed plugin" || ok "checkunit refuses a registry that does not match: $(cut -c1-140 /tmp/u)"
+cp /w/opus.keep $P/libgstopus.so
 echo "gst-registry-test: $pass ok, $fail failed"
 [ "$fail" = 0 ]'

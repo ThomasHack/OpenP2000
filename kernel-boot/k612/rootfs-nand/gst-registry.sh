@@ -23,11 +23,19 @@
 # the same time; the plugin files get it here first so that the registry matches the image.
 # v4l2codecs must be among the plugins left out, or the build stops.
 #
+# checkunit ROOT MTIME: for GST_REGISTRY=<file> (a registry made on the unit, which names the device
+# plugins with their real features and so is accepted as it is on the unit: no rescan, none of the
+# ~1.8 s the image registry costs for those two). Gives the plugin files the image's time, then a
+# start in the container with a copy of the file may rescan only the device plugins (their
+# dependency check differs without the devices); any other plugin loaded means the file does not
+# match this root (size or time), and the build stops instead of shipping a registry that is
+# rescanned at every boot.
+#
 # check: GStreamer started on ROOT with (a copy of) the registry loads exactly the plugins left
 # out and nothing else: the registry is valid for this image. Nothing in ROOT changes.
 set -eu
 die() { echo "gst-registry: $*" >&2; exit 1; }
-[ $# -ge 2 ] || die "usage: gst-registry.sh make ROOT MTIME | check ROOT"
+[ $# -ge 2 ] || die "usage: gst-registry.sh make ROOT MTIME | checkunit ROOT MTIME | check ROOT"
 mode=$1 R=${2%/}
 [ -n "$R" ] && [ -d "$R" ] || die "ROOT must be a directory other than /"
 PD=usr/lib/arm-linux-gnueabihf/gstreamer-1.0
@@ -80,6 +88,25 @@ make)
 	chmod 0700 "$R/root/.cache" "$R/$RD"; chmod 0600 "$reg"
 	echo "gst-registry: /${reg#"$R"/} made ($(wc -c < "$reg") B, $((nfull - $(printf '%s\n' $deps | grep -c .))) plugins; left to the unit: $(echo $deps))"
 	;;
+checkunit)
+	t=$3
+	case $t in '' | *[!0-9]*) die "MTIME is seconds since the epoch" ;; esac
+	find "$R/$PD" "$R/$SD" -exec touch -h -d "@$t" {} +
+	set -- "$R/$RD"/registry.*.bin
+	[ $# = 1 ] && [ -s "$1" ] || die "no single registry in /$RD"
+	reg=$1
+	grep -q "$MUST_OUT" "$reg" || die "the unit-made registry does not name $MUST_OUT"
+	mkdir -p "$R/tmp/gst-registry"
+	cp "$reg" "$R/tmp/gst-registry/check.bin"
+	gst env GST_REGISTRY=/tmp/gst-registry/check.bin GST_DEBUG=GST_PLUGIN_LOADING:5 GST_REGISTRY_FORK=no \
+		gst-inspect-1.0 --version > /dev/null 2> "$R/tmp/gst-registry/check.log" || die "GStreamer start failed"
+	got=$(loaded < "$R/tmp/gst-registry/check.log" | tr '\n' ' ')
+	for p in $got; do
+		case $p in libgstv4l2codecs.so | libgstvideo4linux2.so) ;;
+		*) die "a start with the unit-made registry rescanned $p: the file does not match this root (plugin size or time), it would be rescanned at every boot" ;; esac
+	done
+	echo "gst-registry: /${reg#"$R"/} matches this root (a start in the container scans only: ${got:-none})"
+	;;
 check)
 	set -- "$R/$RD"/registry.*.bin
 	[ $# = 1 ] && [ -s "$1" ] || die "no single registry in /$RD"
@@ -97,5 +124,5 @@ check)
 	done
 	echo "gst-registry: /${reg#"$R"/} valid for this root (a start scans only: $got)"
 	;;
-*) die "usage: gst-registry.sh make ROOT MTIME | check ROOT" ;;
+*) die "usage: gst-registry.sh make ROOT MTIME | checkunit ROOT MTIME | check ROOT" ;;
 esac

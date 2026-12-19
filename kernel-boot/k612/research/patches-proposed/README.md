@@ -1,8 +1,8 @@
 # The OpenP2000 fork of LIVI as patches
 
-`openp2000-0001` to `openp2000-0061` are the whole OpenP2000 fork of LIVI
+`openp2000-0001` to `openp2000-0067` are the whole OpenP2000 fork of LIVI
 (https://github.com/f-io/LIVI, by Lasse Heitgres and the LIVI authors, GPL-3.0-or-later)
-as sixty-one topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
+as sixty-seven topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
 `git format-patch --zero-commit --no-signature 6f08c8c8` from the fork branch `openp2000/wave2`; do not edit
 them by hand.
 
@@ -74,6 +74,12 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0059 | The audio preload yields to a starting video (`LIVI_GST_PREPARE_YIELD_MS`, 3000; `LIVI_GST_PREPARE_NICE`, 10); the AAC decoder loads first of the audio part |
 | 0060 | Audio prewarms wait for a calm video, one at a time (`LIVI_AUDIO_PREWARM_CALM_MS`, 3000; `LIVI_AUDIO_PREWARM_GAP_MS`, 2000) |
 | 0061 | The first three clock sync requests go out 100 ms apart (`LIVI_TIMESYNC_FAST_FIRST`, default on) |
+| 0062 | The audio preload runs at normal priority, never holds up the video start or an audio build, and keeps `avdec_aac` until the picture is up |
+| 0063 | The screen asks the phone for a keyframe after the first picture when the video is behind (`LIVI_VIDEO_CATCHUP`, default on) |
+| 0064 | The helper's start priority (`LIVI_HELPER_START_NICE`, unset: -5; 0: off) and timing lines for its start steps |
+| 0065 | A knob step repaints only the two rows it moves between; no highlight or chevron animation |
+| 0066 | Knob steps that already wait are applied before one frame is drawn |
+| 0067 | The partial-repaint frame fingerprint samples every eighth pixel |
 
 Patches 0001 through 0016 correspond to the fork branch `openp2000/main-pr` (2026-12-16): the branches named above with the author address of 0009 and 0010 set to the GitHub noreply address; same tree (`c5396452`).
 

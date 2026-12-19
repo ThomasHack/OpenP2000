@@ -590,6 +590,9 @@ echo "p2000-autostart: config: written" > "$R/logs/p2000-autostart.log"
 echo "ui: started" > "$R/tmp/openp2000-ui/log"
 # the start's timing record, and LIVI's CarPlay identity and pairings (kept in the flash state; never dumped)
 mkdir -p "$R/newroot/run" "$R/newroot/root/.config/LIVI/cp"
+# the media host's GStreamer registry (binary, with bytes the masking would alter: a drop word, a serial line, NUL, CR)
+mkdir -p "$R/newroot/root/.cache/gstreamer-1.0"
+{ printf 'GstR\000\001\r\n\377\376'; echo "/usr/lib/arm-linux-gnueabihf/gstreamer-1.0/libgstv4l2codecs.so password psk=1 SerialNumber: x v4l2slh264dec"; head -c 3000 /dev/zero; } > "$R/newroot/root/.cache/gstreamer-1.0/registry.armv8l.bin"
 { echo "5.10 autostart lcd started"; echo "9.80 services bluetoothd ready"; echo "12.40 carplay core start"; } > "$R/newroot/run/p2000-boot-times"
 CPPRIV=c0ffee11c0ffee22c0ffee33c0ffee44c0ffee55c0ffee66c0ffee77c0ffee88 CPPEER=feedbeef01feedbeef02feedbeef03feedbeef04feedbeef05feedbeef06feed
 printf '{"priv":"%s","pub":"ab","pi":"5b0e6a2c-fake"}' "$CPPRIV" > "$R/newroot/root/.config/LIVI/cp/identity.json"
@@ -668,6 +671,13 @@ printf '%s\n' "$c" | grep -q '^1000 0 500 3000 20 5 40' && printf '%s\n' "$c" | 
 	printf '%s\n' "$c" | grep -q '^500 0 1 init$' && printf '%s\n' "$c" | grep -q '^30 40 845 livi-core$' &&
 	[ ! -e "$R/diag/.cpu" ] &&
 	ok "diag: the summary has the CPU budget (processes and threads by CPU ticks since boot, major faults, /proc/stat, vmstat), no scratch left" || bad "diag: CPU section: $c"
+RG=$R/newroot/root/.cache/gstreamer-1.0/registry.armv8l.bin
+cmp -s "$RG" "$O/gst-registry.bin" && grep -q "^gst-registry.bin: .*registry.armv8l.bin), $(wc -c < "$RG" | tr -d ' ') bytes, sha256 $(sha256sum < "$RG" | cut -c1-64);" "$O/README.txt" &&
+	ok "diag: the media host's GStreamer registry is in the dump as gst-registry.bin, byte for byte (not masked), with its size and SHA-256 in README.txt" || bad "diag: gst-registry.bin $(ls -l "$O/gst-registry.bin" 2>&1) $(tail -1 "$O/README.txt")"
+# without a registry: no file, no README line, and the dump is complete all the same
+rm -f "$RG"; sed 's#p2000-diag/run1#p2000-diag/run2#' "$T/d.sh" > "$T/d2.sh"; sh "$T/d2.sh" > "$T/dout2" 2>&1
+[ ! -e "$R/mnt/p2000-diag/run2/gst-registry.bin" ] && ! grep -q 'gst-registry' "$R/mnt/p2000-diag/run2/README.txt" && grep -q "^saved at 77.5 s, " "$R/mnt/p2000-diag/run2/done.txt" && grep -q "^SAVED " "$T/dout2" &&
+	ok "diag: without a GStreamer registry the dump has no gst-registry.bin and no README line, and completes" || bad "diag: no-registry dump $(ls "$R/mnt/p2000-diag/run2" 2>&1 | tr '\n' ' ') $(cat "$T/dout2")"
 grep -q "^saved at 77.5 s, " "$O/done.txt" && grep -q "^SAVED " "$T/dout" && [ "$(ls "$O"/kmsg-0*.txt | wc -l)" -eq 3 ] &&
 	ok "diag: summary, record, kernel logs (3 snapshots kept, DIAG_SNAPS), service and LIVI logs written, done.txt last" || bad "diag: layout $(ls "$O" | tr '\n' ' ') $(cat "$T/dout")"
 ! grep -r -q -E 'aa:bb:cc:dd:ee:ff|11:22:33:44:55:66|00:E0:4C|192\.168\.43\.(1|23)|fe80::1c2b' "$O" && grep -q '<addr>' "$O/hostapd.log" && grep -q '<ip4>' "$O/dropbear.log" &&

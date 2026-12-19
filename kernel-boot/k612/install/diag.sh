@@ -19,7 +19,8 @@
 #            /run/p2000-boot-times as boot-times.txt, net.log, hostapd/Dropbear logs, the
 #            Wi-Fi driver's state, USB devices, the LIVI core/key/UI log
 #            tails, the media host's output.log and its [vstats] video lines as
-#            video-stats.txt) into DIR (p2000-diag/runN/ on the stick), done.txt last.
+#            video-stats.txt, and the media host's GStreamer plugin registry as gst-registry.bin, a binary copy
+#            that is not masked) into DIR (p2000-diag/runN/ on the stick), done.txt last.
 #            init calls it when a stick is plugged in after the root is in
 #            use (hot plug, polled every DIAG_POLL_S while quiet), and for a
 #            stick present at start once the autostart is done.
@@ -271,6 +272,20 @@ diag_save() {
 	if type bl_show > /dev/null 2>&1; then bl_show 2>/dev/null | diag_put bootlog.txt; fi
 	diag_secrets_drop
 	echo "P2000 diagnostic record (RAM, masked: no addresses, no secrets). research/wifi-recovery-and-diag.md" > "$dg_o/README.txt"
+	# the media host's GStreamer plugin registry, as the unit made it (HOME=/root, no GST_REGISTRY: the
+	# RAM overlay's root/.cache/gstreamer-1.0/registry.<cpu>.bin, ~170 KB), byte for byte and NOT masked:
+	# it is a binary of plugin file names, sizes, times and feature names (research/hostready-20261218.md,
+	# the unit-made registry build mode); it holds no address, name or serial. Only if there is one, and
+	# at most 1 MiB. The README gets its size and SHA-256.
+	dg_r=
+	for dg_f in "$DIAG_ROOT"/root/.cache/gstreamer-1.0/registry.*.bin; do [ -f "$dg_f" ] && { dg_r=$dg_f; break; }; done
+	if [ -n "$dg_r" ]; then
+		dg_n=$(wc -c < "$dg_r" 2>/dev/null); dg_n=$((dg_n + 0))
+		if [ "$dg_n" -gt 0 ] && [ "$dg_n" -le 1048576 ] && cp "$dg_r" "$dg_o/gst-registry.bin"; then
+			dg_x=$(sha256sum < "$dg_o/gst-registry.bin" 2>/dev/null | cut -c1-64)
+			echo "gst-registry.bin: GStreamer plugin registry (${dg_r##*/}), $dg_n bytes, sha256 ${dg_x:-n/a}; binary copy, not masked" >> "$dg_o/README.txt"
+		fi
+	fi
 	mkdir -p "$dg_d" || { rm -rf "$dg_o"; return 1; }
 	diag_files=0
 	for dg_f in "$dg_o"/*; do

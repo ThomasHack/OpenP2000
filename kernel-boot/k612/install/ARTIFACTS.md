@@ -833,3 +833,15 @@ PEBs. **Built, not on the car, not on a stick.**
 - zImage `8374a52d750cd737d0a0724f0c0f7f9521f08ef936eeda94ffcc53ebe15618dd`
 - rootfs.img `2cc1a279acf95d7daeefaf53f8507f40bf5de9b382d865f7a429d190c0b1ece4`
 - update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`
+
+## 0.5.0-alpha.speedtest10 (2026-12-19, test build, not a release)
+
+speedtest9 plus LIVI patches 0062 to 0067 (audio preload fixed, video catch-up keyframe, helper start
+priority switch with timing lines, cheaper UI list scrolling) and autostart running the configuration
+and keys while Bluetooth starts. The image sets `LIVI_HELPER_START_NICE=0` (the helper's start priority
+boost is off). Built by `release/build-release.sh` from a89f08f (branch `perf/wave2`, local): exit 0, all
+gates, 631 of 688 PEBs. **Built, not on the car, not on a stick.**
+
+- zImage `87f72d98b7cbc42186b1f0fcfa57290ba939d6c55ecdbfa70c13a3800656f8d5`
+- rootfs.img `75429e9055ecce2cf149c0ded6f7c72da311fccfbe1094b9b77b3ef8ff34fe7e`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`

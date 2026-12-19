@@ -875,3 +875,18 @@ local): exit 0, all gates, 632 of 688 PEBs, 1383 s. **Built, not on the car, not
 - zImage `8ec6933abd9c661d357c24b0fe6b45c03e1a6295354c9396e130397fba7daac5`
 - rootfs.img `75a1c13bf7de627a86300a0594a5010b0bf27f4df0e903c58059cc8a4fadf82c`
 - update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`
+
+## 0.5.0-alpha.speedtest13 (2026-12-19, test build, not a release)
+
+speedtest12 plus LIVI patches 0083 to 0086: a task-level poll probe in core and the CarPlay manager,
+pairing and auth-setup step timing, the last session's phone paged first and no paging during a session,
+core leaving an unchanged config alone with start-up timing lines. `LIVI_AUDIO_SETTLE_MAX_MS=1000`; the
+dump keeps 1000 and 5000 lines of core's log. The NAND root carries the unit-made GStreamer registry
+(the speedtest11 dump; BUILDINFO names its SHA-256). Built by `release/build-release.sh` from 2b6a829
+(branch `perf/wave2`, local): exit 0, all gates, 632 of 688 PEBs, 1347 s; the spike kernel passed its
+pin. The zImage differs from speedtest12's because the install kernel embeds `install/diag.sh`, which
+changed. **Built, not on the car, not on a stick.**
+
+- zImage `67dae589e128f29232a862132850d67f397aeb76635ad8dc06a23fc66386270b`
+- rootfs.img `4e17afb3f8fbaf705c6ae478293607c0da5356f9dfcece6fbf1c1523b6c1bf70`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`

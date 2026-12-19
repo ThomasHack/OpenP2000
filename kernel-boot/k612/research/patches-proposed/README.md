@@ -1,8 +1,8 @@
 # The OpenP2000 fork of LIVI as patches
 
-`openp2000-0001` to `openp2000-0067` are the whole OpenP2000 fork of LIVI
+`openp2000-0001` to `openp2000-0072` are the whole OpenP2000 fork of LIVI
 (https://github.com/f-io/LIVI, by Lasse Heitgres and the LIVI authors, GPL-3.0-or-later)
-as sixty-seven topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
+as seventy-two topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
 `git format-patch --zero-commit --no-signature 6f08c8c8` from the fork branch `openp2000/wave2`; do not edit
 them by hand.
 
@@ -80,6 +80,11 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0065 | A knob step repaints only the two rows it moves between; no highlight or chevron animation |
 | 0066 | Knob steps that already wait are applied before one frame is drawn |
 | 0067 | The partial-repaint frame fingerprint samples every eighth pixel |
+| 0068 | The video catch-up asks only on a real queue (`LIVI_VIDEO_CATCHUP_QUEUED` 15, `_LATE_MS` 250, `_PERSIST_MS` 500) and gives the ask up in time |
+| 0069 | The catch-up's keyframe ask carries the host's clock and each hop logs how long it took |
+| 0070 | The screen's started reply waits for the first decoded picture (`LIVI_VIDEO_STARTED_ON_PICTURE`, default on; 1.5 s at most) |
+| 0071 | Each picture's times in a stream's first five seconds (`LIVI_VIDEO_START_TRACE`, default on) |
+| 0072 | The connecting spinner follows the clock; the overlay is hidden in one frame when the projection opens |
 
 Patches 0001 through 0016 correspond to the fork branch `openp2000/main-pr` (2026-12-16): the branches named above with the author address of 0009 and 0010 set to the GitHub noreply address; same tree (`c5396452`).
 

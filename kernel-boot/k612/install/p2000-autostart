@@ -63,6 +63,9 @@ set -u
 P2000_AUTOSTART_LIB=1
 . "${P2000_AUTOSTART_BASE:-/lib/p2000/p2000-autostart.sh}"
 . "${P2000_HYGIENE_LIB:-/lib/p2000/stick-hygiene.sh}"
+# test build (speedtest11): the UI logs one line per drawn frame to its log (/tmp/openp2000-ui/log, RAM;
+# the dump's ui.log). ui_start's subshell passes the variable on. Only drawn frames are logged.
+OPENP2000_FRAME_LOG=1; export OPENP2000_FRAME_LOG
 
 STICK=/mnt
 KMOD_IMG=$STICK/p2000-modules.sqsh

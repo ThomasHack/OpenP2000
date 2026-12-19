@@ -890,3 +890,21 @@ changed. **Built, not on the car, not on a stick.**
 - zImage `67dae589e128f29232a862132850d67f397aeb76635ad8dc06a23fc66386270b`
 - rootfs.img `4e17afb3f8fbaf705c6ae478293607c0da5356f9dfcece6fbf1c1523b6c1bf70`
 - update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`
+
+## 0.5.0-alpha.speedtest14 (2026-12-20, test build, not a release)
+
+speedtest13 plus LIVI patches 0087 to 0092: the UI checks the first-picture mark first and decodes the
+cover on a worker thread; CarPlay control and the media host socket run on their own threads
+(`LIVI_LANES`); fewer publishes and file writes per state change; unused tasks off on the P2000 (car
+bridge, CarPlay radio, Wi-Fi band and channel lists); the audio preload stays paused through the output
+build; the stall probe shows CPU time. The dump has `flash-reads.txt`. The NAND root carries the
+unit-made GStreamer registry (the speedtest11 dump; BUILDINFO names its SHA-256). Built by
+`release/build-release.sh` from e1ed7af (branch `perf/wave2`, local): exit 0, all gates, 632 of 688 PEBs
+(unchanged), 1534 s; the spike kernel passed its pin. The first try stopped at a gate: a check in
+`install/nand-test.sh` flips one byte of random test data to 0x01 and fails when the byte already was
+0x01 (1 in 256); the rerun passed. The zImage differs from speedtest13's because the install kernel
+embeds `install/diag.sh`, which changed. **Built, not on the car, not on a stick.**
+
+- zImage `64d9d50f67f6303d1649910af14679c74ef0967b5ae24116d5663bf039540e41`
+- rootfs.img `738adf39f4ffa91e69521f1cc4f09c85c1c024d55acb4ee48f29265fce09e7f6`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`

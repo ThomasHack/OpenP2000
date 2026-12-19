@@ -379,6 +379,9 @@ docker run --rm --platform linux/arm/v7 -v "$VOL":/w -v "$HERE":/t:ro -e GST_REG
 		sh /t/gst-registry.sh make /w/root "$(cat /w/mkfs-time)"
 		sh /t/gst-registry.sh check /w/root
 		{ echo gst_registry=image; echo "gst_registry_sha256=$(sha256sum < /w/root/root/.cache/gstreamer-1.0/registry.armv8l.bin | cut -d" " -f1)"; } >> /w/root/etc/p2000-root-nand
+	elif [ "$GST_REGISTRY" != none ]; then
+		# a unit-made registry: every plugin but the two device ones must match this root as it is
+		sh /t/gst-registry.sh checkunit /w/root "$(cat /w/mkfs-time)"
 	fi'
 echo "== 3/5 mksquashfs $SQSH_COMP -b $SQSH_BLOCK"
 docker run --rm -v "$VOL":/w -e SQSH_COMP="$SQSH_COMP" -e SQSH_BLOCK="$SQSH_BLOCK" -e STOCK_DIR="$STOCK_DIR" \

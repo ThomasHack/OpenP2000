@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Sat, 19 Dec 2026 08:26:29 +1100
-Subject: [PATCH 59/82] OpenP2000: the audio preload yields to a starting video
+Subject: [PATCH 59/86] OpenP2000: the audio preload yields to a starting video
 
 On the car (2026-12-19, run16) the audio half of the plugin preload ran
 from 17.60 to 20.83 s uptime, through the screen's SETUP at 20.38: the

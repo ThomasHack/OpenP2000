@@ -234,7 +234,6 @@ EOT
 	cat "$pw"
 	cat <<'EOT'
 ",
-  "carPlayMfiI2cBus": 0,
   "carPlayMfiPowerGpio": -1,
   "btAdapter": "hci0",
   "carName": "OpenP2000",

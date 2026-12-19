@@ -69,6 +69,7 @@ cat > "$T/head" << 'EOT'
   "wirelessAaEnabled": false,
   "wifiInterface": "wlan0",
   "wifiPassword": "dummy \"not\\real-0123",
+  "carPlayMfiI2cBus": 0,
   "carPlayMfiPowerGpio": -1,
   "btAdapter": "hci0",
   "carName": "OpenP2000",
@@ -137,8 +138,8 @@ import json, sys
 c = json.load(open(sys.argv[1]))
 want = {"autoConn": False, "appearanceMode": "night", "audioVolume": 0.6, "navVolume": 0.35, "voiceAssistantVolume": 1.0, "callVolume": 0.05, "autoSwitchOnReverse": False}
 bad = [k for k, v in want.items() if c.get(k) != v or type(c.get(k)) is not type(v)]
-sys.exit(1 if bad or c["carPlayDockPosition"] != "side" or c["hand"] != 0 or len(c) != 33 else 0)' "$T/config.json" &&
-		ok "it is JSON: 33 keys, the eight with their values and types, the generated ones as they were" || bad "config.json does not parse as expected"
+sys.exit(1 if bad or c["carPlayDockPosition"] != "side" or c["hand"] != 0 or len(c) != 34 else 0)' "$T/config.json" &&
+		ok "it is JSON: 34 keys, the eight with their values and types, the generated ones as they were" || bad "config.json does not parse as expected"
 else
 	ok "(no python3 here: the JSON reading is skipped)"
 fi
@@ -303,8 +304,8 @@ if command -v python3 > /dev/null 2>&1; then
 import base64, json, sys
 c = json.load(open(sys.argv[1]))
 pics = all(base64.b64decode(c["carplayIcon%d" % n]) == open("%s/carplay-icon-%d.png" % (sys.argv[2], n), "rb").read() for n in (120, 180, 256))
-sys.exit(0 if pics and c["oemName"] == "My car" and len(c) == 30 else 1)' "$T/config.json" "$B" &&
-		ok "it is JSON: 30 keys, the pictures decode to the files byte for byte" || bad "config.json with the button does not parse as expected"
+sys.exit(0 if pics and c["oemName"] == "My car" and len(c) == 31 else 1)' "$T/config.json" "$B" &&
+		ok "it is JSON: 31 keys, the pictures decode to the files byte for byte" || bad "config.json with the button does not parse as expected"
 else
 	ok "(no python3 here: the JSON reading is skipped)"
 fi

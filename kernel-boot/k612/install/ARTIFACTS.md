@@ -845,3 +845,18 @@ gates, 631 of 688 PEBs. **Built, not on the car, not on a stick.**
 - zImage `87f72d98b7cbc42186b1f0fcfa57290ba939d6c55ecdbfa70c13a3800656f8d5`
 - rootfs.img `75429e9055ecce2cf149c0ded6f7c72da311fccfbe1094b9b77b3ef8ff34fe7e`
 - update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`
+
+## 0.5.0-alpha.speedtest11 (2026-12-19, test build, not a release)
+
+speedtest10 plus LIVI patches 0068 to 0072 (catch-up only on a real queue, per-hop keyframe ask
+timestamps, the screen's started reply at the first decoded picture, a per-picture start trace, the
+connecting spinner on the clock and the overlay gone in one frame). The image sets
+`LIVI_GST_PREPARE_AAC_CALM_MS=6000` (the AAC decoder preload waits until the first picture is 6 s old)
+and `OPENP2000_FRAME_LOG=1` for the UI (frame log in ui.log, which the dump now keeps 4000 lines of); the
+dump masks UBI image sequence numbers and copies the unit's GStreamer registry as `gst-registry.bin`.
+Built by `release/build-release.sh` from 8a84c9e (branch `perf/wave2`, local): exit 0, all gates, 631 of
+688 PEBs. **Built, not on the car, not on a stick.**
+
+- zImage `b4601f80bd3ebcfb46845427ee3848fe60e4cafe85eda01f91c934bbbd46affb`
+- rootfs.img `27f3e1fb9f6c6b220811ea559cbb77e12ce2dfe915a94a56193668f807d0d5ac`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`

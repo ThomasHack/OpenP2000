@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 17:05:25 +1100
-Subject: [PATCH 39/86] OpenP2000: the video pipeline logs each step to its
+Subject: [PATCH 39/92] OpenP2000: the video pipeline logs each step to its
  first decoded picture
 
 On the car the screen SETUP is answered in 2 ms and the first picture is on

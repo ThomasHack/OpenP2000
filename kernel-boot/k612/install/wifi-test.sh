@@ -610,7 +610,12 @@ echo "845 (livi-core) S 1 1 1 0 -1 4194560 5101 0 9 0 550 150 25 5 20 0 3 0 100 
 mkdir -p "$R/proc/1/task/1"; echo "1 (init) S 0 1 1 0 -1 4194560 10 0 0 0 30 20 300 200 20 0 1 0 1 1000 100" > "$R/proc/1/stat"
 cp "$R/proc/1/stat" "$R/proc/1/task/1/stat"
 printf 'cpu  1000 0 500 3000 20 5 40 0 0 0\n' > "$R/proc/stat"
-printf 'pgfault 12345\npgmajfault 77\nworkingset_refault_file 0\nnr_free_pages 9\n' > "$R/proc/vmstat"
+printf 'pgfault 12345\npgmajfault 77\npgpgin 4200\npgpgout 90\nworkingset_refault_file 0\nnr_free_pages 9\n' > "$R/proc/vmstat"
+# flash reads (diag_flash): disk counters of the mtd/ubi devices, the MTD and UBI statistics, no other disk
+printf '   8       0 sda 1 0 2 3 4 0 5 6\n  31       6 mtdblock6 120 0 9600 40 0 0 0 0\n 252       0 ubiblock0_0 33 0 2640 12 0 0 0 0\n' > "$R/proc/diskstats"
+mkdir -p "$S/class/mtd/mtd6" "$S/class/ubi/ubi0" "$S/class/ubi/ubi0_0"
+echo 4096 > "$S/class/mtd/mtd6/erasesize"; echo 670 > "$S/class/ubi/ubi0/total_eraseblocks"; echo 2 > "$S/class/ubi/ubi0/bad_peb_count"; echo 17 > "$S/class/ubi/ubi0/max_ec"; echo root > "$S/class/ubi/ubi0_0/name"
+echo "31:6" > "$S/class/mtd/mtd6/dev"
 cat > "$T/d.sh" <<EOF
 R=$R S=$S
 DIAG_PROC=$R/proc
@@ -672,6 +677,15 @@ printf '%s\n' "$c" | grep -q '^1000 0 500 3000 20 5 40' && printf '%s\n' "$c" | 
 	printf '%s\n' "$c" | grep -q '^500 0 1 init$' && printf '%s\n' "$c" | grep -q '^30 40 845 livi-core$' &&
 	[ ! -e "$R/diag/.cpu" ] &&
 	ok "diag: the summary has the CPU budget (processes and threads by CPU ticks since boot, major faults, /proc/stat, vmstat), no scratch left" || bad "diag: CPU section: $c"
+# the flash reads: counters of the NAND devices only, the paging counters, MTD and UBI statistics, the processes by major faults
+f=$O/flash-reads.txt
+grep -q '^== uptime 77.5 s$' "$f" && grep -q '^ *31 *6 mtdblock6 120 0 9600 40' "$f" && grep -q 'ubiblock0_0 33 0 2640' "$f" && ! grep -q ' sda ' "$f" &&
+	grep -q '^pgpgin 4200$' "$f" && grep -q '^pgmajfault 77$' "$f" && ! grep -q '^nr_free_pages' "$f" &&
+	grep -q '^erasesize 4096$' "$f" && grep -q '^bad_peb_count 2$' "$f" && grep -q '^max_ec 17$' "$f" && grep -q '^name root$' "$f" && ! grep -q '^dev ' "$f" &&
+	[ "$(sed -n '/^== processes by major faults/,$p' "$f" | sed -n 2p)" = "845 livi-core 9 550 150" ] &&
+	sed -n '/^== processes by major faults/,$p' "$f" | grep -q '^1 init 0 30 20$' &&
+	ok "diag: flash-reads.txt has the NAND disk counters, paging counters, MTD and UBI statistics and the processes by major faults; no other disk, nothing identifying" ||
+	bad "diag: flash-reads.txt: $(head -30 "$f" 2>&1)"
 RG=$R/newroot/root/.cache/gstreamer-1.0/registry.armv8l.bin
 cmp -s "$RG" "$O/gst-registry.bin" && grep -q "^gst-registry.bin: .*registry.armv8l.bin), $(wc -c < "$RG" | tr -d ' ') bytes, sha256 $(sha256sum < "$RG" | cut -c1-64);" "$O/README.txt" &&
 	ok "diag: the media host's GStreamer registry is in the dump as gst-registry.bin, byte for byte (not masked), with its size and SHA-256 in README.txt" || bad "diag: gst-registry.bin $(ls -l "$O/gst-registry.bin" 2>&1) $(tail -1 "$O/README.txt")"

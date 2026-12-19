@@ -238,6 +238,43 @@ diag_state() {
 	echo "== interrupts"; cat /proc/interrupts 2>/dev/null
 }
 
+# diag_flash: what was read from flash since the boot, in flash-reads.txt (one pass at dump time).
+# The unit's reads of NAND: the disk counters of the mtd, ubi and ubiblock devices (sectors of
+# 512 bytes), the paging counters (pgpgin is in KiB read from block devices), the MTD and UBI
+# statistics the kernel offers, and the processes with the most major faults (a major fault is a
+# page read from storage). Device names, counters and process names only; no addresses or secrets.
+# Every read is guarded: what the kernel lacks is left out.
+diag_flash() {
+	echo "== uptime $(diag_up) s"
+	echo "== diskstats (major minor name reads merged sectors ms writes merged sectors ms ...)"
+	grep -E ' (mtd|ubi|ubiblock)[0-9a-z_]*( |$)' "$DIAG_PROC/diskstats" 2>/dev/null
+	echo "== vmstat"
+	grep -E '^(pgpgin|pgpgout|pgfault|pgmajfault) ' "$DIAG_PROC/vmstat" 2>/dev/null
+	for df_d in "$DIAG_SYS"/class/mtd/mtd6 "$DIAG_SYS"/class/ubi/ubi[0-9]* "$DIAG_SYS"/class/ubi/ubi[0-9]*_[0-9]*; do
+		[ -d "$df_d" ] || continue
+		echo "== ${df_d#$DIAG_SYS/}"
+		for df_f in "$df_d"/*; do
+			[ -f "$df_f" ] && [ -r "$df_f" ] || continue
+			case ${df_f##*/} in uevent|dev|subsystem) continue;; esac
+			read -r df_v 2>/dev/null < "$df_f" && echo "${df_f##*/} $df_v"
+		done
+	done
+	echo "== processes by major faults (pid, name, majflt, utime, stime in ticks of 10 ms), top 25"
+	for df_f in "$DIAG_PROC"/[0-9]*/stat; do
+		read -r df_l 2>/dev/null < "$df_f" || continue
+		echo "$df_l"
+	done | awk '
+	{
+		q = index($0, " ("); if (!q) next
+		pid = substr($0, 1, q - 1); s = substr($0, q + 2)
+		if (!match(s, /\) [A-Za-z] /)) next
+		comm = substr(s, 1, RSTART - 1)
+		nf = split(substr(s, RSTART + RLENGTH), r, " ")
+		if (nf < 12) next
+		printf "%09d %s %s %d %d %d\n", r[9], pid, comm, r[9], r[11], r[12]
+	}' 2>/dev/null | sort -r | sed -n '1,25s/^[0-9]* //p'
+}
+
 # diag_save DIR: everything into DIR (made here), done.txt last. Sets diag_files.
 diag_save() {
 	dg_d=$1
@@ -255,6 +292,7 @@ diag_save() {
 	diag_tail "$DIAG_LOGS/dropbear.log" 200 | diag_put dropbear.log
 	diag_tail "$DIAG_LOGS/p2000-autostart.log" 400 | diag_put autostart.log
 	diag_times | diag_put boot-times.txt
+	diag_flash 2>&1 | diag_put flash-reads.txt
 	diag_tail "$DIAG_LOGS/mcu.log" 200 | diag_put mcu.log
 	diag_tail "$DIAG_TMPROOT/openp2000-ui/log" 4000 | diag_put ui.log livi
 	{ diag_tail "$DIAG_ROOT/tmp/livi-core.log.1" 1000; diag_tail "$DIAG_ROOT/tmp/livi-core.log" 5000; } | diag_put livi-core.log livi

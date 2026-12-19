@@ -1,8 +1,8 @@
 # The OpenP2000 fork of LIVI as patches
 
-`openp2000-0001` to `openp2000-0072` are the whole OpenP2000 fork of LIVI
+`openp2000-0001` to `openp2000-0082` are the whole OpenP2000 fork of LIVI
 (https://github.com/f-io/LIVI, by Lasse Heitgres and the LIVI authors, GPL-3.0-or-later)
-as seventy-two topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
+as eighty-two topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
 `git format-patch --zero-commit --no-signature 6f08c8c8` from the fork branch `openp2000/wave2`; do not edit
 them by hand.
 
@@ -85,6 +85,16 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0070 | The screen's started reply waits for the first decoded picture (`LIVI_VIDEO_STARTED_ON_PICTURE`, default on; 1.5 s at most) |
 | 0071 | Each picture's times in a stream's first five seconds (`LIVI_VIDEO_START_TRACE`, default on) |
 | 0072 | The connecting spinner follows the clock; the overlay is hidden in one frame when the projection opens |
+| 0073 | The catch-up asks only for a queue that is not draining, and not in the first 5 s (`LIVI_VIDEO_CATCHUP_SETTLE_MS`) |
+| 0074 | A media audio output's build waits for the video start's queue to drain (`LIVI_AUDIO_SETTLE`, default on) |
+| 0075 | Core reports stalls of its runtime and what its threads did (`LIVI_STALL_PROBE`, default on) |
+| 0076 | Core names a handler that holds its loop for 200 ms or more |
+| 0077 | "Screen started" says how long each hop to core took |
+| 0078 | The UI uncovers the first picture at the host's mark, not core's word (`LIVI_PICTURE_MARK`, default on) |
+| 0079 | The frame log names a late or slow loop pass and a long quiet |
+| 0080 | The `--core` loop builds no status and writes no state.json per frame |
+| 0081 | The connecting spinner is one picture a step |
+| 0082 | The flip to the phone's picture draws no full-screen frame |
 
 Patches 0001 through 0016 correspond to the fork branch `openp2000/main-pr` (2026-12-16): the branches named above with the author address of 0009 and 0010 set to the GitHub noreply address; same tree (`c5396452`).
 

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 19:40:25 +1100
-Subject: [PATCH 45/72] OpenP2000: core stamps the audio stream's answer and
+Subject: [PATCH 45/82] OpenP2000: core stamps the audio stream's answer and
  what the wait cost
 
 On the car the media audio stream's answer reached core's handler about

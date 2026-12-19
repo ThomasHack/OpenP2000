@@ -44,6 +44,13 @@
 #   RELEASE_FFSLIM_REUSE=0  build the slim FFmpeg even when the cache has it for this key.
 #   RELEASE_IMAGE_CACHE=<dir>  keep `docker save` archives of the build images there, keyed by
 #        their Dockerfile, and load them instead of building (CI uses this; off by default).
+#   GST_REGISTRY=<file>  a GStreamer plugin registry made ON A UNIT by the previous image (default: the
+#        registry made in the build, without the two device plugins). The NAND root then carries
+#        that file (rootfs-nand/build.sh) and every file in it gets the time the registry records
+#        for the plugins, so the unit does not rescan at boot; the build stops if the file does not
+#        match the root's plugin files. The file stays outside the repository; its SHA-256 goes
+#        into BUILDINFO. The NAND root is rebuilt in every run (nothing of it is cached), so the
+#        cache key needs no part for it.
 # Nothing here touches a unit.
 # (The whole script is one { ... } block: the shell reads all of it before it starts, so an edit
 # to this file during a build does not change the running build.)
@@ -56,6 +63,7 @@ SHORT=$(git -C "$REPO" rev-parse --short=8 HEAD)
 WORK=${RELEASE_WORK:-$REPO/release/work}
 OUT=${RELEASE_OUT:-$REPO/release/out}
 CACHE=${RELEASE_CACHE:-$REPO/release/cache}
+GSTREG=${GST_REGISTRY:-image}
 IMGCACHE=${RELEASE_IMAGE_CACHE:-}
 SOURCE_URL=https://github.com/gozmanyoni/OpenP2000
 # The LIVI upstream commit the patch series applies to (patches-proposed/README.md) and the
@@ -109,6 +117,12 @@ pin() {	# pin FILE VAR: the default of VAR=... or VAR=${ANY:-...} in FILE
 for c in docker git curl make python3; do command -v "$c" >/dev/null || die "$c is needed"; done
 [ -z "$(git -C "$REPO" status --porcelain --untracked-files=no)" ] ||
 	echo "build-release: NOTE: the checkout has uncommitted changes; they are NOT in this build (it builds $SHORT)" >&2
+case $GSTREG in
+image) ;;
+none) die "GST_REGISTRY=none is not a release setting (release images have a registry)" ;;
+*) [ -s "$GSTREG" ] || die "GST_REGISTRY $GSTREG is missing or empty"
+	GSTREG=$(cd "$(dirname "$GSTREG")" && pwd)/$(basename "$GSTREG") ;;
+esac
 VERSION=$(git -C "$REPO" show "$COMMIT:VERSION" | tr -d ' \r\n')
 STAGE=$(git -C "$REPO" show "$COMMIT:release/STAGE" 2>/dev/null | tr -d ' \r\n' || true)
 printf '%s' "$VERSION" | grep -qx '[0-9]*\.[0-9]*\.[0-9]*' || die "VERSION is not X.Y.Z: $VERSION"
@@ -323,7 +337,7 @@ NO=$WORK/rootfs-nand
 run nand-root env -u AP_PASSPHRASE_FILE -u OTA_PUBKEY -u OTA_VERSION -u STOCK_ZIP -u SETTINGS -u UPDATE_REMOVED \
 	OUT="$NO" SRC_SQSH="$ROOT" SRC_SHA256="$(sha "$ROOT")" \
 	KMOD_SQSH="$B/install/p2000-modules.sqsh" KMOD_TAR="$B/install/nand/p2000-kmod-nand.tar" \
-	DROPBEAR="$DROPBEAR" CARRY_FILES=1 AP_PASSPHRASE_FILE=none GST_REGISTRY=image \
+	DROPBEAR="$DROPBEAR" CARRY_FILES=1 AP_PASSPHRASE_FILE=none GST_REGISTRY="$GSTREG" \
 	MCU_READY=1 STATE_FLASH=1 DSP_EQ=1 CHECK_INSIDE=1 OPENP2000_BINS="$LA/openp2000-app" \
 	OPENP2000_VERSION="$FULL" OPENP2000_BUILD_SHA="$COMMIT" sh "$K/rootfs-nand/build.sh"
 # check-inside compared the image's LIVI binaries with this build's (OPENP2000_BINS above)
@@ -362,7 +376,8 @@ fw() { echo "$(sha "$B/dl/$1")  $1"; }
 	echo "commit date         $(git -C "$REPO" log -1 --format=%cI "$COMMIT") (SOURCE_DATE_EPOCH $EPOCH)"
 	echo "built by            release/build-release.sh"
 	echo "image flags         MCU_READY=1 STATE_FLASH=1 DSP_EQ=1; no access point passphrase (made on each unit);"
-	echo "                    GStreamer registry made in the build (GST_REGISTRY=image); wired CarPlay on (LIVI_CP_WIRED=1, release/check-wired.sh)"
+	if [ "$GSTREG" = image ]; then gstdesc="made in the build (GST_REGISTRY=image)"; else gstdesc="made on a unit, sha256 $(sha "$GSTREG")"; fi
+	echo "                    GStreamer registry $gstdesc; wired CarPlay on (LIVI_CP_WIRED=1, release/check-wired.sh)"
 	echo
 	echo "[LIVI]"
 	echo "upstream            $LIVI_URL $LIVI_COMMIT"

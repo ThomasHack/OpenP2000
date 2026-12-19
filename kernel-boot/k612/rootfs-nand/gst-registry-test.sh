@@ -78,5 +78,15 @@ $G checkunit $R $T > /tmp/u 2>&1 && ok "checkunit accepts a registry of the root
 cp $P/libgstopus.so /w/opus.keep; printf x >> $P/libgstopus.so
 $G checkunit $R $T > /tmp/u 2>&1 && bad "checkunit accepted a registry for a changed plugin" || ok "checkunit refuses a registry that does not match: $(cut -c1-140 /tmp/u)"
 cp /w/opus.keep $P/libgstopus.so
+# the staleness risk: the registry records the plugin file time of the image that made it. A root whose files
+# carry another time (a later commit) must be refused by checkunit; build.sh then gives the files the recorded time
+$G checkunit $R $((T + 1)) > /tmp/u 2>&1 && bad "checkunit accepted a root whose plugin time differs from the registry" || ok "checkunit refuses a root with another file time than the registry records: $(cut -c1-110 /tmp/u)"
+$G checkunit $R $T > /tmp/u 2>&1 && ok "checkunit accepts the recorded time again" || bad "checkunit refused the recorded time: $(cat /tmp/u)"
+cp $REG /w/unitlike.bin
 echo "gst-registry-test: $pass ok, $fail failed"
-[ "$fail" = 0 ]'
+[ "$fail" = 0 ]' || armfail=1
+# gst-registry-mtime.py reads the file time out of a registry (here one made in the root, standing for the unit-made one)
+mt=$(docker run --rm -v "$VOL":/w -v "$HERE":/t:ro "$TOOLS" python3 -I /t/gst-registry-mtime.py /w/unitlike.bin 2>&1) || mt="error: $mt"
+want=$(docker run --rm -v "$VOL":/w "$TOOLS" cat /w/mkfs-time)
+if [ "$mt" = "$want" ]; then echo "ok   gst-registry-mtime.py finds the recorded file time $mt"; else echo "FAIL gst-registry-mtime.py: $mt, expected $want"; armfail=1; fi
+[ "${armfail:-0}" = 0 ]

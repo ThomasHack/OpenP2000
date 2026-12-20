@@ -176,7 +176,17 @@ echo "   the ARK ALSA nodes are moved aside to test the PipeWire trio on its own
 S=/usr/local/sbin/openp2000-services
 mv /etc/pipewire/pipewire.conf.d/50-p2000-ark.conf /tmp/50-p2000-ark.conf.aside
 rm -f /run/p2000-boot-times
+mid0=$(wc -c < /etc/machine-id 2>/dev/null || echo none)
 $S start bt > /tmp/svc-bt.out 2>&1 && ok "openp2000-services start bt" || { cat /tmp/svc-bt.out; bad "openp2000-services start bt"; }
+# the stamps read the uptime with the shell's own read (no cut): each line starts with it
+grep -v -E '^[0-9]+\.[0-9]+ services ' /run/p2000-boot-times | grep -q . && bad "timing lines without an uptime: $(cat /run/p2000-boot-times)" ||
+	ok "start bt: every timing line starts with the uptime"
+# an empty /etc/machine-id (as the image ships it) stays as it is: dbus-uuidgen refuses an empty
+# file, so openp2000-services runs it only when there is no file at all
+if [ "$mid0" = 0 ]; then
+	[ "$(wc -c < /etc/machine-id)" = 0 ] && ! grep -q 'should contain a hex string' /tmp/svc-bt.out && ok "empty machine-id left as shipped, dbus-uuidgen not run on it" ||
+		bad "machine-id: $(wc -c < /etc/machine-id) bytes after start bt"
+fi
 kill -0 "$(cat /run/openp2000-services/avahi.pid 2>/dev/null)" 2>/dev/null && [ ! -e /run/openp2000-services/pipewire.pid ] && [ ! -S /run/user/0/bus ] &&
 	ok "start bt: system bus and avahi, no session bus, no PipeWire" || bad "start bt started more or less: $(ls /run/openp2000-services)"
 grep -q 'avahi started' /tmp/svc-bt.out && grep -q ' services avahi ready$' /run/p2000-boot-times && grep -q ' services bt up$' /run/p2000-boot-times &&
@@ -273,6 +283,8 @@ echo ' 0 [dummy          ]: none' > /tmp/fakecards
 $C start > /tmp/cp-cold.out 2>&1 && grep -q 'openp2000-services start bt' /tmp/cp-cold.out && ! grep -q 'start audio' /tmp/cp-cold.out &&
 	kill -0 "$(cat /run/openp2000-services/avahi.pid 2>/dev/null)" 2>/dev/null && [ ! -e /run/openp2000-services/pipewire.pid ] && pgrep -x livi-core > /dev/null &&
 	ok "cold start without the sound card: bt part, then core; no PipeWire (p2000-autostart starts it after the card)" || { cat /tmp/cp-cold.out; bad "cold start bt-only"; }
+grep -q 'livi-core started (pid [0-9][0-9]*,' /tmp/cp-cold.out && grep -qE '^[0-9]+\.[0-9]+ carplay core running' /run/p2000-boot-times &&
+	ok "openp2000-carplay: core's pid (from /proc), timing lines with the uptime" || { cat /tmp/cp-cold.out /run/p2000-boot-times; bad "openp2000-carplay pid or timing line"; }
 $C stop > /dev/null 2>&1
 echo ' 0 [SDDAC          ]: ark - SDDAC' > /tmp/fakecards
 printf '4.47 autostart start 6.12\n13.47 autostart audio built in\n' > /tmp/fake-times

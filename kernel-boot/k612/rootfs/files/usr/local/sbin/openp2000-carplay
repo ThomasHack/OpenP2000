@@ -34,6 +34,14 @@
 # /etc/openp2000/carplay.env (NAME=value lines; see carplay.env.example). Logs: /tmp/livi-core.log,
 # /tmp/openp2000-keys.log (the previous run's as .1). `status` and `logs` mask IP and MAC
 # addresses and drop lines that look like they carry a passphrase or key.
+# LIVI_AUDIO_PREWARM_DELAY_MS=8000 (fork patch 0046; older cores ignore it): the microphone and
+# Opus prewarms start 8 s after the first media output, not beside the first seconds of video; Siri
+# or a call inside those 8 s builds its path cold (about 1 s).
+# Defaults the P2000 build of the fork (patches 0094 to 0104) has in its code, so not set here: the
+# helper's start priority off, a 1000 ms audio settle cap, music through pipewiresink
+# (LIVI_AUDIO_SINK=pipewiresink-music; Siri, calls and navigation prompts keep pulsesink), and the
+# timing traces off (LIVI_VIDEO_START_TRACE, LIVI_GST_START_TRACE, LIVI_GST_HOLD_TRACE and
+# LIVI_START_STEPS are on only with =1; the runtime stall probe is gone).
 # LIVI_DONGLE=0: no CarPlay dongle watcher (the P2000 has its own radio and MFi chip).
 # LIVI_CAMERAS=0: no camera watch (fork patch 0019; older cores ignore it): the reverse camera has
 # its own kernel driver and view, so LIVI never finds one and would list the devices every 3 s.
@@ -86,14 +94,39 @@ WEBCONF=${OPENP2000_WEBUI_CONF:-/var/lib/openp2000/webui.conf}
 WEB_DELAY=${OPENP2000_WEB_DELAY:-20}
 SERVICES=${OPENP2000_SERVICES_CMD:-openp2000-services}
 CARDS=${OPENP2000_ASOUND_CARDS:-/proc/asound/cards}
-# p2000-autostart is starting the unit (it starts audio itself, after core's helper)
-autostart_running() { grep -q ' autostart start ' "$TIMES" 2>/dev/null && ! grep -q ' autostart done ' "$TIMES" 2>/dev/null; }
+PROC=${OPENP2000_PROC:-/proc}
+# p2000-autostart is starting the unit (it starts audio itself, after core's helper): a line
+# with " autostart start " in the timing record and none with " autostart done " (the shell's
+# read, as grep -q would find them: any part of a line, a last line without a newline too)
+autostart_running() {
+	s_= d_=
+	{ while IFS= read -r l_ || [ -n "$l_" ]; do
+		case $l_ in *' autostart start '*) s_=1 ;; esac
+		case $l_ in *' autostart done '*) d_=1 ;; esac
+	done < "$TIMES"; } 2>/dev/null
+	[ -n "$s_" ] && [ -z "$d_" ]
+}
 
 say() { echo "openp2000-carplay: $*"; }
 die() { echo "openp2000-carplay: $*" >&2; stamp "failed: $*"; exit 1; }
+# The steps before core's exec run on the single core while the boot is busy: each program
+# started costs a fork and an exec, so the uptime and the uid are read with builtins (no cut,
+# no id), and a process lookup reads the process names in /proc with the shell's read (no
+# pgrep: on the car three pgrep and two grep programs ran in the 0.43 s between "carplay start"
+# and "core start", research/boot-wave3-scripts-20261218.md).
 # stamp WHAT: one timing line (uptime, then what happened; names only)
-stamp() { echo "$(cut -d' ' -f1 /proc/uptime 2>/dev/null) carplay $*" >> "$TIMES" 2>/dev/null; return 0; }
-[ "$(id -u)" = 0 ] || die "must run as root"
+stamp() {
+	u=; { read -r u _ < /proc/uptime; } 2>/dev/null
+	echo "$u carplay $*" >> "$TIMES" 2>/dev/null; return 0
+}
+# euid: the effective uid from /proc/self/status (the shell's own; `id -u` without /proc)
+euid() {
+	if [ -r /proc/self/status ]; then
+		while read -r k _ e _; do [ "$k" = Uid: ] && { echo "$e"; return 0; }; done < /proc/self/status
+	fi
+	id -u
+}
+[ "$(euid)" = 0 ] || die "must run as root"
 
 # Addresses are masked, lines that could carry secrets are dropped.
 mask() {
@@ -101,9 +134,32 @@ mask() {
 		sed -E 's/[0-9]{1,3}(\.[0-9]{1,3}){3}/<ip4>/g; s/[Ff][Ee]80:[0-9A-Fa-f:.]*(%[A-Za-z0-9._-]+)?/<ip6>/g; s/[0-9A-Fa-f]{0,4}(:[0-9A-Fa-f]{0,4}){3,7}/<addr>/g'
 }
 
-# pid NAME: first process of that exact name, or nothing
-pid() { pgrep -x "$1" | head -n 1; }
-running() { [ -n "$(pid "$1")" ]; }
+# What pgrep -x NAME matches: a process (not a thread) whose name, /proc/<pid>/comm (15
+# characters at most), is NAME exactly. A process that ends during the look is skipped.
+# pid NAME: the lowest such pid (pgrep's first line), or nothing
+pid() {
+	p_=
+	for d_ in "$PROC"/[0-9]*; do
+		c_=; { read -r c_ < "$d_/comm"; } 2>/dev/null
+		[ "$c_" = "$1" ] || continue
+		q_=${d_##*/}
+		[ -n "$p_" ] && [ "$p_" -le "$q_" ] || p_=$q_
+	done
+	echo "$p_"
+}
+# running NAME: there is one
+running() {
+	for d_ in "$PROC"/[0-9]*; do
+		c_=; { read -r c_ < "$d_/comm"; } 2>/dev/null
+		[ "$c_" = "$1" ] && return 0
+	done
+	return 1
+}
+# webui_enabled: a line enabled=1 in the web page's switch (what grep -qx 'enabled=1' finds)
+webui_enabled() {
+	{ while IFS= read -r l_ || [ -n "$l_" ]; do [ "$l_" = enabled=1 ] && return 0; done < "$WEBCONF"; } 2>/dev/null
+	return 1
+}
 
 # waitfor PATH SECONDS
 waitfor() {
@@ -165,7 +221,7 @@ start() {
 			env HOME=/root USER=root XDG_RUNTIME_DIR=$RT DBUS_SESSION_BUS_ADDRESS=unix:path=$RT/bus \
 				LIVI_HELPER_BIN="$APP/livi-helperd" LIVI_GST_HOST_BIN="$APP/livi-gst-host" \
 				LIVI_NO_COMPOSITOR=1 LIVI_NO_UI=1 LIVI_GST_SINK=arkfb LIVI_ARKFB_DEVICE=/dev/fb4 \
-				LIVI_AA_WIRELESS=0 LIVI_CP_WIRED=1 LIVI_AA_USB=0 LIVI_DONGLE=0 LIVI_CAMERAS=0 LIVI_UPLINK_OPUS_ARGS=complexity=2 LIVI_AUDIO_PREWARM_OPUS_RATES=24000,16000 LIVI_AUDIO_REALTIME_SINK_ARGS=sync=false \
+				LIVI_AA_WIRELESS=0 LIVI_CP_WIRED=1 LIVI_AUDIO_PREWARM_DELAY_MS=8000 LIVI_AA_USB=0 LIVI_DONGLE=0 LIVI_CAMERAS=0 LIVI_UPLINK_OPUS_ARGS=complexity=2 LIVI_AUDIO_PREWARM_OPUS_RATES=24000,16000 LIVI_AUDIO_REALTIME_SINK_ARGS=sync=false \
 				LIVI_AUDIO_AAC_DECODER=avdec_aac LIVI_AUDIO_SINK_CAPS=audio/x-raw \
 				LIVI_CALL_MIC_HELPER=/usr/local/sbin/openp2000-call-aec LIVI_CALL_MIC_DEVICE=p2000_mic LIVI_CALL_MIC_WAIT_MS=4000 \
 				LIVI_AUDIO_REALTIME_MAX_DELAY_MS=120 LIVI_UPLINK_MAX_DELAY_MS=200 \
@@ -213,7 +269,7 @@ start() {
 # web_late: the web page starts last, niced, only when enabled (see the top). The waiter runs
 # detached; a second one (core started twice) finds the server running and does nothing.
 web_late() {
-	grep -qx 'enabled=1' "$WEBCONF" 2> /dev/null || { stamp "web off"; return 0; }
+	webui_enabled || { stamp "web off"; return 0; }
 	stamp "web scheduled"
 	(
 		cd /

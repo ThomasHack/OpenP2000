@@ -124,8 +124,10 @@ never run on a unit.
 | U-Boot boot logo, signed over-the-air updates | Offline |
 | Android Auto, touch input | Not working |
 
-Start-up is about the same as the original firmware: 29.7 s to the first
-CarPlay picture in one measurement, against about 30 s for the original. Every feature, with notes, is in
+Start-up is faster than the original firmware: on my unit, wireless CarPlay's
+first picture comes about 22-24 s after power-on (best runs about 22 s; it varies by
+a second or two with the phone's own Bluetooth and Wi-Fi timing), against about
+30 s for the original, timed by eye. Every feature, with notes, is in
 [docs/STATUS.md](docs/STATUS.md), together with the known gaps and risks.
 
 **Compatibility: BMW CIC only.** The vendor sells the same unit for BMW

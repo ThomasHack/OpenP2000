@@ -12,7 +12,13 @@
  * The simulator enforces, on every call: a write to NAND_CR changes nothing
  * but bits 19:12, and only to the stock or the asked-for read fields; after
  * every call into the block NAND_CR holds the stock read fields again (the
- * fast timing is never left in force).
+ * fast timing is never left in force), and the read delay is the stock one.
+ *
+ * The read delay: the simulated chip has a page register and a load time tR
+ * (sim_tr). A read whose delay after the command is shorter than tR returns
+ * what the register held, the page read before it, with a clean ECC verdict,
+ * as the real chip would. The ready bit follows a model (sim_rb): correct,
+ * stuck at ready, stuck at busy, or ready too early (at tR / 2).
  */
 #include <errno.h>
 #include <stdbool.h>
@@ -27,9 +33,28 @@ typedef uint32_t __le32;
 #define __iomem
 #define cpu_to_le32(x) ((u32)(x))
 #define IS_ALIGNED(x, a) (((x) & ((a) - 1)) == 0)
+#define EBUSY_SIM 16
+#ifndef EBUSY
+#define EBUSY EBUSY_SIM
+#endif
 
 static u32 sim_data_read(const void *reg);
 #define readl(p) sim_data_read(p)
+/* readsl: n words from one register into any buffer, CPU (little-endian) order; rmb: counted */
+static unsigned int sim_rmbs, sim_readsl_calls;
+static void sim_readsl(const void *reg, void *buf, unsigned int n)
+{
+	unsigned char *d = buf;
+
+	sim_readsl_calls++;
+	for (; n; n--, d += 4) {
+		u32 w = sim_data_read(reg);
+
+		memcpy(d, &w, 4);
+	}
+}
+#define readsl(p, d, n) sim_readsl(p, d, n)
+#define rmb() (sim_rmbs++)
 
 #include "rtiming-defs.inc"	/* ARK_PAGE_SIZE, ARK_OOB_SIZE, ARK_NAND_CR_STOCK from the driver */
 #include "rtiming.inc"
@@ -52,7 +77,7 @@ static void check(bool ok, const char *what)
 enum { F_NONE, F_DATA, F_OOB, F_UNCORR, F_FLIPS, F_TIMEOUT, F_ERR, F_FF, F_FF1 };
 
 static u32 sim_cr;
-static u32 sim_allowed_bits[2];		/* the read fields a write may set */
+static u32 sim_allowed_bits[3];		/* the read fields a write may set ([2]: a run-time request) */
 static unsigned int sim_writes, sim_rule_broken;
 static unsigned int reads_fast, reads_stock, reads_oob_null;
 static int fault_fast[NPAGES], fault_stock[NPAGES], base_flips[NPAGES];
@@ -60,7 +85,17 @@ static int fault_fast_all;
 static bool blank[NPAGES], bad_block[NPAGES / 64];
 static int log_page[256];
 static bool log_fast[256];
+static int log_mode[256];
 static unsigned int nlog;
+/* the read delay */
+enum { RB_OK, RB_STUCK_READY, RB_STUCK_BUSY, RB_EARLY };
+static unsigned int sim_tr;		/* the chip's real load time, us */
+static int sim_rb;			/* the ready bit's model */
+static int sim_reg;			/* the page in the chip's register */
+static int sim_delay_mode;		/* ARK_RD_* in force */
+static unsigned int sim_delay_writes, reads_short, reads_measure, reads_early, sim_delay_broken;
+static unsigned int reads_burst, sim_burst_broken;	/* the word copy */
+static int src0[NPAGES], src1[NPAGES];	/* the page whose content each step copies */
 
 static bool sim_is_fast(void)
 {
@@ -72,6 +107,7 @@ static void sim_reset(u32 cr, unsigned int trp, unsigned int treh)
 	sim_cr = cr;
 	sim_allowed_bits[0] = cr & ARK_CR_RD_MASK;
 	sim_allowed_bits[1] = ARK_CR_RD(trp, treh);
+	sim_allowed_bits[2] = sim_allowed_bits[1];
 	sim_writes = sim_rule_broken = 0;
 	reads_fast = reads_stock = reads_oob_null = 0;
 	memset(fault_fast, 0, sizeof(fault_fast));
@@ -81,6 +117,14 @@ static void sim_reset(u32 cr, unsigned int trp, unsigned int treh)
 	memset(bad_block, 0, sizeof(bad_block));
 	fault_fast_all = F_NONE;
 	nlog = 0;
+	sim_tr = 22;
+	sim_rb = RB_OK;
+	sim_reg = 0;
+	sim_delay_mode = ARK_RD_STOCK;
+	sim_delay_writes = reads_short = reads_measure = reads_early = sim_delay_broken = 0;
+	reads_burst = sim_burst_broken = 0;
+	for (int i = 0; i < NPAGES; i++)
+		src0[i] = src1[i] = i;
 }
 
 static u32 ark_rt_hw_cr_read(struct ark_rt *rt)
@@ -99,7 +143,7 @@ static void ark_rt_hw_cr_write(struct ark_rt *rt, u32 v)
 		printf("     sim: write 0x%08x changes fields outside 19:12 of 0x%08x\n", v, sim_cr);
 		sim_rule_broken++;
 	}
-	if (rd != sim_allowed_bits[0] && rd != sim_allowed_bits[1]) {
+	if (rd != sim_allowed_bits[0] && rd != sim_allowed_bits[1] && rd != sim_allowed_bits[2]) {
 		printf("     sim: write 0x%08x sets read fields that were not asked for\n", v);
 		sim_rule_broken++;
 	}
@@ -108,20 +152,80 @@ static void ark_rt_hw_cr_write(struct ark_rt *rt, u32 v)
 
 static void content(u8 *buf, int page, unsigned int len)
 {
-	unsigned int i;
+	unsigned int i, src;
 
-	for (i = 0; i < len; i++)
-		buf[i] = blank[page] ? 0xff : (u8)(((unsigned int)page * PAGE_ALL + i) * 2654435761u >> 24);
+	for (i = 0; i < len; i++) {
+		src = (unsigned int)(i < ARK_PAGE_SIZE / 2 ? src0[page] : src1[page]);
+		buf[i] = blank[page] ? 0xff : (u8)((src * PAGE_ALL + i) * 2654435761u >> 24);
+	}
+}
+
+static void ark_rt_hw_delay(struct ark_rt *rt, int mode)
+{
+	(void)rt;
+	sim_delay_writes++;
+	if (mode != ARK_RD_STOCK && mode != ARK_RD_MEASURE && mode != ARK_RD_SHORT)
+		sim_delay_broken++;
+	sim_delay_mode = mode;
+}
+
+/* when the ready bit first says ready, us after the command (large: never) */
+static unsigned int sim_ready_at(void)
+{
+	switch (sim_rb) {
+	case RB_STUCK_READY:
+		return 0;
+	case RB_STUCK_BUSY:
+		return 1000000;
+	case RB_EARLY:
+		return sim_tr / 2;
+	}
+	return sim_tr;
 }
 
 static int ark_rt_hw_read(struct ark_rt *rt, u8 *buf, u8 *oob, int page, struct ark_page_res *r)
 {
 	bool fast = sim_is_fast();
 	int f = fast ? (fault_fast[page] ? fault_fast[page] : fault_fast_all) : fault_stock[page];
+	unsigned int delay = rt->stock_us, ready = sim_ready_at();
+	int from = page;
 	u8 tmp[PAGE_ALL];
 
-	(void)rt;
 	memset(r, 0, sizeof(*r));
+	/* burst exactly inside the fast reads asked for (the fast fields written by the block) */
+	if (rt->burst_now != (rt->burst && ark_rt_may_write(rt) && (sim_cr & ARK_CR_RD_MASK) == rt->fast_bits)) {
+		printf("     sim: burst_now %d with fast %d, burst %d\n", rt->burst_now, fast, rt->burst);
+		sim_burst_broken++;
+	}
+	reads_burst += rt->burst_now;
+	if (sim_delay_mode != ARK_RD_STOCK && !fast) {
+		printf("     sim: delay mode %d with the stock read timing\n", sim_delay_mode);
+		sim_delay_broken++;
+	}
+	if (sim_delay_mode == ARK_RD_MEASURE) {	/* the driver: busy at 1 us, poll, data at >= stock */
+		reads_measure++;
+		r->rb_busy = ready > 1;
+		r->rb_late = ready > rt->stock_us;
+		r->ready_us = (r->rb_late ? rt->stock_us : ready > 1 ? ready : 1) + 1;
+	} else if (sim_delay_mode == ARK_RD_SHORT) {
+		reads_short++;
+		delay = rt->short_us;
+		if (ready > delay) {	/* the driver waits the stock delay and fails the read */
+			r->not_ready = true;
+			sim_reg = page;
+			if (nlog < 256) {
+				log_page[nlog] = page;
+				log_mode[nlog] = sim_delay_mode;
+				log_fast[nlog++] = fast;
+			}
+			return -EBUSY;
+		}
+	}
+	if (delay < sim_tr) {	/* too early: the register still holds the page before */
+		from = sim_reg;
+		reads_early++;
+	}
+	sim_reg = page;
 	if (fast)
 		reads_fast++;
 	else
@@ -130,13 +234,14 @@ static int ark_rt_hw_read(struct ark_rt *rt, u8 *buf, u8 *oob, int page, struct 
 		reads_oob_null++;
 	if (nlog < 256) {
 		log_page[nlog] = page;
+		log_mode[nlog] = sim_delay_mode;
 		log_fast[nlog++] = fast;
 	}
-	content(tmp, page, PAGE_ALL);
+	content(tmp, from, PAGE_ALL);
 	memcpy(buf, tmp, ARK_PAGE_SIZE);
 	if (oob)
 		memcpy(oob, tmp + ARK_PAGE_SIZE, ARK_OOB_SIZE);
-	if (blank[page]) {
+	if (blank[from]) {
 		r->erased_steps = 2;
 		r->dirty = true;
 	}
@@ -181,6 +286,17 @@ static int ark_rt_hw_read(struct ark_rt *rt, u8 *buf, u8 *oob, int page, struct 
 	return r->max_bitflips;
 }
 
+static unsigned int sim_takes;
+
+static unsigned int ark_rt_hw_take(unsigned int *slot)
+{
+	unsigned int v = *slot;
+
+	sim_takes++;
+	*slot = 0;
+	return v;
+}
+
 static bool ark_rt_hw_usable(struct ark_rt *rt, int page)
 {
 	(void)rt;
@@ -203,7 +319,8 @@ static u8 a[PAGE_ALL], b[PAGE_ALL], want[PAGE_ALL] __attribute__((aligned(4)));
 
 static bool at_rest(void)
 {
-	return (sim_cr & ARK_CR_RD_MASK) == sim_allowed_bits[0];
+	return (sim_cr & ARK_CR_RD_MASK) == sim_allowed_bits[0] && sim_delay_mode == ARK_RD_STOCK &&
+	       rt.delay_mode == ARK_RD_STOCK && !sim_delay_broken && !rt.burst_now && !sim_burst_broken;
 }
 
 static void setup(u32 cr, unsigned int trp, unsigned int treh)
@@ -468,8 +585,22 @@ static void test_fallback(void)
 
 	enable_fast();
 	fault_fast[2005] = F_FLIPS;
+	reads_fast = reads_stock = 0;
 	ret = ark_rt_read(&rt, a, NULL, 2005, &r, &fell);
-	check(!fell && ret == 2 && rt.fast, "corrected bits alone at run time do not end the fast timing");
+	check(fell && ret == 0 && !rt.fast && rt.rechecks == 1 && reads_stock == 1 && page_ok(2005, a, false) &&
+	      !strcmp(rt.fallback_why, "more corrected bits than at stock") && rt.note_off,
+	      "two corrected bits at fast that stock does not have: read again at stock, fallback");
+	enable_fast();
+	base_flips[2010] = 2;
+	reads_fast = reads_stock = 0;
+	ret = ark_rt_read(&rt, a, NULL, 2010, &r, &fell);
+	check(!fell && ret == 2 && rt.fast && rt.rechecks == 1 && reads_stock == 1 && !rt.note[0],
+	      "two corrected bits at both timings (wear): read again at stock, its result returned, fast stays on");
+	base_flips[2011] = 1;
+	reads_stock = 0;
+	ret = ark_rt_read(&rt, a, NULL, 2011, &r, &fell);
+	check(!fell && ret == 1 && rt.fast && rt.rechecks == 1 && reads_stock == 0,
+	      "one corrected bit at fast: returned as it is, no re-read");
 
 	enable_fast();
 	fault_fast[2007] = F_FF;
@@ -590,6 +721,472 @@ static void test_words(void)
 		ok = ok && al[i] == (u8)(i % 4 + i / 4);	/* little-endian: word n = n*0x01010101 + 0x03020100 */
 	check(ok, "read words: aligned (word stores) and unaligned (byte stores) give the same bytes, no overrun");
 	check(count, "read words: one register read per word, one more for a partial word");
+
+	/* the burst copy: the same bytes, the same number of register reads, one barrier per copy */
+	ok = count = true;
+	for (k = 0; k < (int)(sizeof(lens) / sizeof(lens[0])); k++) {
+		for (j = 0; j < 4; j++) {
+			unsigned int n_word, n_burst, rmbs;
+
+			memset(al, 0xaa, sizeof(al));
+			memset(un, 0xaa, sizeof(un));
+			data_next = data_reads = 0;
+			ark_read_words(0, al, lens[k]);
+			n_word = data_reads;
+			data_next = data_reads = 0;
+			rmbs = sim_rmbs;
+			ark_read_words_burst(0, un + j, lens[k]);
+			n_burst = data_reads;
+			ok = ok && !memcmp(al, un + j, lens[k]) && un[j + lens[k]] == 0xaa && (j == 0 || un[j - 1] == 0xaa);
+			count = count && n_word == n_burst && sim_rmbs - rmbs == (lens[k] >= 4 ? 1u : 0u);
+		}
+	}
+	check(ok, "burst copy: the same bytes as the per-word copy at every length (2048, 1024, 64, 13, 16, 3, 1, 0) and alignment, no overrun");
+	check(count, "burst copy: the same number of register reads, one barrier after the words");
+	sim_readsl_calls = 0;
+	data_next = 0;
+	ark_read_words_burst(0, al, 13);
+	check(sim_readsl_calls == 1 && data_next == 4 && al[12] == (u8)(3 + 0),
+	      "burst copy: 13 ECC bytes = 3 words by readsl + 1 word for the tail (16 bytes clocked, as stock)");
+}
+
+static void test_burst(void)
+{
+	struct ark_page_res r;
+	bool fell;
+	unsigned int i;
+	int ret;
+
+	setup(ARK_NAND_CR_STOCK, 5, 4);
+	rt.burst = true;
+	selfcheck();
+	check(rt.state == ARK_RT_FAST && reads_burst == 4 && reads_fast == 4,
+	      "burst: the self-check's 4 fast reads use the burst copy, its stock reads do not");
+	check(at_rest() && !rt.burst_now, "burst: off at rest after the self-check");
+	ret = ark_rt_read(&rt, a, NULL, 2000, &r, &fell);
+	check(ret == 0 && !fell && page_ok(2000, a, false) && reads_burst == 5 && rt.burst_pages == 1 && at_rest(),
+	      "burst: an ECC page read at the fast timing copies with burst, off right after");
+	ark_rt_read_stock(&rt, a, NULL, 2001, &r);
+	check(reads_burst == 5 && at_rest(), "burst: the write read-back (stock) never uses it");
+	fault_fast[2002] = F_UNCORR;
+	ret = ark_rt_read(&rt, a, NULL, 2002, &r, &fell);
+	check(fell && ret == 0 && page_ok(2002, a, false) && reads_burst == 6 && at_rest(),
+	      "burst: a failed fast read is read again at stock per word, fallback");
+	for (i = 0; i < 20; i++)
+		ark_rt_read(&rt, a, NULL, 2100 + (int)i, &r, &fell);
+	check(reads_burst == 6 && !rt.burst_now, "burst: ends with the fast timing");
+
+	/* the self-check failing with burst on: stock, no burst after it */
+	setup(ARK_NAND_CR_STOCK, 5, 4);
+	rt.burst = true;
+	fault_fast[64] = F_DATA;
+	selfcheck();
+	ark_rt_read(&rt, a, NULL, 2000, &r, &fell);
+	check(rt.state == ARK_RT_CHECK_FAILED && reads_burst == 2 && at_rest(),
+	      "burst: a failed self-check leaves stock and no burst (2 burst reads were the check's)");
+	/* read_timing=stock or a wrong NAND_CR: burst never in force, even if asked */
+	setup(ARK_NAND_CR_STOCK, 15, 15);
+	rt.burst = true;
+	selfcheck();
+	ark_rt_read(&rt, a, NULL, 2000, &r, &fell);
+	setup(0x00643334, 5, 4);
+	rt.burst = true;
+	selfcheck();
+	ark_rt_read(&rt, a, NULL, 2000, &r, &fell);
+	check(reads_burst == 0 && !sim_burst_broken, "burst: never with read_timing=stock or a NAND_CR that was not stock");
+	/* burst off: the fast timing as before */
+	enable_fast();
+	ark_rt_read(&rt, a, NULL, 2000, &r, &fell);
+	check(reads_burst == 0 && rt.fast_pages == 1 && !rt.burst_pages && at_rest(), "burst off: fast reads copy per word");
+}
+
+/* ---- the read delay ---- */
+static const u8 id_ok[8] = { 0x01, 0xf1, 0x80, 0x1d, 0x01, 0xf1, 0x80, 0x1d };
+static u8 c[PAGE_ALL];
+
+static void delaycheck(void)
+{
+	ark_rt_delaycheck(&rt, ark_rt_check_pages, sizeof(ark_rt_check_pages) / sizeof(int), a, b, c);
+}
+
+/* the probe's order: decide, timing self-check (measuring the bit), pair self-check */
+static void probe_delay(unsigned int onfi_tr)
+{
+	setup(ARK_NAND_CR_STOCK, 5, 4);
+	ark_rt_delay_init(&rt, true, id_ok, onfi_tr, 65, false);
+}
+
+static void enable_short(void)
+{
+	probe_delay(25);
+	selfcheck();
+	delaycheck();
+}
+
+static void test_delay_init(void)
+{
+	static const u8 id_other[4] = { 0x01, 0xf1, 0x00, 0x1d };
+	static const u8 id_other2[4] = { 0xec, 0xf1, 0x80, 0x1d };
+	struct { const u8 *id; unsigned int tr, stock; bool asked, rbp; int want; unsigned int us; const char *what; } t[] = {
+		{ id_ok, 25, 65, true, false, ARK_DL_PENDING, 35, "ONFI tR 25: short delay 35 us may be tried" },
+		{ id_ok, 20, 65, true, false, ARK_DL_PENDING, 30, "ONFI tR 20: 30 us" },
+		{ id_ok, 1, 65, true, false, ARK_DL_PENDING, 11, "ONFI tR 1: 11 us" },
+		{ id_ok, 25, 65, false, false, ARK_DL_STOCK, 0, "read_delay=stock: stock" },
+		{ id_other, 25, 65, true, false, ARK_DL_CHIP, 0, "another READID byte 2: refused" },
+		{ id_other2, 25, 65, true, false, ARK_DL_CHIP, 0, "another maker: refused" },
+		{ id_ok, 0, 65, true, false, ARK_DL_ONFI, 0, "no ONFI tR: refused" },
+		{ id_ok, 26, 65, true, false, ARK_DL_ONFI, 0, "ONFI tR 26: refused" },
+		{ id_ok, 200, 65, true, false, ARK_DL_ONFI, 0, "ONFI tR 200: refused" },
+		{ id_ok, 25, 65, true, true, ARK_DL_SETUP, 0, "rb_poll=1: refused" },
+		{ id_ok, 25, 100, true, false, ARK_DL_SETUP, 0, "chip_delay_us=100: refused (stock delay kept as asked)" },
+		{ id_ok, 25, 30, true, false, ARK_DL_SETUP, 0, "chip_delay_us=30: refused" },
+	};
+	char what[120];
+
+	for (unsigned int i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+		setup(ARK_NAND_CR_STOCK, 5, 4);
+		ark_rt_delay_init(&rt, t[i].asked, t[i].id, t[i].tr, t[i].stock, t[i].rbp);
+		snprintf(what, sizeof(what), "delay init: %s", t[i].what);
+		check(rt.dstate == t[i].want && rt.short_us == t[i].us && sim_delay_writes == 0 && !rt.short_on, what);
+	}
+}
+
+static void test_delay_enable(void)
+{
+	struct ark_page_res r;
+	bool fell, pairs = true, measured = true;
+	unsigned int i, n0;
+	int ret;
+
+	enable_short();
+	check(rt.state == ARK_RT_FAST && rt.dstate == ARK_DL_SHORT && rt.short_on && rt.short_us == 35,
+	      "delay: both self-checks pass (tR 22, ONFI 25), short delay 35 us on");
+	check(rt.rb_reads == 4 && rt.rb_busy == 4 && !rt.rb_late && rt.rb_ready_max_us == 23,
+	      "delay: the timing self-check saw the ready bit busy then ready in its 4 fast reads");
+	for (i = 0; i < 8; i++)
+		measured = measured && (log_fast[i] ? log_mode[i] == ARK_RD_MEASURE : log_mode[i] == ARK_RD_STOCK);
+	check(measured && reads_measure == 4, "delay: only the timing self-check's fast reads look at the bit");
+	check(rt.dc_compared == 4 && !rt.dc_similar && reads_short == 4 && !reads_early,
+	      "delay: the pair self-check read 4 pages with the short delay, none too early");
+	/* stock A, stock B, short A, short B; A != B */
+	for (i = 8; i + 3 < nlog; i += 4)
+		pairs = pairs && log_mode[i] == ARK_RD_STOCK && log_mode[i + 1] == ARK_RD_STOCK &&
+			log_mode[i + 2] == ARK_RD_SHORT && log_mode[i + 3] == ARK_RD_SHORT &&
+			log_page[i] == log_page[i + 2] && log_page[i + 1] == log_page[i + 3] &&
+			log_page[i] != log_page[i + 1] && log_fast[i + 2] && log_fast[i + 3] && !log_fast[i];
+	check(pairs && nlog == 16, "delay: pairs read stock A, stock B, short A, short B (each short read follows the other page)");
+	check(at_rest(), "delay: stock delay and stock timing at rest after the self-checks");
+	n0 = reads_short;
+	ret = ark_rt_read(&rt, a, NULL, 3000, &r, &fell);
+	check(ret == 0 && !fell && page_ok(3000, a, false) && reads_short == n0 + 1 && log_mode[nlog - 1] == ARK_RD_SHORT &&
+	      log_fast[nlog - 1], "delay: an ECC page read runs at the fast timing with the short delay");
+	check(at_rest() && rt.short_pages == 1 && rt.fast_pages == 1, "delay: stock delay at rest after it, counted");
+	for (i = 0; i < 50; i++)
+		ark_rt_read(&rt, a, NULL, 3001 + (int)i, &r, &fell);
+	check(page_ok(3050, a, false) && !reads_early && rt.short_pages == 51 && rt.dstate == ARK_DL_SHORT,
+	      "delay: 50 more reads, none too early");
+	check(!sim_rule_broken && !sim_delay_broken, "delay: NAND_CR and delay rules kept");
+}
+
+static void test_delay_too_early(void)
+{
+	struct ark_page_res r;
+	bool fell;
+	int ret;
+
+	/* the chip is slower than the short delay and the bit lies (ready at tR / 2) */
+	probe_delay(25);
+	sim_tr = 40;
+	sim_rb = RB_EARLY;
+	selfcheck();
+	check(rt.state == ARK_RT_FAST && rt.rb_busy == 4 && rt.rb_ready_max_us <= 30,
+	      "too early: the lying bit passes the timing self-check (ready at 20 us)");
+	delaycheck();
+	check(reads_early == 1 && rt.dstate == ARK_DL_CHECK_FAILED && !rt.short_on && !strcmp(rt.dc_why, "different data") &&
+	      rt.dc_page == 832, "too early: the pair self-check gets page 64 for 832 and refuses the short delay");
+	check(rt.state == ARK_RT_FAST && rt.fast && at_rest(), "too early: the fast timing stays, delay at stock");
+	reads_early = 0;
+	ret = ark_rt_read(&rt, a, NULL, 3000, &r, &fell);
+	check(ret == 0 && !fell && !reads_early && page_ok(3000, a, false) && log_mode[nlog - 1] == ARK_RD_STOCK,
+	      "too early: later reads use the stock delay and are right");
+
+	/* the same with the bit correct: the timing self-check already sees the slow chip */
+	probe_delay(25);
+	sim_tr = 40;
+	selfcheck();
+	delaycheck();
+	check(rt.dstate == ARK_DL_RB_UNPROVEN && rt.rb_ready_max_us == 41 && !reads_short && rt.state == ARK_RT_FAST,
+	      "slow chip (tR 40 > ONFI 25 + 5): refused before any short read, fast timing kept");
+
+	/* why pairs: the same page twice cannot see a too-early read */
+	probe_delay(25);
+	sim_tr = 40;
+	rt.short_us = 35;
+	rt.short_on = true;
+	rt.state = ARK_RT_FAST;
+	rt.fast = true;
+	sim_rb = RB_STUCK_READY;
+	ark_rt_read_stock(&rt, a, a + ARK_PAGE_SIZE, 900, &r);
+	reads_early = 0;
+	ark_rt_read(&rt, b, b + ARK_PAGE_SIZE, 900, &r, &fell);
+	check(reads_early == 1 && !memcmp(a, b, PAGE_ALL) && !fell,
+	      "limit shown: a too-early read of the page read just before returns equal data (a same-page check passes)");
+	ark_rt_read(&rt, b, NULL, 901, &r, &fell);
+	check(reads_early == 2 && !page_ok(901, b, false) && !fell,
+	      "limit: bit stuck at ready AND chip slower than ONFI tR + 10 after the probe: the previous page is returned unseen");
+}
+
+static void test_delay_rb(void)
+{
+	probe_delay(25);
+	sim_rb = RB_STUCK_READY;
+	selfcheck();
+	delaycheck();
+	check(rt.state == ARK_RT_FAST && rt.dstate == ARK_DL_RB_UNPROVEN && rt.rb_busy == 0 && !reads_short,
+	      "ready bit stuck at ready: never busy, refused; fast timing kept");
+	probe_delay(25);
+	sim_rb = RB_STUCK_BUSY;
+	selfcheck();
+	delaycheck();
+	check(rt.state == ARK_RT_FAST && rt.dstate == ARK_DL_RB_UNPROVEN && rt.rb_late == 4 && !reads_short,
+	      "ready bit stuck at busy: late, refused; fast timing kept (the data waited the stock delay)");
+	check(!reads_early && at_rest(), "ready bit faults: no read too early, rest at stock");
+
+	/* the timing self-check fails: the pair check never runs */
+	probe_delay(25);
+	fault_fast[64] = F_DATA;
+	selfcheck();
+	delaycheck();
+	check(rt.state == ARK_RT_CHECK_FAILED && rt.dstate == ARK_DL_NO_FAST && !reads_short && at_rest(),
+	      "timing self-check failed: no short delay");
+	/* read_delay=stock: nothing of this runs, the timing self-check is as before */
+	setup(ARK_NAND_CR_STOCK, 5, 4);
+	ark_rt_delay_init(&rt, false, id_ok, 25, 65, false);
+	selfcheck();
+	delaycheck();
+	check(rt.state == ARK_RT_FAST && rt.dstate == ARK_DL_STOCK && sim_delay_writes == 0 && !reads_measure &&
+	      reads_stock == 4 && reads_fast == 4, "read_delay=stock: no delay change at all, self-check as before");
+}
+
+static void test_delay_pairs(void)
+{
+	int p;
+
+	/* the second step of 64 equal to that of 832: not a pair, the next page is taken */
+	probe_delay(25);
+	src1[64] = 832;
+	selfcheck();
+	delaycheck();
+	check(rt.dstate == ARK_DL_SHORT && rt.dc_similar == 1 && rt.dc_compared == 4,
+	      "pairs: a page with one step equal to its partner's is not used, the next is");
+	/* every candidate equal: no pair */
+	probe_delay(25);
+	for (p = 0; p < NPAGES; p++)
+		src0[p] = src1[p] = 7;
+	selfcheck();
+	delaycheck();
+	check(rt.state == ARK_RT_FAST && rt.dstate == ARK_DL_INCONCLUSIVE && !reads_short && !rt.short_on,
+	      "pairs: all pages equal -> inconclusive, never a short read");
+	/* blank and bad candidates */
+	probe_delay(25);
+	for (p = 832; p < 836; p++)
+		blank[p] = true;
+	bad_block[64 / 64] = true;
+	selfcheck();
+	delaycheck();
+	check(rt.dstate == ARK_DL_SHORT && rt.dc_blank == 4 && rt.dc_skipped == 4 && rt.dc_compared == 4,
+	      "pairs: blank and bad pages skipped, pairs from the next blocks");
+	probe_delay(25);
+	for (p = 0; p < NPAGES; p++)
+		if (p != 832 && p != 64 && p != 833)
+			blank[p] = true;
+	selfcheck();
+	check(rt.state == ARK_RT_INCONCLUSIVE, "pairs: (3 non-blank pages: the timing check is inconclusive too)");
+	probe_delay(25);
+	for (p = 0; p < NPAGES; p++)
+		if (p != 832 && p != 64 && p != 833 && p != 65 && p != 834)
+			blank[p] = true;
+	fault_stock[834] = F_NONE;
+	selfcheck();
+	delaycheck();
+	check(rt.state == ARK_RT_FAST && rt.dstate == ARK_DL_SHORT, "pairs: 4 non-blank pages make two pairs");
+	probe_delay(25);
+	fault_fast[65] = F_UNCORR;
+	rt.state = ARK_RT_FAST;	/* (as if the timing self-check had passed) */
+	rt.fast = true;
+	rt.rb_reads = rt.rb_busy = 4;
+	rt.rb_ready_max_us = 23;
+	delaycheck();
+	check(rt.dstate == ARK_DL_CHECK_FAILED && rt.dc_page == 65 && !strcmp(rt.dc_why, "uncorrectable step") &&
+	      rt.dc_compared == 3, "pairs: an uncorrectable short read (second pair, second page) fails the check, page named");
+	probe_delay(25);
+	rt.state = ARK_RT_FAST;
+	rt.fast = true;
+	rt.rb_reads = rt.rb_busy = 3;
+	rt.rb_ready_max_us = 23;
+	delaycheck();
+	check(rt.dstate == ARK_DL_RB_UNPROVEN && !reads_short, "pairs: fewer than 4 ready bit observations -> refused");
+	check(!sim_rule_broken && at_rest(), "pairs: rules kept");
+}
+
+static void test_delay_runtime(void)
+{
+	struct ark_page_res r;
+	bool fell;
+	int ret;
+
+	/* the chip slows down after the probe; the bit is right: caught at the read */
+	enable_short();
+	sim_tr = 40;
+	ret = ark_rt_read(&rt, a, a + ARK_PAGE_SIZE, 3000, &r, &fell);
+	check(fell && ret == 0 && page_ok(3000, a, true) && !reads_early && rt.fallback_ret == -EBUSY,
+	      "run time: busy after the short delay -> the page read again at stock, right data");
+	check(rt.state == ARK_RT_FELL_BACK && rt.dstate == ARK_DL_FELL_BACK && !rt.short_on && !rt.fast && at_rest(),
+	      "run time: fast timing and short delay off until reboot");
+	reads_short = 0;
+	ark_rt_read(&rt, a, NULL, 3001, &r, &fell);
+	selfcheck();
+	delaycheck();
+	check(!reads_short && !fell && log_mode[nlog - 1] == ARK_RD_STOCK && !rt.short_on,
+	      "run time: permanent, the self-checks cannot switch it on again");
+
+	/* a timing failure ends the short delay too */
+	enable_short();
+	fault_fast[3002] = F_UNCORR;
+	ark_rt_read(&rt, a, NULL, 3002, &r, &fell);
+	check(fell && rt.dstate == ARK_DL_FELL_BACK && !rt.short_on && at_rest(),
+	      "run time: an uncorrectable fast read ends the short delay with the fast timing");
+
+	/* a written page after a blank one, too early: reads as erased, the stock re-read catches it */
+	enable_short();
+	blank[3010] = true;
+	ark_rt_read(&rt, a, NULL, 3010, &r, &fell);
+	sim_tr = 40;
+	sim_rb = RB_STUCK_READY;
+	reads_early = 0;
+	ret = ark_rt_read(&rt, a, NULL, 3011, &r, &fell);
+	check(reads_early == 1 && fell && ret == 0 && page_ok(3011, a, false),
+	      "run time: too early after an erased page (bit stuck): reads as erased, caught by the stock re-read");
+
+	/* the read-back after a program: stock delay, whatever is on */
+	enable_short();
+	sim_tr = 40;
+	sim_rb = RB_STUCK_READY;
+	reads_early = reads_short = 0;
+	content(want, 7000, ARK_PAGE_SIZE);
+	ret = ark_rt_read_stock(&rt, a, NULL, 7000, &r);
+	check(ark_rt_verify_ok(ret, &r, a, want) && !reads_short && !reads_early && log_mode[nlog - 1] == ARK_RD_STOCK &&
+	      at_rest(), "write read-back with the short delay on: stock delay, verify right");
+	check(rt.short_on && rt.dstate == ARK_DL_SHORT, "write read-back: leaves the short delay as it was");
+	check(!sim_rule_broken, "run time: rules kept");
+}
+
+static void take(unsigned int trp, unsigned int treh)
+{
+	struct ark_page_res r;
+	bool fell;
+
+	rt.req_timing = ARK_RT_REQ | trp << 8 | treh;
+	rt.note[0] = 0;
+	ark_rt_read(&rt, a, NULL, 5000, &r, &fell);
+}
+
+static void test_runtime(void)
+{
+	static u8 scratch[2 * PAGE_ALL];
+	struct ark_page_res r;
+	unsigned int n0;
+	bool fell;
+	int ret;
+
+	/* stock at run time, then back to the checked timing without a check */
+	enable_fast();
+	rt.scratch = scratch;
+	check(rt.p_trp == 5 && rt.p_treh == 4 && rt.ok_pages[0] == 832 && rt.ok_pages[3] == 65,
+	      "run time: the probe self-check records its pages and the timing it passed");
+	take(15, 15);
+	check(!rt.fast && rt.state == ARK_RT_OFF_ASKED && rt.note_off && strstr(rt.note, "asked") && reads_fast == 4 &&
+	      at_rest() && rt.req_timing == 0, "run time: read_timing=stock -> stock from the next read, one 'off' line");
+	n0 = reads_fast;
+	take(5, 4);
+	check(rt.fast && rt.state == ARK_RT_FAST && reads_fast == n0 + 1 && !rt.note_off && strstr(rt.note, "5,4 from now"),
+	      "run time: 5,4 again (checked at probe): on at once, no self-check reads");
+	sim_allowed_bits[2] = ARK_CR_RD(8, 8);
+	n0 = reads_fast;
+	take(8, 8);
+	check(rt.fast && rt.fast_bits == 0x00088000 && reads_fast == n0 + 1 && at_rest(),
+	      "run time: 8,8 (slower than the checked 5,4): on at once");
+	/* faster than checked: a self-check on the probe's pages first */
+	sim_allowed_bits[2] = ARK_CR_RD(4, 3);
+	reads_fast = reads_stock = 0;
+	take(4, 3);
+	check(rt.fast && rt.p_trp == 4 && rt.p_treh == 3 && reads_stock == 4 && reads_fast == 5 && at_rest() &&
+	      log_page[nlog - 9] == 832 && strstr(rt.note, "self-check: 4 pages equal"),
+	      "run time: 4,3 (faster): 4 probe pages read at stock and at 4,3 first, then on");
+	check(!sim_rule_broken, "run time: NAND_CR writes only to stock or the asked timings");
+	/* a failed run-time self-check is a fallback */
+	enable_fast();
+	rt.scratch = scratch;
+	sim_allowed_bits[2] = ARK_CR_RD(4, 3);
+	fault_fast[833] = F_DATA;
+	take(4, 3);
+	check(!rt.fast && rt.state == ARK_RT_CHECK_FAILED && rt.sc_page == 833 && rt.note_off &&
+	      strstr(rt.note, "different data") && at_rest(), "run time: 4,3 fails its self-check -> stock until reboot, page named");
+	take(5, 4);
+	check(!rt.fast && rt.refused == 1 && !rt.note_off, "run time: after that, even 5,4 is refused");
+	/* refused without a passed probe self-check, or after a fallback */
+	setup(ARK_NAND_CR_STOCK, 15, 15);
+	selfcheck();
+	take(5, 4);
+	check(!rt.fast && rt.refused == 1 && sim_writes == 0, "run time: read_timing=stock at boot: no fast timing at run time either");
+	setup(0x00643334, 5, 4);
+	selfcheck();
+	take(5, 4);
+	check(!rt.fast && sim_writes == 0 && sim_cr == 0x00643334, "run time: NAND_CR not stock at probe: never written");
+	enable_fast();
+	fault_fast[2000] = F_UNCORR;
+	ark_rt_read(&rt, a, NULL, 2000, &r, &fell);
+	take(5, 4);
+	check(fell && !rt.fast && rt.state == ARK_RT_FELL_BACK && rt.refused == 1, "run time: refused after a fallback");
+	enable_fast();
+	take(4, 3);
+	check(!rt.fast && rt.state == ARK_RT_CHECK_FAILED && !strcmp(rt.sc_why, "no buffer for the self-check"),
+	      "run time: a faster timing without a buffer for its self-check: stock (never unchecked)");
+	/* the short delay comes back with the fast timing, and is off during the run-time check */
+	enable_short();
+	rt.scratch = scratch;
+	take(15, 15);
+	n0 = reads_short;
+	take(5, 4);
+	check(rt.fast && rt.short_on && reads_short == n0 + 1, "run time: back to 5,4, the short delay proven at probe again");
+	sim_allowed_bits[2] = ARK_CR_RD(4, 3);
+	n0 = reads_short;
+	take(4, 3);
+	{
+		bool stock_delay = nlog >= 9;
+
+		for (unsigned int i = nlog - 9; stock_delay && i < nlog - 1; i++)
+			stock_delay = log_mode[i] == ARK_RD_STOCK;
+		check(rt.fast && reads_short == n0 + 1 && stock_delay && log_mode[nlog - 1] == ARK_RD_SHORT && log_fast[nlog - 2] &&
+		      at_rest(), "run time: the 4,3 self-check's 8 reads use the stock delay, the read after it the short one");
+	}
+	/* burst */
+	setup(ARK_NAND_CR_STOCK, 5, 4);
+	selfcheck();
+	rt.req_burst = 2;
+	ret = ark_rt_read(&rt, a, NULL, 2000, &r, &fell);
+	check(!rt.burst && rt.refused == 1 && reads_burst == 0 && ret == 0, "run time: burst on refused when the probe self-check ran without it");
+	setup(ARK_NAND_CR_STOCK, 5, 4);
+	rt.burst = true;
+	selfcheck();
+	rt.req_burst = 1;
+	n0 = reads_burst;
+	ark_rt_read(&rt, a, NULL, 2000, &r, &fell);
+	check(!rt.burst && reads_burst == n0 && at_rest(), "run time: burst off at once");
+	rt.req_burst = 2;
+	ark_rt_read(&rt, a, NULL, 2001, &r, &fell);
+	check(rt.burst && reads_burst == n0 + 1 && at_rest(), "run time: burst on again (it passed the probe self-check)");
+	check(!sim_rule_broken && !sim_burst_broken, "run time: rules kept");
 }
 
 int main(void)
@@ -603,6 +1200,14 @@ int main(void)
 	test_verify();
 	test_other_fields();
 	test_words();
+	test_burst();
+	test_delay_init();
+	test_delay_enable();
+	test_delay_too_early();
+	test_delay_rb();
+	test_delay_pairs();
+	test_delay_runtime();
+	test_runtime();
 	printf("%d ok, %d failed\n", oks, fails);
 	return fails ? 1 : 0;
 }

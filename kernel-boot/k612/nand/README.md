@@ -64,7 +64,9 @@ Load order: `mtd.ko`, `nandcore.ko`, `nand.ko`, `ark_nand_ro.ko`.
 | `rb_poll` | 0 | 0: fixed delay after a read command, as stock (65 us). 1: poll the ready bit as the P305 project's driver does, bounded at 400 ms |
 | `chip_delay_us` | 65 | the delay for `rb_poll=0` |
 | `init_regs` | 0 | 1: write stock's `NAND_CR = 0x006fffff` and `BCH_INT_MASK = 0xf` at probe; 0: keep what the previous kernel left and warn if `NAND_CR` differs |
-| `read_timing` | `5,4` built in, `stock` as a module | `RD_TRP,RD_TREH` for ECC page reads, from `4,3` to `15,15`, or `stock` (= `15,15`); anything else is refused and means stock. Read-only after boot (0444). Used only if `NAND_CR` is exactly `0x006fffff` at probe and the self-check passes; see "Read timing" below. Not on the install-nand command line: the built-in default applies |
+| `read_timing` | `5,4` built in, `stock` as a module | `RD_TRP,RD_TREH` for ECC page reads, from `4,3` to `15,15`, or `stock` (= `15,15`); anything else is refused and means stock. Writable by root at run time (0644; see "Run-time switches" below). Used only if `NAND_CR` is exactly `0x006fffff` at probe and the self-check passes; see "Read timing" below. Not on the install-nand command line: the built-in default applies |
+| `read_delay` | `onfi` built in, `stock` as a module | the delay after the read command for ECC page reads at the fast read timing: `onfi` = the chip's ONFI tR + 10 us (35 us for tR 25), only for READID `01 f1 80 1d` with tR 1..25, `rb_poll=0`, `chip_delay_us=65`, and after its own self-check; `stock` = 65 us. Anything else is refused and means stock. See "Read delay" below |
+| `read_burst` | off (writable at run time; gained nothing measurable on the car) | inside a fast ECC page read only: copy the words with `readsl` instead of `readl` per word (no read barrier, a DSB on this kernel, after each of the ~520 words of a page). Same register reads in the same order; checked by the read timing's self-check; ends with the fast timing. See "Word copy" below |
 
 Results: kernel log, and `/sys/kernel/debug/ark_nand_ro/status` (ID, register
 values at probe and now, geometry, `mtd->ecc_stats`, and the driver's own
@@ -76,8 +78,19 @@ read timing `read_timing` (the same line as in the kernel log),
 reads), `read_timing_state`, `read_timing_selfcheck` (pages compared, blank,
 skipped, the failing page and why, its duration in us),
 `read_timing_fallbacks` (0 or 1, with the page, the fast read's return value
-and its uncorrectable steps), `read_timing_fast_pages`, `read_timing_cr_writes`).
-The page counters count only reads whose result is returned: a fast read
+and its uncorrectable steps), `read_timing_fast_pages`, `read_timing_cr_writes`; for the read
+delay `read_delay` (the kernel log's line), `read_delay_asked`, `read_delay_state`,
+`read_delay_us` (short, stock, ONFI tR, the delay in force now: 65 at rest),
+`read_delay_ready_bit` (the timing self-check's look at the ready bit: reads, busy at 1 us, late,
+slowest ready in us), `read_delay_selfcheck` (pages compared, blank, skipped, pairs refused as
+too similar, the failing page and why, us), `read_delay_short_pages`, `read_delay_writes`).
+Also, without debugfs, the read-only parameter `stats`
+(`/sys/module/ark_nand_ro/parameters/stats`): one line with the ECC page reads the MTD core asked
+for (`reads`), the time spent in them (`read_us`, fallback re-reads included, and `us_per_read`),
+`pages`, `fast_pages`, `short_pages`, `burst_pages`, `corrected_bits`, `failed_steps`, `timeouts`,
+`fallbacks` and what is in force (`timing=fast(5,4)` or `stock(...)`, `delay_us`, `burst`). The
+diagnostic dump records it in `flash-reads.txt` (`== ark_nand_ro ...`); debugfs `status` has
+`read_calls` and `read_us` too. The page counters count only reads whose result is returned: a fast read
 that was discarded and repeated at the stock timing is in none of them, nor in
 `mtd->ecc_stats`.
 
@@ -156,7 +169,10 @@ was: [research/nand-read-timing-20261217.md](../research/nand-read-timing-202612
 - Run time: an ECC page read at the fast timing that has an uncorrectable step, a timeout or any
   error switches the fast timing off for the rest of the boot; the page is read again at the
   stock timing and only that result goes back to the MTD core and into the counters. One
-  warning line names the page. Corrected bits alone change nothing. A page that looks erased at
+  warning line names the page (`ark_nand: fast read off: page N: <why> at 5,4 ...`). A fast read
+  whose worst step corrected 2 or more bits is read again at stock (an SLC chip; the car shows 0
+  corrected bits); if the stock read has fewer corrected bits, that is a failed fast read too, and
+  either way the stock result is returned. A single corrected bit changes nothing. A page that looks erased at
   the fast timing is read again at the stock timing too (a bus sampled too early could read as
   all 0xff); only if the two disagree does the fast timing end.
 - Not covered at run time: a misread the BCH decoder does not flag (wrong data, decoded clean).
@@ -168,6 +184,78 @@ was: [research/nand-read-timing-20261217.md](../research/nand-read-timing-202612
 
 With the new driver, `nand-timing sweep` is only meaningful with `read_timing=stock` (as a module),
 because the driver writes the read fields before and after each ECC page read.
+
+## Read delay
+
+Built and tested offline on 2026-12-18 (host simulator only); **not run on the unit yet**.
+The legacy core waits `chip_delay` (stock 65 us) after the read command 30h and then clocks the
+data out without looking at the chip. A transfer that starts before the chip has loaded the page
+into its register does not fail: it returns what the register still holds, normally the page
+read before, with valid ECC. So the delay is shortened only with these guards:
+
+- only inside the fast read timing (ECC page reads); 65 us at rest, so raw and OOB reads (the
+  bad-block scan), reset, program, erase and the read-back after a program never see it; only
+  for READID `01 f1 80 1d` with an ONFI tR of 1 to 25 us; short delay = tR + 10 us;
+- the ready bit (`BCH_NAND_STATUS` bit 6, used by the chip maker's driver, never by stock) must
+  behave during the read timing's self-check: in each of its four fast reads it says busy 1 us
+  after 30h and ready within ONFI tR + 5 us. The data of those reads is still taken no earlier
+  than 65 us after 30h (counted in 1 us steps, not by the clock), so this look changes nothing
+  for the read timing;
+- a second self-check runs the production setting on PAIRS of pages whose two 1024-byte steps
+  both differ: A at stock, B at stock, then A short, B short. Each short read follows a read of
+  the other page, so a transfer that came too early returns the other page and fails the
+  comparison. (A same-page check, as the read timing's, cannot see this: the register would
+  already hold the right data.) Two pairs (four pages) switch it on; any difference, error or
+  busy bit leaves 65 us and keeps the fast timing. About 4 ms more at probe;
+- at run time the ready bit is read once after the short delay; busy fails the read (after a
+  further 65 us), which then ends the fast timing and the short delay for the boot and reads the
+  page again at the stock timing, as any failed fast read. A page that looks erased is read again
+  at stock as before (this also catches a too-early read after an erased page);
+- not detectable: a chip that becomes slower than tR + 10 us after the probe while the ready bit
+  wrongly says ready at the same moment (two independent faults); the self-check proves the
+  delay at the probe's temperature, the rest of the range rests on the chip's own tR (its
+  worst case). The host test shows both limits.
+
+Expected (estimate): 30 us per ECC page read at the fast timing (311 -> ~281 us, about 10 %):
+~0.04 s of the root UBI attach (1,376 page reads) plus 30 us per page of whatever the start reads
+from squashfs before CarPlay (research/boot-kernel-next-20261218.md: 0.15-0.4 s in all).
+
+## Word copy
+
+Built and tested offline on 2026-12-20 (host simulator and a target compile only); **not run on
+the unit yet**. `readl` on this kernel (ARMv7, `ARM_DMA_MEM_BUFFERABLE`) is a load followed by
+`dsb sy` (seen in the compiled driver): one full barrier per 32-bit word, about 520 per page. With
+`read_burst` (default off since the 0.6.0 candidate: no measurable gain on the car), a fast ECC page read copies through `readsl` (`__raw_readsl`) and
+issues one barrier after the copy. The controller sees the same register reads, in the same order
+and number (Device memory keeps both); the barrier only orders device reads before later reads of
+DMA buffers, and the driver uses no DMA. The NAND timing itself is `NAND_CR`'s and does not change.
+
+- In force only between the fast timing's set and reset, so the self-check at probe compares the
+  burst copy at the fast timing with the per-word copy at the stock timing, and a fallback ends it.
+  Raw reads, OOB reads, the read-back after a program and every stock read copy word by word.
+- Expected (estimate, not measured): a few to about 15 us per page, the cost of ~520 `dsb` on a
+  Cortex-A5; the debugfs `status` and the `stats` parameter count `burst_pages`.
+
+## Run-time switches
+
+Built and tested offline on 2026-12-20; **not run on the unit yet**. The install-nand command line
+is fixed (`CONFIG_CMDLINE_FORCE`), so the A/B on the unit and the way back are run-time writes, as
+root, to `/sys/module/ark_nand_ro/parameters/`. Each is taken by the next ECC page read (which holds
+the chip; reading a page of `/dev/mtd5ro` makes one at once) and logged in one line:
+
+- `read_timing=stock`: the fast timing off from the next read (`ark_nand: fast read off: asked
+  ...`); it can be switched on again. The short delay and the burst copy go with it.
+- `read_timing=T,R` no faster in either field than a timing a self-check passed this boot (5,4 at
+  probe): on at once. Faster (4,3, the measured floor): first a self-check on the four pages the
+  probe compared (stock, then T,R, with the stock delay), then on; a difference there is a
+  fallback, stock until reboot (`ark_nand: fast read off: self-check at 4,3 (run time): ...`).
+  Refused after a fallback, or if the probe self-check did not pass.
+- `read_burst=0` at once; `read_burst=1` only if a self-check passed with it this boot.
+- A refused value changes nothing at run time. Nothing here touches program, erase, raw or OOB
+  reads, the write guard or the write ranges.
+
+The `stats` line (`us_per_read`, `fast_pages`, `burst_pages`) and debugfs `read_timing_runtime`
+show the effect; `research/nand-read-cost-20261220.md` has the test.
 
 ## Read timing test
 

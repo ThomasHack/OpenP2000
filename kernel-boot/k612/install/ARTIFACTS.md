@@ -16,6 +16,45 @@
 > new `branding/bootlogo.jpg` is 10,611 bytes (`3b721bee…`); the next NAND root moves a flash
 > state's `var/lib/openmmi/*.conf` to `var/lib/openp2000/` once (`install/nand-root.sh` state_migrate).
 
+## OpenP2000 0.6.0-alpha first release candidate (built 2026-12-20; flashed and driven on the car, log check pending)
+
+**Built from** `4fb2eca` (branch `release/0.6.0-rc`) by `release/build-release.sh`, VERSION 0.6.0, `release/STAGE` `alpha`.
+Flashed from a stick and driven by the owner; the logs were being checked when this was written. What it changes against
+speedtest15: `research/boot-wave3-20261218.md`, section "Release candidate". Only the commits after `4fb2eca` (merge of
+`origin/main`, documentation, changelog) are not in the image; the image inputs are unchanged.
+
+- zImage `6a4be3e8ef74c335c5be9a26d3508303af956f3d45f12b67564c09e4f59c779d`
+- rootfs.img `2db81c62b06fcd9ff9b5e7e3b7c29b3a5ee957832e41d84848cfe89495046a60` (631 of 688 PEBs)
+
+CI builds the release again from the pushed commit; its `rootfs.img` differs from a local build (machine id, ldconfig
+cache), see `docs/BUILDING.md`.
+
+## OpenP2000 0.5.0-alpha.speedtest1, speed test build (built 2026-12-18; works on the car)
+
+**On the car (2026-12-18, flashed from a stick).** The owner reports that it works. One logged
+cold start: pair-verify 0.18 s instead of 2.15-2.8 s, first video frame at the decoder at 27.95 s
+of kernel time. Details: `research/boot-next-20261218.md`. Wired CarPlay, pairing a new phone,
+calls and the reverse view were not reported separately.
+
+Built from: `release/build-release.sh` of commit `e5522fb0` (branch `perf/boot-next`), Apple
+Silicon Mac, Docker Desktop arm64, 1,327 s, exit 0, every gate passed (`check-ubi.py` 50 ok).
+A local test build, not a release.
+
+- **What is in it, against 0.5.0-alpha:** `research/boot-next-20261218.md`.
+- **aws-lc's jitter collector is gone:** machine code of its objects is found in 0.5.0's
+  `livi-core` and `livi-helperd` (5 of 6 objects; the sixth has no code to match) and in neither
+  program of this build.
+- **Kernel id** `5db66aa8...` (0.5.0: `4454ba67...`): flash the kernel and the root together.
+- **`make-stick.sh install-root`** accepted the files on a FAT32 disk image; no real stick was written.
+- **A copy of the files** is kept outside the repository in `.local/releases/0.5.0-alpha-speedtest1-e5522fb0/`.
+
+| File (`release/out/`) | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `zImage` | 3,647,597 | `a1d75c34a71dbfab23024baaed0ebb10794b734a020fb5a618a2b4161eb2dbda` |
+| `rootfs.img` | 82,444,288 (629 of 688 PEBs) | `05bc34b06e8929bb514357896333ef8def80cd7766e08bc6467286706aaa0b29` |
+| `update` | 20 | `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e` |
+| `BUILDINFO` | | `a17d7713cc47aedc47cbb4e5e9afbfbb6e00f98418a487907d20945613ecbb56` |
+
 ## OpenP2000 0.5.0-alpha second release candidate (built 2026-12-17; confirmed on the car)
 
 **On the car (2026-12-17, flashed from a stick).** Wireless CarPlay connects by itself after a
@@ -709,3 +748,195 @@ both zImages (xz → Image, initramfs cpio, appended DTB) and both module images
 
 So on the default kernel nothing changes at the MCU wire, and the only behaviour change is the
 autostart's wording.
+
+## 0.5.0-alpha.speedtest2 (2026-12-18, test build, not a release)
+
+Second set of start-up changes (`../research/boot-wave2-20261218.md`) on the first set. Built by
+`release/build-release.sh` from 6121a59 (branch `perf/wave2`, local): exit 0, 1,714 s, all gates.
+**Built, not on the car.**
+
+| File | Bytes | SHA-256 |
+| --- | --- | --- |
+| zImage | 3,652,125 | `bae737963cd971a96fd84567a7085863d6b0d9ad23a6bbe49ea1a5a1d25ec15b` |
+| rootfs.img | 82,575,360 (630 of 688 PEBs) | `960c7ec151da5379e8a27170b663425f1416b5c6fa267bab675e8bd0836a6609` |
+| update | 20 | `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e` |
+
+Checked in the image itself: the GStreamer registry is there (162,266 B, 37 plugin files, neither
+device plugin named); the UI was linked with the order file (1616 of 1619 sections); the media host
+carries the plugin preloading. Offline before the build: ten script suites, 994 LIVI host tests.
+
+## 0.5.0-alpha.speedtest3 (2026-12-18, test build, not a release)
+
+speedtest2 plus two changes after its start on the car (`../research/boot-wave2-20261218.md`):
+the media host loads the first streams' plugins right after it connects to core, and a record for
+a stick found early is saved no sooner than 45 s of uptime. Built by `release/build-release.sh`
+from 70a9562 (branch `perf/wave2`, local): exit 0, 1,217 s, all gates. Written to the owner's
+stick and read back. **Built, not on the car.** The image was not unpacked for this build.
+
+| File | Bytes | SHA-256 |
+| --- | --- | --- |
+| zImage | 3,652,173 | `01d13bd789332bb05dd081ba8429ad2d3976079d3c6b1848db7f7fd076363d0d` |
+| rootfs.img | 82,575,360 (630 of 688 PEBs) | `99862b89a139d73e9fc0ca90ec606cd1e1fc0cdbb7b53768868c059f892e3cd6` |
+| update | 20 | `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e` |
+
+speedtest2 on the car: faster (first picture 25.3 s of uptime), music played (owner).
+
+## 0.5.0-alpha.speedtest4 (2026-12-18, test build, not a release)
+
+speedtest3 plus the Wi-Fi watcher's fast path with a long VBUS off (kernel patch 0018) and audio
+outputs started off the media host's loop (LIVI patches 0032, 0033). Built by
+`release/build-release.sh` from b66c739 (branch `perf/wave2`, local): exit 0, 1,202 s, all gates.
+Written to the owner's stick and read back. **Built, not on the car.** The image was not unpacked.
+
+| File | Bytes | SHA-256 |
+| --- | --- | --- |
+| zImage | 3,655,917 | `e76877180971fbe9f22fc916c9e463195ee7d71327a8b980e4b8308d4296fd29` |
+| rootfs.img | 82,575,360 (630 of 688 PEBs) | `880b186e9b336bb9b5e2967ad3c28347499c3637887133095d80c872a3683379` |
+| update | 20 | `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e` |
+
+## 0.5.0-alpha.speedtest5 (2026-12-18, test build, not a release)
+
+speedtest4 plus the third set (`../research/boot-wave3-20261218.md`): Bluetooth's services in the
+background from the start of the autostart, fewer programs before core, LIVI patches 0034 to 0039.
+Built by `release/build-release.sh` from bd12d4f (branch `perf/wave2`, local): exit 0, all gates.
+**Built, not on the car, not on a stick.** The image was not unpacked.
+
+- zImage `eece4e238e95bf34886d3da04f1b5b1f6a97dc960bf5377020c53635ffc57585`
+- rootfs.img `743f1bb05dfc2bc083b5df375f540639adc6c083902dda971f334e9dc9e7843b`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`
+
+## 0.5.0-alpha.speedtest6 (2026-12-18, test build, not a release)
+
+speedtest5 plus the answers to the Wi-Fi chip's lock-up (`../research/wifi-chip-lockup-20261218.md`,
+`wifi-locked-chip-20261218.md`): rtw88 patches 0019 and 0020, the watcher's detection by signature,
+LIVI patches 0040 to 0042, masking in the dump. Built by `release/build-release.sh` from 0782b3d
+(branch `perf/wave2`, local): exit 0, all gates. **Built, not on the car, not on a stick.**
+
+- zImage `d3a52d874af5a1cf648817ada2db7ab09f489059b2d78ff798299cdd5b933a01`
+- rootfs.img `6e27ee1b22ae66ac041d918d35a1163a1975e11a9cfae935f06ce15eb4ef7925`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`
+
+## 0.5.0-alpha.speedtest7 (2026-12-18, test build, not a release)
+
+speedtest6 plus LIVI patches 0043 to 0050 (audio answer, video traces), the 8 s prewarm delay and
+the masking of init's own files. Built by `release/build-release.sh` from a53907d (branch
+`perf/wave2`, local): exit 0, all gates. **Built, not on the car, not on a stick.**
+
+- zImage `3726eb956c895793a476043af08d65bca6c142ba2488ff511573aff0026f9bb9`
+- rootfs.img `14ae17ed4817d4bc1620bae1754805af03c6895806fa501a91f95515bbe70e8d`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`
+
+## 0.5.0-alpha.speedtest8 (2026-12-18, test build, not a release)
+
+speedtest7 plus LIVI patches 0051 to 0057 (one more DPB frame, media audio out of the video start,
+preload order) and the last masking rules. Built by `release/build-release.sh` from 8f22854 (branch
+`perf/wave2`, local): exit 0, all gates. **Built, not on the car, not on a stick.**
+
+- zImage `8374a52d750cd737d0a0724f0c0f7f9521f08ef936eeda94ffcc53ebe15618dd`
+- rootfs.img `8dc2174b90f636a4ef6307a44ba724c235262ccc8034ab4d2dc4c04757644849`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`
+
+## 0.5.0-alpha.speedtest9 (2026-12-19, test build, not a release)
+
+speedtest8 plus LIVI patches 0058 to 0061 (Bluetooth adapter first, the audio preload yields to the
+video start, audio prewarms wait for a calm video, first clock syncs 100 ms apart). Built by
+`release/build-release.sh` from 2a04eb2 (branch `perf/wave2`, local): exit 0, all gates, 631 of 688
+PEBs. **Built, not on the car, not on a stick.**
+
+- zImage `8374a52d750cd737d0a0724f0c0f7f9521f08ef936eeda94ffcc53ebe15618dd`
+- rootfs.img `2cc1a279acf95d7daeefaf53f8507f40bf5de9b382d865f7a429d190c0b1ece4`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`
+
+## 0.5.0-alpha.speedtest10 (2026-12-19, test build, not a release)
+
+speedtest9 plus LIVI patches 0062 to 0067 (audio preload fixed, video catch-up keyframe, helper start
+priority switch with timing lines, cheaper UI list scrolling) and autostart running the configuration
+and keys while Bluetooth starts. The image sets `LIVI_HELPER_START_NICE=0` (the helper's start priority
+boost is off). Built by `release/build-release.sh` from a89f08f (branch `perf/wave2`, local): exit 0, all
+gates, 631 of 688 PEBs. **Built, not on the car, not on a stick.**
+
+- zImage `87f72d98b7cbc42186b1f0fcfa57290ba939d6c55ecdbfa70c13a3800656f8d5`
+- rootfs.img `75429e9055ecce2cf149c0ded6f7c72da311fccfbe1094b9b77b3ef8ff34fe7e`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`
+
+## 0.5.0-alpha.speedtest11 (2026-12-19, test build, not a release)
+
+speedtest10 plus LIVI patches 0068 to 0072 (catch-up only on a real queue, per-hop keyframe ask
+timestamps, the screen's started reply at the first decoded picture, a per-picture start trace, the
+connecting spinner on the clock and the overlay gone in one frame). The image sets
+`LIVI_GST_PREPARE_AAC_CALM_MS=6000` (the AAC decoder preload waits until the first picture is 6 s old)
+and `OPENP2000_FRAME_LOG=1` for the UI (frame log in ui.log, which the dump now keeps 4000 lines of); the
+dump masks UBI image sequence numbers and copies the unit's GStreamer registry as `gst-registry.bin`.
+Built by `release/build-release.sh` from 8a84c9e (branch `perf/wave2`, local): exit 0, all gates, 631 of
+688 PEBs. **Built, not on the car, not on a stick.**
+
+- zImage `b4601f80bd3ebcfb46845427ee3848fe60e4cafe85eda01f91c934bbbd46affb`
+- rootfs.img `27f3e1fb9f6c6b220811ea559cbb77e12ce2dfe915a94a56193668f807d0d5ac`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`
+
+## 0.5.0-alpha.speedtest12 (2026-12-19, test build, not a release)
+
+speedtest11 plus LIVI patches 0073 to 0082: probes for core's stalls, slow handlers and hop times, the
+UI's loop passes; the UI shows the phone at the media host's first-picture mark instead of waiting for
+core; the media audio output's build waits for the start queue to drain; catch-up only on a queue that
+is not draining; a lean UI loop, a pre-rendered spinner and a blank flip. `LIVI_VIDEO_STARTED_ON_PICTURE`
+stays at its default (on). The dump keeps 2000 lines of the core log. The NAND root carries the
+GStreamer registry the unit made (the speedtest11 dump; the build's check against the root passed;
+BUILDINFO names its SHA-256). Built by `release/build-release.sh` from 916c2be (branch `perf/wave2`,
+local): exit 0, all gates, 632 of 688 PEBs, 1383 s. **Built, not on the car, not on a stick.**
+
+- zImage `8ec6933abd9c661d357c24b0fe6b45c03e1a6295354c9396e130397fba7daac5`
+- rootfs.img `75a1c13bf7de627a86300a0594a5010b0bf27f4df0e903c58059cc8a4fadf82c`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`
+
+## 0.5.0-alpha.speedtest13 (2026-12-19, test build, not a release)
+
+speedtest12 plus LIVI patches 0083 to 0086: a task-level poll probe in core and the CarPlay manager,
+pairing and auth-setup step timing, the last session's phone paged first and no paging during a session,
+core leaving an unchanged config alone with start-up timing lines. `LIVI_AUDIO_SETTLE_MAX_MS=1000`; the
+dump keeps 1000 and 5000 lines of core's log. The NAND root carries the unit-made GStreamer registry
+(the speedtest11 dump; BUILDINFO names its SHA-256). Built by `release/build-release.sh` from 2b6a829
+(branch `perf/wave2`, local): exit 0, all gates, 632 of 688 PEBs, 1347 s; the spike kernel passed its
+pin. The zImage differs from speedtest12's because the install kernel embeds `install/diag.sh`, which
+changed. **Built, not on the car, not on a stick.**
+
+- zImage `67dae589e128f29232a862132850d67f397aeb76635ad8dc06a23fc66386270b`
+- rootfs.img `4e17afb3f8fbaf705c6ae478293607c0da5356f9dfcece6fbf1c1523b6c1bf70`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`
+
+## 0.5.0-alpha.speedtest14 (2026-12-20, test build, not a release)
+
+speedtest13 plus LIVI patches 0087 to 0092: the UI checks the first-picture mark first and decodes the
+cover on a worker thread; CarPlay control and the media host socket run on their own threads
+(`LIVI_LANES`); fewer publishes and file writes per state change; unused tasks off on the P2000 (car
+bridge, CarPlay radio, Wi-Fi band and channel lists); the audio preload stays paused through the output
+build; the stall probe shows CPU time. The dump has `flash-reads.txt`. The NAND root carries the
+unit-made GStreamer registry (the speedtest11 dump; BUILDINFO names its SHA-256). Built by
+`release/build-release.sh` from e1ed7af (branch `perf/wave2`, local): exit 0, all gates, 632 of 688 PEBs
+(unchanged), 1534 s; the spike kernel passed its pin. The first try stopped at a gate: a check in
+`install/nand-test.sh` flips one byte of random test data to 0x01 and fails when the byte already was
+0x01 (1 in 256); the rerun passed. The zImage differs from speedtest13's because the install kernel
+embeds `install/diag.sh`, which changed. **Built, not on the car, not on a stick.**
+
+- zImage `64d9d50f67f6303d1649910af14679c74ef0967b5ae24116d5663bf039540e41`
+- rootfs.img `738adf39f4ffa91e69521f1cc4f09c85c1c024d55acb4ee48f29265fce09e7f6`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`
+
+## 0.5.0-alpha.speedtest15 (2026-12-20, test build, not a release)
+
+speedtest14 plus: read counters at each boot milestone (`flash-marks.txt`), a page census at dump time
+(`page-census.txt`, the `openp2000-pagecensus` tool in the modules image) and re-read counters in
+`flash-reads.txt`; the NAND driver copies a page's words without a barrier per word (`read_burst`, on) and
+has a stats line and run-time switches (read timing stays 5,4; 4,3 is not enabled); LIVI patch 0093; the
+PipeWire profiler module off. **Test settings in this image:** `LIVI_AUDIO_SINK=pipewiresink-music` (music
+through `pipewiresink`, set in `openp2000-carplay`) and livi-core built with
+`OPENP2000_CORE_URL_VIDEO=0` (without the url-video feature, so without OpenSSL: the binary has no
+libssl/libcrypto dependency; passed as an environment variable to `release/build-release.sh`, not recorded
+in BUILDINFO). Built from d958178 (branch `perf/wave2`, local) with the unit-made GStreamer registry
+(speedtest11 dump, same SHA-256 as speedtest14): exit 0, all gates, 633 of 688 PEBs (55 spare, 1 more than
+speedtest14 for the census tool), check-ubi 50 ok, 1335 s; the spike kernel passed its pin. **Built, not on
+the car, not on a stick.**
+
+- zImage `16a89a8c7f9ec4f246d21ed399c0e9dde0fff98f1a6bcaff7dc2c7bb193908f5`
+- rootfs.img `763c245b7a8ea13b64efd2598a5a1d12b7ed034555b6d9d2d035ae958efa0323`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`

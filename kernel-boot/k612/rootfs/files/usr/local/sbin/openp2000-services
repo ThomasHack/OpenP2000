@@ -50,13 +50,29 @@ NICE_WP=${OPENP2000_NICE_WP:-10}
 
 say() { echo "openp2000-services: $*"; }
 die() { echo "openp2000-services: $*" >&2; stamp "failed: $*"; exit 1; }
+# Start-up costs: on the single core every program started is a fork and an exec (tens of ms
+# each, more while the UI and the network start), so the paths that run before core's start
+# use shell builtins where a builtin does the same: the uptime, the pid files, the uid, the
+# D-Bus answer are read with `read` and `case`, not cut/cat/id/grep.
 # stamp WHAT: one timing line (uptime, then what happened; names only)
-stamp() { echo "$(cut -d' ' -f1 /proc/uptime 2>/dev/null) services $*" >> "$TIMES" 2>/dev/null; return 0; }
-[ "$(id -u)" = 0 ] || [ "${OPENP2000_ALLOW_NONROOT:-0}" = 1 ] || die "must run as root"
+stamp() {
+	u=; { read -r u _ < /proc/uptime; } 2>/dev/null
+	echo "$u services $*" >> "$TIMES" 2>/dev/null; return 0
+}
+# euid: the effective uid from /proc/self/status (the shell's own; `id -u` without /proc)
+euid() {
+	if [ -r /proc/self/status ]; then
+		while read -r k _ e _; do [ "$k" = Uid: ] && { echo "$e"; return 0; }; done < /proc/self/status
+	fi
+	id -u
+}
+[ "$(euid)" = 0 ] || [ "${OPENP2000_ALLOW_NONROOT:-0}" = 1 ] || die "must run as root"
 
+# pidf FILE: the first word of a pid file (builtin read), empty if there is none
+pidf() { q=; { read -r q _ < "$1"; } 2>/dev/null; echo "$q"; }
 # alive NAME: the pid recorded in $RUN/NAME.pid is a live process
 alive() {
-	p=$(cat "$RUN/$1.pid" 2>/dev/null) || return 1
+	p=; { read -r p _ < "$RUN/$1.pid"; } 2>/dev/null
 	[ -n "$p" ] && kill -0 "$p" 2>/dev/null
 }
 # waitfor PATH [DECISECONDS]: wait for a socket/file to exist
@@ -67,31 +83,57 @@ waitfor() {
 }
 # bg NAME LOG CMD...: start CMD detached, logging to LOG, recording its pid. No wait
 # here: the caller checks readiness with ready(). Returns 1 if it was already running.
+# HUP ignored as nohup did, by the subshell that then becomes CMD (same pid; no nohup program,
+# research/boot-wave3-scripts-20261218.md).
 bg() {
 	n=$1; l=$2; shift 2
-	if alive "$n"; then say "$n already running (pid $(cat "$RUN/$n.pid"))"; return 1; fi
+	if alive "$n"; then say "$n already running (pid $(pidf "$RUN/$n.pid"))"; return 1; fi
 	# (fd 9, the start lock, is not inherited: a daemon must not hold it)
-	nohup "$@" > "$l" 2>&1 < /dev/null 9>&- &
+	( trap '' HUP; exec "$@" ) > "$l" 2>&1 < /dev/null 9>&- &
 	echo $! > "$RUN/$n.pid"
 	return 0
+}
+# user_known NAME: NAME has a line in /etc/passwd (the image's NSS is files only, so this is what
+# `id NAME` found, without its program)
+user_known() {
+	{ while IFS=: read -r u_ _; do [ "$u_" = "$1" ] && return 0; done < /etc/passwd; } 2>/dev/null
+	return 1
 }
 # has_name NAME: NAME is owned on the system bus (dbus-send; without it: not checked)
 has_name() {
 	command -v dbus-send > /dev/null 2>&1 || return 0
-	dbus-send --system --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus \
-		org.freedesktop.DBus.NameHasOwner "string:$1" 2> /dev/null | grep -q 'boolean true'
+	case $(dbus-send --system --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus \
+		org.freedesktop.DBus.NameHasOwner "string:$1" 2> /dev/null) in
+	*'boolean true'*) return 0 ;;
+	esac
+	return 1
 }
-# ready NAME LOG TEST [DECISECONDS]: wait until the shell test TEST succeeds while NAME
+# ready NAME LOG TEST [DECISECONDS [log]]: wait until the shell test TEST succeeds while NAME
 # is alive (bounded, polled every 0.1 s); report started / exited / not ready.
+# With "log", TEST costs a program (has_name: a dbus-send, libdbus and libsystemd, and a bus
+# connection for dbus-daemon to serve) and runs only once NAME has written to LOG, or else once
+# a second. bluetoothd and avahi-daemon write their first line from main() before they take
+# their bus name (bluetoothd: "Bluetooth daemon 5.82", then its D-Bus connection; avahi:
+# "Found user 'avahi'"), so the name is not asked for while the daemon is still being loaded
+# from NAND: on the unit that was one dbus-send per 0.1 s for most of the 3.1-3.7 s the step
+# took, on the single core, while bluetoothd and avahi were loading (research/
+# boot-btwait-20261218.md). The once a second keeps a daemon that logs nothing correct. The
+# first line is recorded when seen ("NAME logging"; avahi's is looked at once bluetoothd is ready).
 ready() {
-	n=$1; l=$2; t=$3; max=${4:-100}; i=0
-	while alive "$n" && ! eval "$t" && [ "$i" -lt "$max" ]; do sleep 0.1; i=$((i + 1)); done
+	n=$1; l=$2; t=$3; max=${4:-100}; i=0 ok= seen=
+	while alive "$n" && [ "$i" -lt "$max" ]; do
+		if [ "${5:-}" = log ] && [ -z "$seen" ] && [ -s "$l" ]; then seen=1; stamp "$n logging"; fi
+		if [ "${5:-}" != log ] || [ -n "$seen" ] || [ $(((i + 1) % 10)) = 0 ]; then
+			eval "$t" && { ok=1; break; }
+		fi
+		sleep 0.1; i=$((i + 1))
+	done
 	if ! alive "$n"; then
 		rm -f "$RUN/$n.pid"; say "warning: $n exited right after start, see $l"; stamp "$n exited (see $l)"; return 1
-	elif ! eval "$t"; then
-		say "warning: $n running but not ready after $((max / 10)) s (pid $(cat "$RUN/$n.pid"), log $l)"; stamp "$n not ready"; return 0
+	elif [ -z "$ok" ] && ! eval "$t"; then
+		say "warning: $n running but not ready after $((max / 10)) s (pid $(pidf "$RUN/$n.pid"), log $l)"; stamp "$n not ready"; return 0
 	fi
-	say "$n started (pid $(cat "$RUN/$n.pid"), log $l)"; stamp "$n ready"
+	say "$n started (pid $(pidf "$RUN/$n.pid"), log $l)"; stamp "$n ready"
 }
 # renice_all PID N: every thread of PID to nice N (renice works per thread on Linux)
 renice_all() {
@@ -123,7 +165,10 @@ lock() {
 prepare() {
 	mkdir -p "$RUN" /run/dbus /run/user/0 /var/lib/dbus
 	chmod 0700 /run/user/0
-	[ -s /etc/machine-id ] || dbus-uuidgen --ensure=/etc/machine-id
+	# dbus-uuidgen only when there is no file at all: the image ships /etc/machine-id empty, and
+	# for an empty file dbus-uuidgen --ensure refuses ("should contain a hex string of length
+	# 32") and writes nothing, so running it there only cost an exec and libdbus at each start
+	[ -e /etc/machine-id ] || dbus-uuidgen --ensure=/etc/machine-id
 	[ -e /var/lib/dbus/machine-id ] || ln -sf /etc/machine-id /var/lib/dbus/machine-id
 }
 
@@ -131,13 +176,13 @@ start_bt() {
 	prepare; lock bt
 	stamp "bt start"
 	# 1. system bus
-	if [ -S "$SYSBUS" ] && kill -0 "$(cat /run/dbus/pid 2>/dev/null)" 2>/dev/null; then
+	if [ -S "$SYSBUS" ] && kill -0 "$(pidf /run/dbus/pid)" 2>/dev/null; then
 		say "system dbus already running"
 	else
 		rm -f "$SYSBUS" /run/dbus/pid
 		dbus-daemon --system --fork 9>&- || die "dbus-daemon --system failed"
 		waitfor "$SYSBUS" || die "system bus socket did not appear"
-		say "system dbus started (pid $(cat /run/dbus/pid 2>/dev/null))"; stamp "system dbus ready"
+		say "system dbus started (pid $(pidf /run/dbus/pid))"; stamp "system dbus ready"
 	fi
 
 	# 2. bluetoothd (class and policy from /etc/bluetooth/main.conf); not powered, not
@@ -145,12 +190,12 @@ start_bt() {
 	# publishes nothing by itself. Both start at once; then each one's bus name.
 	bg bluetoothd /tmp/bluetoothd.log "$BLUETOOTHD" -n --noplugin=midi,sap; b=$?
 	if ! alive avahi; then
-		id avahi >/dev/null 2>&1 || die "no avahi user in /etc/passwd"
+		user_known avahi || die "no avahi user in /etc/passwd"
 		mkdir -p /run/avahi-daemon && chown avahi:avahi /run/avahi-daemon
 	fi
 	bg avahi /tmp/avahi-daemon.log avahi-daemon --no-chroot --no-rlimits -f /etc/avahi/avahi-daemon.conf; a=$?
-	[ "$b" = 0 ] && ready bluetoothd /tmp/bluetoothd.log 'has_name org.bluez' 50
-	[ "$a" = 0 ] && ready avahi /tmp/avahi-daemon.log 'has_name org.freedesktop.Avahi' 50
+	[ "$b" = 0 ] && ready bluetoothd /tmp/bluetoothd.log 'has_name org.bluez' 50 log
+	[ "$a" = 0 ] && ready avahi /tmp/avahi-daemon.log 'has_name org.freedesktop.Avahi' 50 log
 	stamp "bt up"
 	return 0
 }
@@ -166,7 +211,7 @@ start_audio() {
 		dbus-daemon --session --address="unix:path=$SESSBUS" --fork --nopidfile --print-pid=3 3> "$RUN/dbus-session.pid" 9>&- ||
 			die "dbus-daemon --session failed"
 		waitfor "$SESSBUS" || die "session bus socket did not appear"
-		say "session dbus started (pid $(cat "$RUN/dbus-session.pid"))"; stamp "session dbus ready"
+		say "session dbus started (pid $(pidf "$RUN/dbus-session.pid"))"; stamp "session dbus ready"
 	fi
 
 	# 5. PipeWire trio, niced
@@ -177,7 +222,7 @@ start_audio() {
 	bg pipewire-pulse /tmp/pipewire-pulse.log nice -n "$NICE_PW" pipewire-pulse &&
 		ready pipewire-pulse /tmp/pipewire-pulse.log '[ -S "$XDG_RUNTIME_DIR/pulse/native" ]' 100
 	[ -S "$XDG_RUNTIME_DIR/pulse/native" ] || say "warning: pulse socket not there (see /tmp/pipewire-pulse.log)"
-	if alive wireplumber; then renice_all "$(cat "$RUN/wireplumber.pid")" "$NICE_WP"
+	if alive wireplumber; then renice_all "$(pidf "$RUN/wireplumber.pid")" "$NICE_WP"
 	else say "warning: wireplumber is not running (see /tmp/wireplumber.log)"; stamp "wireplumber exited"; fi
 	stamp "audio up"
 	return 0

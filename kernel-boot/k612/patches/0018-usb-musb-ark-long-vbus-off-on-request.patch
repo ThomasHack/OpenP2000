@@ -1,0 +1,132 @@
+usb: musb: ark: a long VBUS off time at the next bind, on request.
+
+INSTALL BUILD ONLY (applied by install/inner.sh to the spike tree the install
+build copies; src/musb_ark.c, which is part of the pinned spike image, is not
+changed). Applies to drivers/usb/musb/musb_ark.c as the spike build copies it
+from src/musb_ark.c.
+
+The glue power-cycles a controller's VBUS GPIO when musb-hdrc enters host
+mode: 10 ms low, then high and 300 ms to settle, as the 4.19 glue does. On
+usb1 that GPIO (117) feeds the soldered RTL8821CU Wi-Fi chip. On the car
+(2026-12-18) the chip stopped answering at its first use in several starts
+in a row (-71, "ep2 RX three-strikes", firmware download failed), and the
+Wi-Fi watcher's step 4 (musb-hdrc unbind and bind, so this 10 ms cycle) did
+not bring it back. Whether 10 ms removes the chip's power at all is not
+known (no schematic; decoupling capacitors may hold the rail).
+
+New: the glue device's sysfs attribute vbus_off_ms (default 10, accepted
+10 to 5000). When it is above 10, ark_musb_init() drives VBUS low, logs
+"VBUS off for N ms before host mode (vbus_off_ms)" and sleeps N ms
+(msleep: init runs in process context before musb-hdrc requests its
+interrupt or registers its root hub); VBUS stays low until set_mode's own
+sequence raises it, so the device is without VBUS for about N + 12 ms.
+With the default nothing changes: no new code runs at boot. Only the Wi-Fi
+watcher (install/wifi-watch.sh, step 4) writes the attribute, and only for
+usb1 (e0400000.usb). research/wifi-selfheal-20261218.md.
+
+--- a/drivers/usb/musb/musb_ark.c
++++ b/drivers/usb/musb/musb_ark.c
+@@ -54,8 +54,23 @@
+ 	struct gpio_desc	*gpio_pwr;
+ 	struct gpio_desc	*gpio_id;
+ 	struct usb_phy		*phy;
++	unsigned int		vbus_off_ms;
+ };
+ 
++/*
++ * VBUS off time, in ms, when musb-hdrc binds (the glue device's sysfs
++ * attribute vbus_off_ms, research/wifi-selfheal-20261218.md). The default
++ * keeps the 10 ms pulse of ark_musb_set_mode() alone, as the 4.19 glue does,
++ * so a normal start is unchanged. A longer time is asked for only by the
++ * Wi-Fi watcher before it binds usb1's musb-hdrc again (its step 4): the
++ * device then stays without VBUS from ark_musb_init() until set_mode raises
++ * it. Whether 10 ms removes the soldered Wi-Fi chip's power at all is not
++ * known (no schematic, no measurement); a long time is a guess at a real
++ * power cycle.
++ */
++#define ARK_VBUS_OFF_MS_DEFAULT	10
++#define ARK_VBUS_OFF_MS_MAX	5000
++
+ static void ark_musb_enable(struct musb *musb)
+ {
+ 	musb_writeb(musb->mregs, MUSB_INTRRXE, BIT(1) | BIT(2) | BIT(3) | BIT(4));
+@@ -95,8 +110,24 @@
+ 	struct ark_glue *glue = dev_get_drvdata(dev);
+ 	void __iomem *mregs = musb->mregs;
+ 	u16 hwvers = musb_readw(mregs, MUSB_HWVERS);
++	unsigned int off_ms = READ_ONCE(glue->vbus_off_ms);
+ 
+ 	/*
++	 * A long VBUS off time (see ARK_VBUS_OFF_MS_DEFAULT) is spent here, not
++	 * in set_mode: init runs in process context before musb-hdrc requests
++	 * its interrupt or registers its root hub, so nothing uses the port
++	 * meanwhile and msleep() is allowed. set_mode can also be reached under
++	 * musb->lock (musb's "mode" attribute), and a busy wait of seconds would
++	 * stop this single-CPU, non-preemptible kernel. VBUS stays low until
++	 * set_mode raises it after its own 10 ms.
++	 */
++	if (glue->gpio_pwr && off_ms > ARK_VBUS_OFF_MS_DEFAULT) {
++		dev_info(dev, "VBUS off for %u ms before host mode (vbus_off_ms)\n", off_ms);
++		gpiod_set_value(glue->gpio_pwr, 0);
++		msleep(off_ms);
++	}
++
++	/*
+ 	 * The transceiver and the GPIOs belong to the glue device and are
+ 	 * taken once in musb_ark_probe(): taking them here (devm on the parent)
+ 	 * made a second bind of musb-hdrc fail with -EBUSY on the GPIOs, which
+@@ -209,7 +240,38 @@
+ 
+ static const struct musb_platform_ops musb_ark_vendor_ops = {
+ 	MUSB_ARK_OPS(MUSB_ARK_VENDOR_XFERS),
++};
++
++static ssize_t vbus_off_ms_show(struct device *dev, struct device_attribute *attr, char *buf)
++{
++	struct ark_glue *glue = dev_get_drvdata(dev);
++
++	return sysfs_emit(buf, "%u\n", READ_ONCE(glue->vbus_off_ms));
++}
++
++/* 10 to 5000 ms; used at the next bind of this controller's musb-hdrc only. */
++static ssize_t vbus_off_ms_store(struct device *dev, struct device_attribute *attr,
++				 const char *buf, size_t n)
++{
++	struct ark_glue *glue = dev_get_drvdata(dev);
++	unsigned int ms;
++	int ret;
++
++	ret = kstrtouint(buf, 10, &ms);
++	if (ret)
++		return ret;
++	if (ms < ARK_VBUS_OFF_MS_DEFAULT || ms > ARK_VBUS_OFF_MS_MAX)
++		return -EINVAL;
++	WRITE_ONCE(glue->vbus_off_ms, ms);
++	return n;
++}
++static DEVICE_ATTR_RW(vbus_off_ms);
++
++static struct attribute *musb_ark_attrs[] = {
++	&dev_attr_vbus_off_ms.attr,
++	NULL
+ };
++ATTRIBUTE_GROUPS(musb_ark);
+ 
+ static int musb_ark_probe(struct platform_device *pdev)
+ {
+@@ -229,6 +291,7 @@
+ 	if (!glue || !config)
+ 		return -ENOMEM;
+ 	glue->dev = dev;
++	glue->vbus_off_ms = ARK_VBUS_OFF_MS_DEFAULT;
+ 
+ 	if (usb_get_dr_mode(dev) != USB_DR_MODE_HOST)
+ 		return dev_err_probe(dev, -EINVAL, "only dr_mode = \"host\" is supported\n");
+@@ -334,6 +397,7 @@
+ 	.driver		= {
+ 		.name		= "musb-ark",
+ 		.of_match_table	= musb_ark_of_match,
++		.dev_groups	= musb_ark_groups,
+ 	},
+ };
+ module_platform_driver(musb_ark_driver);

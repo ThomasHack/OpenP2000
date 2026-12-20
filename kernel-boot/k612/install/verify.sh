@@ -71,6 +71,20 @@ python3 -I "$K612/branding/make-bootlogo.py" check "$K612/branding/bootlogo.jpg"
 for sym in p2000_tx_gate_store p2000_tx_gate_show pl011_gate_timeout; do
   grep -q " $sym$" "$map" && ok "transmit gate: $sym in the kernel" || bad "transmit gate: $sym missing"
 done
+# Start-up and self-healing patches: 0017 (Jitter RNG test at first use), 0018
+# (the MUSB glue's vbus_off_ms, research/wifi-selfheal-20261218.md).
+for n in jitterentropy-kcapi musb_ark ps mac80211 usb; do
+  [ -f "$OUT/w1-$n.log" ] && [ ! -s "$OUT/w1-$n.log" ] && ok "W=1 build of $n.c with its start-up patch: no warnings" || bad "W=1 build of $n.c warned or did not run"
+done
+for sym in vbus_off_ms_store vbus_off_ms_show; do
+  grep -q " $sym$" "$map" && ok "MUSB glue: $sym in the kernel (patch 0018)" || bad "MUSB glue: $sym missing (patch 0018)"
+done
+# Wi-Fi chip lock-up at power-on (research/wifi-chip-lockup-20261218.md): 0019
+# (no IPS for a USB chip, rtw88_core.ips_usb) and 0020 (receive URBs only while
+# powered, rtw88_usb.rx_powered_only).
+for sym in rtw_ips_allowed __param_ips_usb __param_rx_powered_only; do
+  grep -q " $sym$" "$map" && ok "rtw88: $sym in the kernel (patches 0019, 0020)" || bad "rtw88: $sym missing (patches 0019, 0020)"
+done
 grep -qx "0 failed" "$OUT/mcu-ready-test.txt" 2>/dev/null && [ "$(grep -c '^ok' "$OUT/mcu-ready-test.txt")" -ge 34 ] &&
   ok "p2000-mcu-ready host test: $(grep -c '^ok' "$OUT/mcu-ready-test.txt") checks pass" || bad "p2000-mcu-ready host test failed or missing"
 grep -qx "0 failed" "$OUT/dsp-test.txt" 2>/dev/null && [ "$(grep -c '^ok' "$OUT/dsp-test.txt")" -ge 120 ] &&
@@ -117,13 +131,17 @@ if [ "$VARIANT" = nand ]; then
     bad "nand: write guard host test failed or missing"
   # The read timing (nand/read-timing-test.c, run by inner.sh): its host test passed, and the
   # kernel's command line does not set it (the built-in default, 5,4 after a self-check, applies).
-  grep -qx "[0-9]* ok, 0 failed" "$OUT/read-timing-test.txt" 2>/dev/null && [ "$(grep -c '^ok' "$OUT/read-timing-test.txt")" -ge 60 ] &&
+  grep -qx "[0-9]* ok, 0 failed" "$OUT/read-timing-test.txt" 2>/dev/null && [ "$(grep -c '^ok' "$OUT/read-timing-test.txt")" -ge 170 ] &&
     ok "nand: read timing host test: $(grep -c '^ok' "$OUT/read-timing-test.txt") checks pass (fast reads only after the self-check, stock after any failed read)" ||
     bad "nand: read timing host test failed or missing"
   grep -q 'static unsigned int rt_trp = IS_BUILTIN(CONFIG_MTD_NAND_ARK_RO) ? 5 : ARK_RT_STOCK_TRP;' "$drv" &&
     grep -q 'static unsigned int rt_treh = IS_BUILTIN(CONFIG_MTD_NAND_ARK_RO) ? 4 : ARK_RT_STOCK_TREH;' "$drv" &&
     grep -q '#define ARK_RT_MIN_TRP		4' "$drv" && grep -q '#define ARK_RT_MIN_TREH		3' "$drv" && ! grep -q 'read_timing' "$cfg" &&
     ok "nand: read timing 5,4 built in (floor 4,3), not on the command line" || bad "nand: read timing default or floor changed, or set on the command line"
+  grep -q '^static bool rt_burst;$' "$drv" && grep -q '#define ARK_RT_FLIP_RECHECK	2' "$drv" &&
+    grep -q 'pr_warn("ark_nand: fast read off: %s\\n", nfc->rt.note);' "$drv" && ! grep -q 'read_burst' "$cfg" &&
+    ok "nand: read_burst off by default (on only by run-time switch after a self-check; fast reads only), stock re-read from 2 corrected bits, 'fast read off' line, not on the command line" ||
+    bad "nand: read_burst default, flip re-read or the 'fast read off' line changed, or read_burst on the command line"
   for sym in jffs2_fill_super; do
     grep -q " $sym$" "$map" && bad "nand: $sym built in" || ok "nand: $sym not built in"
   done
@@ -385,14 +403,14 @@ if nand:
         "initramfs /init is initramfs/init + install/init.patch + install/init-nand.patch")
     extra = (("bin/p2000-autostart", "install/p2000-autostart-nand"), ("lib/p2000/p2000-autostart-install.sh", "install/p2000-autostart"),
              ("lib/p2000/nand-root.sh", "install/nand-root.sh"), ("lib/p2000/flash-carry.sh", "install/flash-carry.sh"),
-             ("lib/p2000/diag.sh", "install/diag.sh"), ("lib/p2000/wifi-watch.sh", "install/wifi-watch.sh"),
+             ("lib/p2000/wifi-watch.sh", "install/wifi-watch.sh"),
              ("bin/p2000-state", "install/p2000-state"), ("lib/p2000/addon-root.sh", "install/addon-root.sh"),
              ("bin/p2000-ssh", "install/p2000-ssh"), ("lib/p2000/bootlog.sh", "install/bootlog.sh"),
              ("bin/p2000-bootlog", "install/p2000-bootlog"), ("bin/p2000-wifi-country", "install/p2000-wifi-country"))
 else:
     say(r.returncode == 0 and files.get("init") == rd(pinit), "initramfs /init is initramfs/init + install/init.patch")
     extra = (("bin/p2000-autostart", "install/p2000-autostart"),)
-for f, src in extra + (("lib/p2000/stick-hygiene.sh", "install/stick-hygiene.sh"),
+for f, src in extra + (("lib/p2000/stick-hygiene.sh", "install/stick-hygiene.sh"), ("lib/p2000/diag.sh", "install/diag.sh"),
                ("lib/p2000/p2000-autostart.sh", "initramfs/p2000-autostart"), ("bin/p2000-root", "initramfs/p2000-root"),
                ("bin/hostapd", "install/hostapd-wait"),
                ("lib/p2000/carplay-outer.sh", "rootfs/outer/carplay-outer.sh"), ("lib/p2000/carplay-config.sh", "rootfs/outer/carplay-config.sh")):
@@ -546,7 +564,7 @@ PY
 # ---- init and autostart: shared tests, install init, install steps -------------------
 INIT="$K612/initramfs/init"
 sh -n "$INIT" && sh -n "$K612/initramfs/p2000-autostart" && sh -n "$K612/install/p2000-autostart" && sh -n "$K612/install/hostapd-wait" &&
-  sh -n "$K612/install/stick-hygiene.sh" && ok "init, the shared and the install autostart, hostapd-wait, stick-hygiene parse" || bad "syntax error"
+  sh -n "$K612/install/stick-hygiene.sh" && sh -n "$K612/install/diag.sh" && ok "init, the shared and the install autostart, hostapd-wait, stick-hygiene, diag.sh parse" || bad "syntax error"
 t=$(sh "$K612/initramfs/autostart-test.sh" "$K612/initramfs" 2>&1); rc=$?
 [ "$rc" = 0 ] && printf '%s\n' "$t" | grep -q "^ok: autostart: fresh unit" && ok "shared autostart offline checks pass" ||
   { printf '%s\n' "$t" | grep '^FAIL'; bad "shared autostart offline checks: $rc failed"; }

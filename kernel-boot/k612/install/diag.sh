@@ -2,8 +2,9 @@
 # Copyright (C) 2026 Yoni Gozman
 # diag.sh (NAND-ROOT install kernel, /lib/p2000/diag.sh): a diagnostic record
 # kept in RAM from boot, and its copy to any FAT stick plugged in while the
-# unit runs. Sourced by init (install/init-nand.patch) after flash-carry.sh;
-# defines functions only. research/wifi-recovery-and-diag.md (2026-12-06).
+# unit runs. Sourced by init (install/init.patch, early: the files init writes
+# to the stick go through diag_mask too); defines functions only.
+# research/wifi-recovery-and-diag.md (2026-12-06).
 #
 # Without a stick the unit has nowhere to keep a log (NAND is read-only for
 # us, RAM is lost at power-off). So:
@@ -17,7 +18,9 @@
 #            autostart status and log, the start's timing record
 #            /run/p2000-boot-times as boot-times.txt, net.log, hostapd/Dropbear logs, the
 #            Wi-Fi driver's state, USB devices, the LIVI core/key/UI log
-#            tails) into DIR (p2000-diag/runN/ on the stick), done.txt last.
+#            tails, the media host's output.log and its [vstats] video lines as
+#            video-stats.txt, and the media host's GStreamer plugin registry as gst-registry.bin, a binary copy
+#            that is not masked) into DIR (p2000-diag/runN/ on the stick), done.txt last.
 #            init calls it when a stick is plugged in after the root is in
 #            use (hot plug, polled every DIAG_POLL_S while quiet), and for a
 #            stick present at start once the autostart is done.
@@ -30,6 +33,8 @@
 # the records of failed boots that bootlog.sh keeps there, already masked, go
 # into the dump as bootlog.txt), /tmp/hostapd-essential.conf. Every text that is written goes
 # through diag_mask: IPv4/IPv6/MAC addresses masked (openp2000-carplay's rules),
+# the network name (the live one, and any carplay_ with a four-digit suffix) and
+# SSH key fingerprints (SHA256:...) masked,
 # lines that look like they carry a secret dropped (openp2000-carplay's rule for
 # the LIVI logs; for the system logs the key=value form of it), and any line
 # holding the unit's live passphrase or credential dropped (the values are
@@ -49,6 +54,8 @@ DIAG_RUN=${DIAG_RUN:-/run}
 DIAG_SYS=${DIAG_SYS:-/sys}
 DIAG_MNT=${DIAG_MNT:-/mnt}
 DIAG_DEV=${DIAG_DEV:-/dev}
+DIAG_PROC=${DIAG_PROC:-/proc}
+DIAG_TOP=${DIAG_TOP:-30}		# processes and threads listed by diag_cpu
 # ---------------------------------------------------------------------------------
 
 diag_up() { dg_u=; read -r dg_u _ 2>/dev/null < /proc/uptime; echo "${dg_u:-0}"; }
@@ -84,6 +91,18 @@ DIAG_DROP_RE='pass(word|phrase)|psk|secret|wifiPassword|private'
 # hostapd), whose own messages say "passphrase" in prose ("same network name
 # and passphrase as the stock system") but never print one.
 DIAG_DROP_KV_RE='(pass(word|phrase)|psk|secret|credential)[^[:space:]]*[[:space:]]*[=:]|wifiPassword|private'
+# Unit identifiers that are not addresses: the network name's suffix (carplay_
+# and four hex digits of the MAC, flash-carry.sh) and SSH key fingerprints
+# (p2000-ssh's "SSH ready ... SHA256:..." in net.log and the kernel log).
+#
+# The accessory's pairing id and public key in the Bonjour record LIVI publishes
+# (avahi-publish-service ... pi=<uuid> pk=<64 hex>, in the process list), the
+# phone's USB transport identifier (LIVI's CarPlayAvailability line), a USB
+# device's serial number (the kernel's "SerialNumber:" line) and the phone's
+# pairing id in LIVI's "pair-verify ... verified <uuid>" line, its connection id
+# (cid=<uuid>) and the UBIFS volume UUID in the kernel log ("UUID <uuid>") and the UBI image sequence number ("image sequence number: N", per unit and per volume). The key stays,
+# the value goes. Not touched: uptime stamps, versions, register values (0x05).
+DIAG_ID_RE='s/carplay_[0-9A-Fa-f]{4}/carplay_<id>/g; s/SHA256:[A-Za-z0-9+\/=]+/SHA256:<fp>/g; s/(usb_transport_identifier[:=][[:space:]]*(Some\()?")[^"]*"/\1<id>"/g; s/(^|[^A-Za-z0-9_])(pi|pk)=[^[:space:]]+/\1\2=<id>/g; s/(SerialNumber[:=][[:space:]]*)[^[:space:]].*/\1<serial>/; s/(verified )[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}/\1<id>/g; s/(^|[^A-Za-z0-9_])(cid=)[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}/\1\2<id>/g; s/(UUID )[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}/\1<id>/g; s/(image sequence number:[[:space:]]*)[0-9]+/\1<id>/g'
 
 # diag_secrets: the live secret values (passphrase, PSK, credential) into a
 # 0600 file in RAM, one per line, for grep -v -F. Values under 6 characters
@@ -100,16 +119,25 @@ diag_secrets() {
 	# keep values of 6 characters or more, one per line, without CR
 	(umask 077; tr -d '\r' < "$dg_sec" | while IFS= read -r dg_v; do [ "${#dg_v}" -ge 6 ] && printf '%s\n' "$dg_v"; done > "$dg_sec.n") 2>/dev/null
 	mv -f "$dg_sec.n" "$dg_sec"
+	# the live network name, masked as <ssid> (a name set by hand need not be
+	# carplay_ and four hex digits); only a name of 4 to 32 letters, digits,
+	# '_', '-' and '.', so that it is safe in a sed pattern ('.' escaped)
+	dg_v=$(sed -n -E 's/^[[:space:]]*ssid=//p' "$DIAG_CARRY/hostapd.conf" "$DIAG_TMPROOT/hostapd-essential.conf" 2>/dev/null | tr -d '\r' | head -n 1)
+	: > "$DIAG_DIR/.ssid"
+	case $dg_v in ????*) case $dg_v in *[!A-Za-z0-9_.-]* | ?????????????????????????????????*) ;; *)
+		printf '%s\n' "$dg_v" | sed 's/\./\\./g' > "$DIAG_DIR/.ssid" ;; esac ;; esac
+	dg_v=
 }
-diag_secrets_drop() { rm -f "$DIAG_DIR/.secrets" "$DIAG_DIR/.secrets.n"; }
+diag_secrets_drop() { rm -f "$DIAG_DIR/.secrets" "$DIAG_DIR/.secrets.n" "$DIAG_DIR/.ssid"; }
 
 # diag_mask [livi]: stdin to stdout, secrets dropped, addresses masked.
 diag_mask() {
 	dg_re=$DIAG_DROP_KV_RE
 	[ "${1:-}" = livi ] && dg_re=$DIAG_DROP_RE
 	dg_sec=$DIAG_DIR/.secrets
+	dg_ss=; [ -s "$DIAG_DIR/.ssid" ] && read -r dg_ss < "$DIAG_DIR/.ssid"
 	if [ -s "$dg_sec" ]; then grep -a -v -F -f "$dg_sec"; else cat; fi |
-		grep -a -v -i -E "$dg_re" | sed -E "$DIAG_ADDR_RE"
+		grep -a -v -i -E "$dg_re" | sed -E "$DIAG_ID_RE; ${dg_ss:+s/$dg_ss/<ssid>/g; }$DIAG_ADDR_RE"
 }
 
 # ---- the dump -------------------------------------------------------------------------
@@ -118,6 +146,63 @@ diag_put() { diag_mask "${2:-}" > "$DIAG_DIR/out/$1"; }
 diag_tail() { [ -f "$1" ] && tail -n "$2" "$1" 2>/dev/null; }
 # diag_times: the start's timing record (in the root's /run; /run/p2000-boot-times links it)
 diag_times() { diag_tail "$DIAG_ROOT/run/p2000-boot-times" 400 || diag_tail "$DIAG_RUN/p2000-boot-times" 400; }
+
+# diag_cpu: where the CPU and the cold-start faults went since the boot (the
+# CPU budget the summary lacked; one pass at dump time, nothing runs between).
+# Clock ticks are 10 ms. Thread names (the kernel's 15-character comm) and
+# numbers only; never a command line. majflt = a page read from storage (code
+# of a binary or library not yet in the page cache).
+diag_cpu() {
+	dc_up=$(diag_up); dc_up=${dc_up%%.*}
+	echo "== cpu since boot (/proc/stat: user nice system idle iowait irq softirq, ticks; uptime ${dc_up} s)"
+	sed -n 's/^cpu  *//p' "$DIAG_PROC/stat" 2>/dev/null
+	echo "== vmstat"
+	grep -E '^(pgfault|pgmajfault|pgpgin|pgpgout|pswpin|pswpout|workingset_refault_file|pgsteal_kswapd|pgsteal_direct|allocstall_normal|compact_stall) ' "$DIAG_PROC/vmstat" 2>/dev/null
+	for dc_p in cpu io memory; do
+		[ -r "$DIAG_PROC/pressure/$dc_p" ] && { echo "== pressure $dc_p"; cat "$DIAG_PROC/pressure/$dc_p"; }
+	done
+	[ -d "$DIAG_DIR" ] || diag_init
+	# per thread (task/*/stat), and per process (*/stat: its own time with its ended threads,
+	# and its reaped children's, which is where the CPU of every program that has exited is)
+	for dc_f in "$DIAG_PROC"/[0-9]*/stat "$DIAG_PROC"/[0-9]*/task/[0-9]*/stat; do
+		read -r dc_l 2>/dev/null < "$dc_f" || continue
+		echo "$dc_f $dc_l"
+	done | awk -v up="$dc_up" '
+	{
+		n = split($1, a, "/"); tid = a[n - 1]; tgid = a[n - 3]
+		line = $0; sub(/^[^ ]* /, "", line)
+		q = index(line, " ("); s = substr(line, q + 2)
+		if (!match(s, /\) [A-Za-z] /)) next
+		comm = substr(s, 1, RSTART - 1)
+		nf = split(substr(s, RSTART + RLENGTH), r, " ")
+		if (nf < 12) next
+		t = r[11] + r[12]
+		if (a[n - 2] != "task") { if (nf >= 14) { own[tid] = t; kids[tid] = r[13] + r[14]; oname[tid] = comm }; next }
+		if (tid == tgid) pname[tgid] = comm
+		pt[tgid] += t; pmj[tgid] += r[9]; pmn[tgid] += r[7]
+		tt[tid] = t; tmj[tid] = r[9]; tcomm[tid] = comm; tpid[tid] = tgid
+	}
+	END {
+		d = up * 100; if (d < 1) d = 1
+		for (g in pt) printf "P %09d %5.1f%% %d %d %d %s\n", pt[g], pt[g] * 100 / d, pt[g], pmj[g], pmn[g], (g in pname ? pname[g] : "?")
+		for (i in tt) printf "T %09d %5.1f%% %d %d %s %s (%s)\n", tt[i], tt[i] * 100 / d, tt[i], tmj[i], i, tcomm[i], (tpid[i] in pname ? pname[tpid[i]] : "?")
+		for (g in own) {
+			e = own[g] - pt[g]; if (e < 0) e = 0
+			live += pt[g]; ended += e; reaped += kids[g]
+			if (e + kids[g] > 0) printf "C %09d %d %d %s %s\n", e + kids[g], kids[g], e, g, oname[g]
+		}
+		printf "S live threads %d, ended threads of live processes %d, reaped children %d\n", live, ended, reaped
+	}' > "$DIAG_DIR/.cpu" 2>/dev/null
+	echo "== processes by CPU (pct of the boot so far, ticks, major faults, minor faults, name)"
+	grep '^P ' "$DIAG_DIR/.cpu" | sort -r | sed -n "1,${DIAG_TOP}s/^P [0-9]* //p"
+	echo "== threads by CPU (pct, ticks, major faults, tid, name (process))"
+	grep '^T ' "$DIAG_DIR/.cpu" | sort -r | sed -n "1,${DIAG_TOP}s/^T [0-9]* //p"
+	# what no live thread shows: programs that have exited (in their parent's reaped children;
+	# orphans in init's) and threads that have ended (ticks)
+	echo "== cpu not in a live thread ($(sed -n 's/^S //p' "$DIAG_DIR/.cpu")); by process: reaped children, ended threads, pid, name"
+	grep '^C ' "$DIAG_DIR/.cpu" | sort -r | sed -n "1,${DIAG_TOP}s/^C [0-9]* //p"
+	rm -f "$DIAG_DIR/.cpu"
+}
 
 # diag_state: the state now (summary.txt). Names and states only.
 diag_state() {
@@ -148,8 +233,95 @@ diag_state() {
 	echo "== processes"; ps 2>/dev/null
 	echo "== sockets"; netstat -ln 2>/dev/null
 	echo "== memory"; grep -E '^(MemTotal|MemFree|MemAvailable|Cached|Slab):' /proc/meminfo 2>/dev/null
+	diag_cpu
 	echo "== mounts"; cat /proc/mounts 2>/dev/null
 	echo "== interrupts"; cat /proc/interrupts 2>/dev/null
+}
+
+# diag_flash: what was read from flash since the boot, in flash-reads.txt (one pass at dump time).
+# The unit's reads of NAND: the disk counters of the mtd, ubi and ubiblock devices (sectors of
+# 512 bytes), the paging counters (pgpgin is in KiB read from block devices), the MTD and UBI
+# statistics the kernel offers, and the processes with the most major faults (a major fault is a
+# page read from storage), and the NAND driver's own line (ark_nand_ro's stats parameter: ECC page
+# reads, time spent, fast-timing pages, corrected bits, fallbacks). Device names, counters and
+# process names only; no addresses or secrets.
+# Every read is guarded: what the kernel lacks is left out.
+diag_flash() {
+	echo "== uptime $(diag_up) s"
+	echo "== diskstats (major minor name reads merged sectors ms writes merged sectors ms ...)"
+	grep -E ' (mtd|ubi|ubiblock)[0-9a-z_]*( |$)' "$DIAG_PROC/diskstats" 2>/dev/null
+	read -r df_v 2>/dev/null < "$DIAG_SYS/module/ark_nand_ro/parameters/stats" && echo "== ark_nand_ro $df_v"
+	echo "== vmstat"
+	grep -E '^(pgpgin|pgpgout|pgfault|pgmajfault) ' "$DIAG_PROC/vmstat" 2>/dev/null
+	for df_d in "$DIAG_SYS"/class/mtd/mtd6 "$DIAG_SYS"/class/ubi/ubi[0-9]* "$DIAG_SYS"/class/ubi/ubi[0-9]*_[0-9]*; do
+		[ -d "$df_d" ] || continue
+		echo "== ${df_d#$DIAG_SYS/}"
+		for df_f in "$df_d"/*; do
+			[ -f "$df_f" ] && [ -r "$df_f" ] || continue
+			case ${df_f##*/} in uevent|dev|subsystem) continue;; esac
+			read -r df_v 2>/dev/null < "$df_f" && echo "${df_f##*/} $df_v"
+		done
+	done
+	diag_flash_summary
+	echo "== processes by major faults (pid, name, majflt, utime, stime in ticks of 10 ms), top 25"
+	for df_f in "$DIAG_PROC"/[0-9]*/stat; do
+		read -r df_l 2>/dev/null < "$df_f" || continue
+		echo "$df_l"
+	done | awk '
+	{
+		q = index($0, " ("); if (!q) next
+		pid = substr($0, 1, q - 1); s = substr($0, q + 2)
+		if (!match(s, /\) [A-Za-z] /)) next
+		comm = substr(s, 1, RSTART - 1)
+		nf = split(substr(s, RSTART + RLENGTH), r, " ")
+		if (nf < 12) next
+		printf "%09d %s %s %d %d %d\n", r[9], pid, comm, r[9], r[11], r[12]
+	}' 2>/dev/null | sort -r | sed -n '1,25s/^[0-9]* //p'
+}
+
+# diag_flash_summary: the re-read evidence in flash-reads.txt (research/flash-census-20261220.md): how
+# much the NAND block device delivered, how much page cache there is, and whether pages were dropped and
+# read again (workingset_refault_file counts a file page read back that had been evicted: the squashfs
+# blocks are the same ones read twice), then the tunables of squashfs, the block device and the VM.
+# Counters and sizes only; every read is guarded.
+diag_flash_summary() {
+	fs_sec=0 fs_ms=0 fs_rq=0
+	if [ -r "$DIAG_PROC/diskstats" ]; then
+		while read -r _ _ fs_n fs_r _ fs_s fs_m _; do
+			case $fs_n in ubiblock*) fs_rq=$((fs_rq + fs_r)); fs_sec=$((fs_sec + fs_s)); fs_ms=$((fs_ms + fs_m)) ;; esac
+		done < "$DIAG_PROC/diskstats"
+	fi
+	echo "== summary (computed at dump time, uptime $(diag_up) s)"
+	echo "ubiblock read: $fs_rq requests, $fs_sec sectors of 512 bytes = $((fs_sec / 2048)).$((fs_sec % 2048 * 10 / 2048)) MiB, $fs_ms ms in the driver"
+	fs_in=
+	if [ -r "$DIAG_PROC/vmstat" ]; then
+		while read -r fs_k fs_v; do
+			case $fs_k in pgpgin) fs_in=$fs_v ;; esac
+		done < "$DIAG_PROC/vmstat"
+		[ -z "$fs_in" ] || echo "pgpgin: $fs_in KiB = $((fs_in / 1024)).$((fs_in % 1024 * 10 / 1024)) MiB read from all block devices since the boot"
+		echo "== reclaim and re-read (vmstat: pgsteal and pgscan = pages taken back and looked at by reclaim; workingset_refault_file = file pages read again after they were evicted)"
+		grep -E '^(pgsteal_[a-z]+|pgscan_[a-z]+|workingset_(refault|activate|restore)_file|workingset_nodereclaim|allocstall_[a-z]+|pgpgin|pgmajfault|pgrotated|pgactivate|pgdeactivate|pgrefill) ' "$DIAG_PROC/vmstat" 2>/dev/null
+	fi
+	echo "== page cache (meminfo, kB)"
+	grep -E '^(MemTotal|MemFree|MemAvailable|Buffers|Cached|Mapped|Shmem|Active\(file\)|Inactive\(file\)|Active\(anon\)|Inactive\(anon\)):' "$DIAG_PROC/meminfo" 2>/dev/null
+	echo "== tunables (read only)"
+	for fs_f in "$DIAG_SYS"/module/squashfs/parameters/*; do
+		[ -f "$fs_f" ] && [ -r "$fs_f" ] && { read -r fs_v < "$fs_f"; echo "squashfs ${fs_f##*/} ${fs_v:-}"; }
+	done 2>/dev/null
+	for fs_d in "$DIAG_SYS"/block/ubiblock*; do
+		[ -d "$fs_d" ] || continue
+		for fs_q in read_ahead_kb max_sectors_kb max_hw_sectors_kb nr_requests scheduler rotational logical_block_size physical_block_size; do
+			[ -r "$fs_d/queue/$fs_q" ] && { read -r fs_v < "$fs_d/queue/$fs_q"; echo "${fs_d##*/} queue/$fs_q ${fs_v:-}"; }
+		done
+	done 2>/dev/null
+	for fs_d in "$DIAG_SYS"/class/bdi/*; do
+		[ -r "$fs_d/read_ahead_kb" ] && { read -r fs_v < "$fs_d/read_ahead_kb"; echo "bdi ${fs_d##*/} read_ahead_kb ${fs_v:-}"; }
+	done 2>/dev/null
+	for fs_q in vfs_cache_pressure swappiness page-cluster min_free_kbytes; do
+		[ -r "$DIAG_PROC/sys/vm/$fs_q" ] && { read -r fs_v < "$DIAG_PROC/sys/vm/$fs_q"; echo "vm.$fs_q ${fs_v:-}"; }
+	done 2>/dev/null
+	grep -E ' squashfs ' "$DIAG_PROC/mounts" 2>/dev/null | sed 's/^/mount: /'
+	return 0
 }
 
 # diag_save DIR: everything into DIR (made here), done.txt last. Sets diag_files.
@@ -169,16 +341,38 @@ diag_save() {
 	diag_tail "$DIAG_LOGS/dropbear.log" 200 | diag_put dropbear.log
 	diag_tail "$DIAG_LOGS/p2000-autostart.log" 400 | diag_put autostart.log
 	diag_times | diag_put boot-times.txt
+	diag_flash 2>&1 | diag_put flash-reads.txt
 	diag_tail "$DIAG_LOGS/mcu.log" 200 | diag_put mcu.log
-	diag_tail "$DIAG_TMPROOT/openp2000-ui/log" 200 | diag_put ui.log livi
-	{ diag_tail "$DIAG_ROOT/tmp/livi-core.log.1" 200; diag_tail "$DIAG_ROOT/tmp/livi-core.log" 600; } | diag_put livi-core.log livi
+	diag_tail "$DIAG_TMPROOT/openp2000-ui/log" 400 | diag_put ui.log livi
+	{ diag_tail "$DIAG_ROOT/tmp/livi-core.log.1" 300; diag_tail "$DIAG_ROOT/tmp/livi-core.log" 1000; } | diag_put livi-core.log livi
 	diag_tail "$DIAG_ROOT/tmp/openp2000-keys.log" 200 | diag_put openp2000-keys.log livi
+	# the media host's own log (livi-gst-host; LIVI makes it new at each host start): [arkfb] lines, and
+	# the [vstats] video smoothness lines (a first-picture line per start with the uptime, a summary
+	# at most every 10 s while pictures flow, 600 per host process at most) in video-stats.txt whole,
+	# so that a long drive's summaries do not push the first-picture line out of the tail
+	dg_h=$DIAG_ROOT/root/.config/LIVI/log/output.log
+	diag_tail "$dg_h" 300 | diag_put output.log livi
+	{ [ -f "$dg_h" ] && grep -a -h '\[vstats\]' "$dg_h" 2>/dev/null | tail -n 700; true; } | diag_put video-stats.txt livi
 	# the boot history and the records of earlier failed boots (bootlog.sh;
 	# masked when they were written, and once more here)
 	diag_tail "$DIAG_LOGS/hostapd-watch.log" 100 | diag_put hostapd-watch.log
 	if type bl_show > /dev/null 2>&1; then bl_show 2>/dev/null | diag_put bootlog.txt; fi
 	diag_secrets_drop
 	echo "P2000 diagnostic record (RAM, masked: no addresses, no secrets). research/wifi-recovery-and-diag.md" > "$dg_o/README.txt"
+	# the media host's GStreamer plugin registry, as the unit made it (HOME=/root, no GST_REGISTRY: the
+	# RAM overlay's root/.cache/gstreamer-1.0/registry.<cpu>.bin, ~170 KB), byte for byte and NOT masked:
+	# it is a binary of plugin file names, sizes, times and feature names (research/hostready-20261218.md,
+	# the unit-made registry build mode); it holds no address, name or serial. Only if there is one, and
+	# at most 1 MiB. The README gets its size and SHA-256.
+	dg_r=
+	for dg_f in "$DIAG_ROOT"/root/.cache/gstreamer-1.0/registry.*.bin; do [ -f "$dg_f" ] && { dg_r=$dg_f; break; }; done
+	if [ -n "$dg_r" ]; then
+		dg_n=$(wc -c < "$dg_r" 2>/dev/null); dg_n=$((dg_n + 0))
+		if [ "$dg_n" -gt 0 ] && [ "$dg_n" -le 1048576 ] && cp "$dg_r" "$dg_o/gst-registry.bin"; then
+			dg_x=$(sha256sum < "$dg_o/gst-registry.bin" 2>/dev/null | cut -c1-64)
+			echo "gst-registry.bin: GStreamer plugin registry (${dg_r##*/}), $dg_n bytes, sha256 ${dg_x:-n/a}; binary copy, not masked" >> "$dg_o/README.txt"
+		fi
+	fi
 	mkdir -p "$dg_d" || { rm -rf "$dg_o"; return 1; }
 	diag_files=0
 	for dg_f in "$dg_o"/*; do
@@ -234,6 +428,14 @@ diag_hot_save() {
 	fi
 	# without -o sync for the copy (about 1 MB; sync and done.txt end it), unless
 	# p2000-diag.on's kernel log follower writes to this stick too
+	# A stick that was in the unit at power-on is found about 21 s after it, while the phone
+	# sets its CarPlay session up: the save then took the CPU from that (2026-12-18: an
+	# audio stream got no answer in time) and the record ended before the first picture.
+	# So not before DIAG_HOT_MIN_S of uptime; a stick pulled meanwhile ends the wait.
+	while dg_w=$(diag_up) && [ "${dg_w%%.*}" -lt "${DIAG_HOT_MIN_S:-45}" ] 2>/dev/null; do
+		[ -e "$DIAG_SYS/block/$disk" ] || break
+		sleep 1
+	done
 	[ "${diag:-0}" = 1 ] || mount -o remount,async "$dev" "$DIAG_MNT" 2>/dev/null
 	if diag_save "$dir"; then
 		dg_msg="record saved to $dev p2000-diag/${dir##*/} ($diag_files files) at $(diag_up) s"

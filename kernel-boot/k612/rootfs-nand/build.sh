@@ -62,7 +62,17 @@
 #         (default none = version 0) adds /etc/openp2000/ota-version: addons older than it are
 #         refused. research/ota-updates.md, "Implementation (offline)". Default image: neither
 #         file (checked).
-#         GST_REGISTRY=<file> (default none) adds root/.cache/gstreamer-1.0/registry.armv8l.bin
+#         GST_REGISTRY=image (the default) makes the GStreamer plugin registry of THIS root in
+#         the build (rootfs-nand/gst-registry.sh, the image's own GStreamer under qemu) and adds
+#         it as root/.cache/gstreamer-1.0/registry.armv8l.bin (root:root 0600, directories 0700),
+#         so that livi-gst-host's first start at boot scans 2 plugins instead of all ~39 (the RAM
+#         overlay forgot the registry at every boot; research/hostready-20261218.md). The plugins
+#         that declare device dependencies (v4l2codecs, video4linux2) are left out of it, so
+#         GStreamer scans them on the unit, with its decoder present, at every boot; a registry
+#         naming v4l2codecs is refused, and gst-registry.sh check proves that a start with it
+#         scans those plugins and nothing else (all files get the image's fixed time first).
+#         GST_REGISTRY=none: no registry (as up to 0.5.0).
+#         GST_REGISTRY=<file> adds root/.cache/gstreamer-1.0/registry.armv8l.bin
 #         (root:root 0600, directories 0700): a GStreamer plugin registry made ON THE UNIT by the
 #         previous image (copied off read-only), so livi-gst-host and the device monitor skip
 #         the plugin scan at every boot (the RAM overlay forgot it). Never one made in a
@@ -70,6 +80,16 @@
 #         (research/rootfs-gstreamer-trim.md), so the file must name v4l2slh264dec, and every
 #         plugin file it names must be in the trimmed root (checked). A plugin whose size or
 #         time differs is rescanned by GStreamer itself and the result kept in RAM, as today.
+#         The registry records the time of each plugin file, which is the image's fixed time
+#         (SOURCE_DATE_EPOCH of the build that made the image the unit ran: the commit time).
+#         A later commit has another time, so the root's files get the time THE REGISTRY records
+#         instead (mksquashfs -all-time; gst-registry-mtime.py reads it from the file), and
+#         gst-registry.sh checkunit proves in the root's own GStreamer that a start with the file
+#         rescans only the two device plugins. A mismatch (another plugin size) stops the build.
+#         GST_REGISTRY=auto (the default of release/build-release.sh) uses the committed unit-made
+#         file gst-registry-unit.dat (gst-registry-unit.README.md) under the same check and file
+#         time, and when the file does not fit this root goes on exactly as GST_REGISTRY=image, with a
+#         warning; build-info.txt says which one was used, with its SHA-256 (gst-registry-select.sh).
 #         OPENP2000_VERSION=<version> and OPENP2000_BUILD_SHA=<commit> (default none) are recorded
 #         as version= and build_sha= in /etc/p2000-root-nand (release/build-release.sh sets both).
 #         The image must leave the last 160 PEBs of mtd6 free for p2000-addon: at most
@@ -146,13 +166,23 @@ OTA_VERSION=${OTA_VERSION:-}
 [ -z "$OTA_PUBKEY" ] || printf '%s' "$OTA_PUBKEY" | grep -qx '[0-9a-f]\{64\}' || { echo "OTA_PUBKEY is not 64 lowercase hex digits (a PUBLIC key)" >&2; exit 1; }
 [ -z "$OTA_VERSION" ] || printf '%s' "$OTA_VERSION" | grep -qx '[1-9][0-9]\{0,14\}' || { echo "OTA_VERSION is a positive integer" >&2; exit 1; }
 OTA_KEYFILE=etc/openp2000/ota-pubkey.ed25519
-GST_REGISTRY=${GST_REGISTRY:-none}
+GST_REGISTRY=${GST_REGISTRY:-image}
 GST_REGFILE=root/.cache/gstreamer-1.0/registry.armv8l.bin
 gst_reg_sum=none
-if [ "$GST_REGISTRY" != none ]; then
+gst_files_time=
+# auto: the committed unit-made registry, chosen in step 2 (gst-registry-select.sh) with a fallback to image
+GST_AUTO_FILE=$HERE/gst-registry-unit.dat
+GST_AUTO_TIME=
+if [ "$GST_REGISTRY" = auto ]; then
+	GST_AUTO_TIME=$(python3 -I "$HERE/gst-registry-mtime.py" "$GST_AUTO_FILE" 2>/dev/null) || GST_AUTO_TIME=
+fi
+if [ "$GST_REGISTRY" != none ] && [ "$GST_REGISTRY" != image ] && [ "$GST_REGISTRY" != auto ]; then
 	[ -s "$GST_REGISTRY" ] || { echo "GST_REGISTRY $GST_REGISTRY is missing or empty" >&2; exit 1; }
 	strings "$GST_REGISTRY" | grep -qx v4l2slh264dec || { echo "GST_REGISTRY names no v4l2slh264dec: not made on the unit with the decoder (refused)" >&2; exit 1; }
+	GST_REGISTRY=$(cd "$(dirname "$GST_REGISTRY")" && pwd)/$(basename "$GST_REGISTRY")
 	gst_reg_sum=$(shasum -a 256 "$GST_REGISTRY" | cut -d' ' -f1)
+	# the file time the registry was made against: every plugin file in the root gets it (below)
+	gst_files_time=$(python3 -I "$HERE/gst-registry-mtime.py" "$GST_REGISTRY") || exit 1
 fi
 OTA_VERFILE=etc/openp2000/ota-version
 # our root's cap: the last 160 PEBs of mtd6 are the p2000-addon partition (check-ubi.py --max-pebs)
@@ -204,7 +234,7 @@ sum=$(shasum -a 256 "$SRC_SQSH" | cut -d' ' -f1)
 kmod_sum=none; [ "$KMOD_SQSH" = none ] || kmod_sum=$(shasum -a 256 "$KMOD_SQSH" | cut -d' ' -f1)
 ktar_sum=none; [ "$KMOD_TAR" = none ] || ktar_sum=$(shasum -a 256 "$KMOD_TAR" | cut -d' ' -f1)
 # inputs that may be "none" are mounted from an empty directory
-mnt_of() { if [ "$1" = none ]; then echo "$SCR/empty"; else dirname "$1"; fi; }
+mnt_of() { if [ "$1" = none ] || [ "$1" = image ] || [ "$1" = auto ]; then echo "$SCR/empty"; else dirname "$1"; fi; }
 for i in $TOOLS $UBITOOLS $ARMBASE; do docker image inspect "$i" >/dev/null 2>&1 || { echo "docker image $i missing" >&2; exit 1; }; done
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
@@ -234,7 +264,7 @@ rm -f "$OUT/p2000-root-nand.sqsh" "$OUT/rootfs.img" "$OUT/SHA256SUMS" "$OUT/stoc
 echo "== 1/5 unpack, trim, add modules ($SRC_SQSH)"
 docker run --rm -v "$VOL":/w -v "$(dirname "$SRC_SQSH")":/src:ro -v "$(mnt_of "$KMOD_SQSH")":/kin:ro \
 	-v "$(mnt_of "$KMOD_TAR")":/ktar:ro -v "$(mnt_of "$SETTINGS")":/set:ro -v "$HERE":/t:ro -v "$SCR/carry":/carryin:ro \
-	-v "$(mnt_of "$GST_REGISTRY")":/greg:ro -e GREG="$(basename "$GST_REGISTRY")" -e GST_REGFILE="$GST_REGFILE" -e GST_REG_SUM="$gst_reg_sum" \
+	-v "$(mnt_of "$GST_REGISTRY")":/greg:ro -e GREG="$(basename "$GST_REGISTRY")" -e GST_REGFILE="$GST_REGFILE" -e GST_REG_SUM="$gst_reg_sum" -e GST_FILES_TIME="$gst_files_time" \
 	-e SRC="$(basename "$SRC_SQSH")" -e KMOD="$(basename "$KMOD_SQSH")" -e KTAR="$(basename "$KMOD_TAR")" \
 	-e SET="$(basename "$SETTINGS")" -e SRC_SHA256="$SRC_SHA256" -e KMOD_SHA256="$kmod_sum" -e KTAR_SHA256="$ktar_sum" \
 	-e CARRY_FILES="$CARRY_FILES" -e STOCK_DIR="$STOCK_DIR" -e DROPBEAR_SUM="$dropbear_sum" -e AP_PASS="$ap_pass" \
@@ -244,6 +274,9 @@ docker run --rm -v "$VOL":/w -v "$(dirname "$SRC_SQSH")":/src:ro -v "$(mnt_of "$
 	"$TOOLS" sh -ec '
 	unsquashfs -no-progress -d /w/root /src/$SRC >/dev/null
 	python3 -I -c "import struct,sys; print(struct.unpack(\"<I\", open(sys.argv[1],\"rb\").read()[8:12])[0])" /src/$SRC > /w/mkfs-time
+	# the time of every file in the image (mksquashfs -all-time): the image time, or, with a unit-made
+	# GStreamer registry, the time that registry records for the plugin files (gst-registry-mtime.py)
+	echo "${GST_FILES_TIME:-$(cat /w/mkfs-time)}" > /w/files-time
 	python3 -I /t/trim-nand.py /w/root /t/trim-nand.list /w/report
 	# Kernel modules, Bluetooth firmware, hostapd and p2000-mcu-ready, per kernel build:
 	# usr/lib/p2000-kmod/<kernel id>/ with the layout of the stick file p2000-modules.sqsh
@@ -359,19 +392,27 @@ docker run --rm -v "$VOL":/w -v "$(dirname "$SRC_SQSH")":/src:ro -v "$(mnt_of "$
 	ls $K > /w/kernel-ids
 	cat /w/root/etc/p2000-root-nand'
 echo "== 2/5 ldconfig + iconvconfig with the image's own armhf binaries"
-docker run --rm --platform linux/arm/v7 -v "$VOL":/w "$ARMBASE" sh -ec '
+docker run --rm --platform linux/arm/v7 -v "$VOL":/w -v "$HERE":/t:ro -e GST_REGISTRY="$GST_REGISTRY" -e GST_AUTO_TIME="$GST_AUTO_TIME" "$ARMBASE" sh -ec '
 	chroot /w/root /sbin/ldconfig
 	chroot /w/root /usr/sbin/iconvconfig
 	# ldconfig'"'"'s own speed-up cache records inode numbers and times: not reproducible, unused at run time
-	rm -f /w/root/var/cache/ldconfig/aux-cache'
+	rm -f /w/root/var/cache/ldconfig/aux-cache
+	# the root'"'"'s own GStreamer registry, after ldconfig: made here (image), the committed unit-made file with a
+	# fallback to it (auto), or the file given (checked, a mismatch stops the build); gst-registry-select.sh
+	case $GST_REGISTRY in image | none | auto) mode=$GST_REGISTRY ;; *) mode=file ;; esac
+	GST_MODE=$mode GST_UNIT=/t/gst-registry-unit.dat GST_UNIT_TIME=$GST_AUTO_TIME GST_SH=/t/gst-registry.sh \
+		sh /t/gst-registry-select.sh /w/root /w'
+GST_USED=$(docker run --rm -v "$VOL":/w "$TOOLS" cat /w/gst-used)
+gst_used() { printf '%s\n' "$GST_USED" | sed -n "s/^$1=//p"; }
+gst_mode=$(gst_used mode) gst_files_time=$(gst_used files_time) gst_reg_sum=$(gst_used sha256) gst_reason=$(gst_used reason)
 echo "== 3/5 mksquashfs $SQSH_COMP -b $SQSH_BLOCK"
 docker run --rm -v "$VOL":/w -e SQSH_COMP="$SQSH_COMP" -e SQSH_BLOCK="$SQSH_BLOCK" -e STOCK_DIR="$STOCK_DIR" \
 	-e DSP_EQ="$DSP_EQ" -e DSP_FLAG="$DSP_FLAG" -e MCU_READY="$MCU_READY" -e MCU_FLAG="$MCU_FLAG" -e STATE_FLASH="$STATE_FLASH" -e STATE_FLAG="$STATE_FLAG" \
 	-e OTA_PUBKEY="$OTA_PUBKEY" -e OTA_KEYFILE="$OTA_KEYFILE" -e OTA_VERSION="$OTA_VERSION" -e OTA_VERFILE="$OTA_VERFILE" "$TOOLS" sh -ec '
-	t=$(cat /w/mkfs-time)
+	t=$(cat /w/mkfs-time) ft=$(cat /w/files-time)
 	# fixed times, root-owned, no xattrs (the kernel has no SQUASHFS_XATTR): reproducible
 	mksquashfs /w/root /w/p2000-root-nand.sqsh $SQSH_COMP -b $SQSH_BLOCK -noappend -no-progress -all-root -no-xattrs \
-		-mkfs-time $t -all-time $t > /w/mksquashfs.log 2>&1 || { tail -n 20 /w/mksquashfs.log >&2; exit 1; }
+		-mkfs-time $t -all-time $ft > /w/mksquashfs.log 2>&1 || { tail -n 20 /w/mksquashfs.log >&2; exit 1; }
 	unsquashfs -s /w/p2000-root-nand.sqsh | grep -E "Filesystem size|Compression|Block size|Number of inodes"
 	# the carry files in the image: root:root, directories 0700, files 0600, Dropbear 0700
 	if [ -s /w/stock-files.txt ]; then
@@ -491,11 +532,14 @@ img_pebs=$((img_bytes / PEB))
 	else
 		echo "MCU ready switch  none (MCU_READY=0: only a stick's p2000-mcu-ready.enable enables the frame)"
 	fi
-	if [ "$GST_REGISTRY" != none ]; then
-		echo "gst registry      /$GST_REGFILE from $GST_REGISTRY sha256 $gst_reg_sum (made on the unit)"
-	else
-		echo "gst registry      none (scanned at every boot, kept in RAM)"
-	fi
+	case $gst_mode in
+	image) echo "gst registry      /$GST_REGFILE made in the build for this root (GST_REGISTRY=$GST_REGISTRY; gst-registry.sh; v4l2codecs and video4linux2 scanned on the unit), sha256 $gst_reg_sum" ;;
+	image-fallback)
+		echo "gst registry      /$GST_REGFILE made in the build for this root, sha256 $gst_reg_sum: WARNING the committed unit-made registry was NOT used (GST_REGISTRY=$GST_REGISTRY): $gst_reason; the unit rescans the two device plugins at every boot" ;;
+	unit) echo "gst registry      /$GST_REGFILE unit-made registry (committed gst-registry-unit.dat), sha256 $gst_reg_sum; every file in the image has the time $gst_files_time the registry records" ;;
+	file) echo "gst registry      /$GST_REGFILE from $GST_REGISTRY sha256 $gst_reg_sum (made on the unit; every file in the image has the time $gst_files_time the registry records)" ;;
+	*) echo "gst registry      none (scanned at every boot, kept in RAM)" ;;
+	esac
 	if [ -s "$OUT/stock-files.txt" ]; then
 		echo "Dropbear          $DROPBEAR sha256 $dropbear_sum (the project's build: ssh/owner/build.sh)"
 		echo "access point      template $AP_TEMPLATE, DHCP $AP_DHCP; passphrase: $([ "$ap_pass" = given ] && echo "from AP_PASSPHRASE_FILE (not recorded): THIS IMAGE IS FOR ONE UNIT, do not share it" || echo "none in the image, made on the unit")"

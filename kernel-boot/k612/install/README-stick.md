@@ -47,7 +47,7 @@ Files in the stick's top directory for the installed 6.12 kernel (`zImage-instal
 | `p2000-diag.on` | optional, empty | by hand | full diagnostics for the whole run (snapshots every 2 s, stick stays `-o sync`): the forced command line cannot carry `p2000.diag=1`. Also shows the text console instead of the OpenP2000 boot splash from the stick mount on (`research/boot-branding.md`). |
 | `p2000-ssh.on` | optional, empty | by hand | NAND kernels: SSH on for this start whatever Settings > SSH access says (recovery without a screen). Only the logins that already exist work (the page's password, the userdata owner credential and keys); nothing new is authorised. Read once, when the network starts; a stick plugged in later changes nothing (`/bin/p2000-ssh`, `research/ssh-access.md`) |
 | `p2000-ssh.off` | optional, empty | by hand | NAND kernels: SSH off for this start (wins over `p2000-ssh.on` and the saved choice) |
-| `p2000-diag/runN/` | written by the unit | init | `kmsg.log` (boot log), `coldboot.txt` (cold-boot register fixups), `snap-quiet.txt`. The NAND kernels write the first two only once the autostart is done (the root is mounted first), or at the stick mount with `p2000-diag.on` |
+| `p2000-diag/runN/` | written by the unit | init | `kmsg.log` (boot log), `coldboot.txt` (cold-boot register fixups), `snap-quiet.txt`. The NAND kernels write the first two only once the autostart is done (the root is mounted first), or at the stick mount with `p2000-diag.on`. These files pass the same masking as the dump (`diag.sh`): addresses, SSH key fingerprints, the network name, the pairing id and the phone's USB identifier masked, lines that look like a secret dropped. |
 
 ## Usage
 

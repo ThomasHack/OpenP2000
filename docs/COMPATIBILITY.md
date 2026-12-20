@@ -52,10 +52,17 @@ How to read this table:
   whole family. It is evidence from the vendor's files, not from hardware:
   I have opened and run one unit.
 - **What differs.** Each platform has its own MCU firmware, which speaks to
-  that car's buses. OpenP2000 talks to the MCU over the serial protocol I
-  mapped on the CIC firmware. Key codes, knob or touch input, reverse and
-  parking sensor messages, screen timing and resolution may all differ on
-  another platform. None of it has been examined.
+  that car's buses. Offline comparison of all 20 vendor MCU packages (static
+  analysis of the update files, nothing run on a unit) found the serial
+  frames to the SoC the same on every platform: the knob and steering-wheel
+  key codes (13/21), the reverse state (16/16) and the 8-byte radar frame
+  (16/10); the steering-angle frame (16/11) is the same from CIC v2.2 on.
+  Only the radar distance scaling constant differs per car. Details in
+  [the research note](../kernel-boot/k612/research/mcu-platform-compat-20261220.md).
+  Which CAN messages mean reverse, gear, buttons and radar on each car was
+  not examined, and none of this is confirmed on a car other than CIC.
+  Screen resolution is not in the MCU packages. Touch coordinates (13/20) were
+  not decoded.
 - **Nothing but CIC is tested.** On any other platform, expect the first
   boot to need work, and read [STATUS.md](STATUS.md#known-gaps-and-risks)
   and [SAFETY.md](SAFETY.md) first.

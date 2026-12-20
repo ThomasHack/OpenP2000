@@ -1,6 +1,6 @@
 # Flash census: what the start reads from NAND, and whether it reads it twice (2026-12-20)
 
-Status: built and tested offline (fake /proc and /sys, host build of the tool); not run on the car.
+Status: the flash marks and the page census described below were test tools of the speed test series. They are removed in the 0.6.0 release candidate (the dump keeps `flash-reads.txt` with the driver stats line and the re-read summary). The measurements in this note stay as the record; the census (`openp2000-pagecensus`) and marks (`fm_note`) exist only in Git history.
 
 Question: speedtest14 read about 45 MB from flash before the first CarPlay picture, more than the
 27-36 MB that all started programs and libraries add up to. Do blocks get read more than once?

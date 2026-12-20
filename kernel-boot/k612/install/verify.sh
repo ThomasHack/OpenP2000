@@ -138,9 +138,9 @@ if [ "$VARIANT" = nand ]; then
     grep -q 'static unsigned int rt_treh = IS_BUILTIN(CONFIG_MTD_NAND_ARK_RO) ? 4 : ARK_RT_STOCK_TREH;' "$drv" &&
     grep -q '#define ARK_RT_MIN_TRP		4' "$drv" && grep -q '#define ARK_RT_MIN_TREH		3' "$drv" && ! grep -q 'read_timing' "$cfg" &&
     ok "nand: read timing 5,4 built in (floor 4,3), not on the command line" || bad "nand: read timing default or floor changed, or set on the command line"
-  grep -q 'static bool rt_burst = IS_BUILTIN(CONFIG_MTD_NAND_ARK_RO);' "$drv" && grep -q '#define ARK_RT_FLIP_RECHECK	2' "$drv" &&
+  grep -q '^static bool rt_burst;$' "$drv" && grep -q '#define ARK_RT_FLIP_RECHECK	2' "$drv" &&
     grep -q 'pr_warn("ark_nand: fast read off: %s\\n", nfc->rt.note);' "$drv" && ! grep -q 'read_burst' "$cfg" &&
-    ok "nand: read_burst on built in (fast reads only), stock re-read from 2 corrected bits, 'fast read off' line, not on the command line" ||
+    ok "nand: read_burst off by default (on only by run-time switch after a self-check; fast reads only), stock re-read from 2 corrected bits, 'fast read off' line, not on the command line" ||
     bad "nand: read_burst default, flip re-read or the 'fast read off' line changed, or read_burst on the command line"
   for sym in jffs2_fill_super; do
     grep -q " $sym$" "$map" && bad "nand: $sym built in" || ok "nand: $sym not built in"

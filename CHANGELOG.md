@@ -15,15 +15,15 @@ To release, add bullets under "Unreleased" and run
 
 Nothing yet.
 
-## 0.6.0 (2026-12-20)
+## 0.6.0 (2026-12-21)
 
-- Faster start: wireless CarPlay's first picture comes about 22-24 s after power-on, instead of about 28 s (best starts about 22 s; it varies by a second or two with the phone's own Bluetooth and Wi-Fi timing). *On the car.*
+- Faster start: wireless CarPlay's first picture comes about 22-24 s after power-on, instead of about 28 s (best starts about 21-22 s; it varies by a second or two with the phone's own Bluetooth and Wi-Fi timing). *On the car.*
 - The picture shows as soon as it is ready, and the first seconds of video are smoother. *On the car.*
 - The unit stays responsive while the session starts: the phone's requests are answered promptly. *On the car.*
 - Snappier list scrolling with the knob. *On the car.*
-- The phone used last is called first; other phones are left alone during a session. *Offline.*
-- Music plays through PipeWire directly. *On the car (release candidate).*
-- Wi-Fi access point lock-ups seen before 0.6.0 have not been seen since the driver fixes. The automatic recovery itself is unproven. *Offline.*
+- The phone used last is called first; other phones are left alone during a session. *On the car.*
+- Music plays through PipeWire directly. *On the car.*
+- Wi-Fi access point lock-ups seen before 0.6.0 have not been seen since the driver fixes. *On the car.* The automatic recovery itself is unproven.
 
 Known issues:
 

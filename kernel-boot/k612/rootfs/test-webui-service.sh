@@ -137,7 +137,9 @@ svc stop web > /dev/null 2>&1; [ -e "$T/run/webui/error" ] && bad "stop left the
 mv "$T/hold" "$ROOTD/usr/lib/openp2000/openp2000-webui"
 
 echo "== boot hook (openp2000-carplay web_late)"
-sed -n '/^web_late() {/,/^}/p' "$CPL" > "$T/hook.sh"
+# web_late calls webui_enabled (the shell's own read of the switch): both functions come along
+sed -n '/^webui_enabled() {/,/^}/p; /^web_late() {/,/^}/p' "$CPL" > "$T/hook.sh"
+grep -q '^webui_enabled() {' "$T/hook.sh" && ok "webui_enabled found" || bad "no webui_enabled in openp2000-carplay"
 [ -s "$T/hook.sh" ] && ok "web_late found" || bad "no web_late in openp2000-carplay"
 grep -q '^\s*web_late$' "$CPL" && ok "called at the end of start" || bad "web_late is never called"
 cat > "$T/fake-services" << EOF

@@ -19,7 +19,9 @@
 #            /run/p2000-boot-times as boot-times.txt, net.log, hostapd/Dropbear logs, the
 #            Wi-Fi driver's state, USB devices, the LIVI core/key/UI log
 #            tails, bluetoothd's log (bluetoothd.log; there and in livi-core.log a Bluetooth
-#            address is a numbered pseudonym, bt:A, bt:B, the same in both), the media host's output.log and its [vstats] video lines as
+#            address is a numbered pseudonym, bt:A, bt:B, the same in both, and a device name is name:A, name:B in every file;
+#            bluetooth.txt: adapter state and the known devices; btmon.txt: the HCI trace as an allow-listed text),
+#            the media host's output.log and its [vstats] video lines as
 #            video-stats.txt, and the media host's GStreamer plugin registry as gst-registry.bin, a binary copy
 #            that is not masked) into DIR (p2000-diag/runN/ on the stick), done.txt last.
 #            init calls it when a stick is plugged in after the root is in
@@ -56,6 +58,10 @@ DIAG_SYS=${DIAG_SYS:-/sys}
 DIAG_MNT=${DIAG_MNT:-/mnt}
 DIAG_DEV=${DIAG_DEV:-/dev}
 DIAG_PROC=${DIAG_PROC:-/proc}
+DIAG_BTCTL=${DIAG_BTCTL:-timeout 5 p2000-root bluetoothctl}	# one-shot bluetoothctl in the root, bounded
+DIAG_BTMON=${DIAG_BTMON:-timeout 60 p2000-root nice -n 19 btmon}	# renders a btsnoop file (-r FILE) in the root
+DIAG_BTMON_TEXT=${DIAG_BTMON_TEXT:-1048576}	# bytes of filtered HCI text kept in the dump
+DIAG_BTDEV_MAX=${DIAG_BTDEV_MAX:-12}	# devices asked about in bluetooth.txt
 DIAG_TOP=${DIAG_TOP:-30}		# processes and threads listed by diag_cpu
 # ---------------------------------------------------------------------------------
 
@@ -129,7 +135,7 @@ diag_secrets() {
 		printf '%s\n' "$dg_v" | sed 's/\./\\./g' > "$DIAG_DIR/.ssid" ;; esac ;; esac
 	dg_v=
 }
-diag_secrets_drop() { rm -f "$DIAG_DIR/.secrets" "$DIAG_DIR/.secrets.n" "$DIAG_DIR/.ssid" "$DIAG_DIR/.btmap"; }
+diag_secrets_drop() { rm -f "$DIAG_DIR/.secrets" "$DIAG_DIR/.secrets.n" "$DIAG_DIR/.ssid" "$DIAG_DIR/.btmap" "$DIAG_DIR/.namemap" "$DIAG_DIR/.names" "$DIAG_DIR/.btstate"; }
 
 # diag_btmask: stdin to stdout, every Bluetooth address (aa:bb:cc:dd:ee:ff, or BlueZ's
 # dev_AA_BB_CC_DD_EE_FF) replaced by a pseudonym: the first address seen in this dump is
@@ -184,21 +190,173 @@ diag_btmask() {
 }
 
 # diag_mask [livi] [bt]: stdin to stdout, secrets dropped, addresses masked (with bt: Bluetooth
-# addresses are pseudonyms first, diag_btmask).
+# addresses are pseudonyms first, diag_btmask). Device names are masked in every file
+# (diag_namemask: name:A, name:B ...).
 diag_mask() {
 	dg_re=$DIAG_DROP_KV_RE
 	[ "${1:-}" = livi ] && dg_re=$DIAG_DROP_RE
-	dg_bt=cat; [ "${2:-}" = bt ] && dg_bt=diag_btmask
+	dg_bt=diag_namemask; [ "${2:-}" = bt ] && dg_bt=diag_btmask_all
 	dg_sec=$DIAG_DIR/.secrets
 	dg_ss=; [ -s "$DIAG_DIR/.ssid" ] && read -r dg_ss < "$DIAG_DIR/.ssid"
 	if [ -s "$dg_sec" ]; then grep -a -v -F -f "$dg_sec"; else cat; fi |
 		grep -a -v -i -E "$dg_re" | $dg_bt | sed -E "$DIAG_ID_RE; ${dg_ss:+s/$dg_ss/<ssid>/g; }$DIAG_ADDR_RE"
 }
 
+# diag_btmask_all: Bluetooth addresses, then device names.
+diag_btmask_all() { diag_btmask | diag_namemask; }
+
+# diag_namemask: stdin to stdout, the name of a remote device replaced by a stand-in (name:A for the
+# first name seen in this dump, name:B for the next, ...; the same name is the same stand-in in every
+# file, $DIAG_DIR/.namemap, RAM, 0600, removed with the secrets; nothing of the name is kept).
+# Two ways, both by structure and not by a list of words:
+#   1. the names the dump itself found ($DIAG_DIR/.names, from bluetoothctl in diag_btstate) are
+#      replaced wherever they stand, longest first (a plain text search, no pattern);
+#   2. lines whose format carries a name: BlueZ's "... uinput for NAME", the kernel's "input: NAME as
+#      /devices/virtual/input/...", and "Name: NAME", "Name (complete): NAME", "Alias: NAME" (btmon,
+#      bluetoothctl; the colon is followed by a space, so a stand-in is never taken for a label): what follows the label to the end of the line, or up to " as /devices".
+# No {n} interval expressions: BusyBox awk and mawk may lack them.
+diag_namemask() {
+	[ -d "$DIAG_DIR" ] || diag_init
+	(umask 077; awk -v map="$DIAG_DIR/.namemap" -v known="$DIAG_DIR/.names" '
+	function tok(n,  s, r) {
+		s = ""
+		while (n > 0) { r = (n - 1) % 26; s = sprintf("%c", 65 + r) s; n = int((n - 1) / 26) }
+		return "name:" s
+	}
+	function nid(nm) {
+		if (!(nm in seen)) { seen[nm] = ++cnt; print nm >> map; close(map) }
+		return tok(seen[nm])
+	}
+	function repl(line, nm,  out, p) {
+		out = ""
+		while ((p = index(line, nm)) > 0) { out = out substr(line, 1, p - 1) nid(nm); line = substr(line, p + length(nm)) }
+		return out line
+	}
+	function done_already(nm) { return (nm == "" || index(nm, "name:") > 0 || index(nm, "<name>") > 0) }
+	function after(line, re,  pre, nm) {
+		if (!match(line, re)) return line
+		pre = substr(line, 1, RSTART + RLENGTH - 1); nm = substr(line, RSTART + RLENGTH)
+		sub(/[ \t\r]+$/, "", nm)
+		if (done_already(nm)) return line
+		return pre nid(nm)
+	}
+	BEGIN {
+		while ((getline l < map) > 0) seen[l] = ++cnt; close(map)
+		while ((getline l < known) > 0) if (length(l) >= 3) kn[++nk] = l; close(known)
+		for (i = 1; i <= nk; i++) for (j = i + 1; j <= nk; j++) if (length(kn[j]) > length(kn[i])) { t = kn[i]; kn[i] = kn[j]; kn[j] = t }
+	}
+	{
+		line = $0
+		for (i = 1; i <= nk; i++) line = repl(line, kn[i])
+		line = after(line, "uinput for ")
+		line = after(line, "(^|[^A-Za-z0-9_])(Name|name|Alias)([ ][(](complete|short)[)])?: +")
+		if (index(line, "/devices/virtual/input/") > 0 && match(line, "input: ")) {
+			pre = substr(line, 1, RSTART + RLENGTH - 1); rest = substr(line, RSTART + RLENGTH)
+			q = index(rest, " as /devices/")
+			if (q > 0) { nm = substr(rest, 1, q - 1); if (!done_already(nm)) line = pre nid(nm) substr(rest, q) }
+		}
+		print line
+	}')
+}
+
+# diag_btstate: the adapter state and the devices BlueZ knows, asked of bluetoothd once in the root
+# (bluetoothctl one-shot commands, each bounded by DIAG_BTCTL's timeout; a daemon that does not
+# answer ends the questions at the first one). Raw text into $DIAG_DIR/.btstate (names only in the
+# last field, "Alias: NAME", which diag_put masks), the names into $DIAG_DIR/.names for diag_namemask.
+diag_btstate() {
+	dg_bs=$DIAG_DIR/.btstate
+	(umask 077; : > "$dg_bs"; : > "$DIAG_DIR/.names")
+	{
+		echo "== bluetooth at uptime $(diag_up) s (adapter, then the devices BlueZ knows; paired=yes is a bond)"
+		dg_sh=$($DIAG_BTCTL show 2>&1 < /dev/null); dg_rc=$?
+		if [ "$dg_rc" != 0 ] || [ -z "$dg_sh" ]; then
+			echo "bluetoothctl show: no answer (exit $dg_rc); the devices were not asked"
+		else
+			while IFS= read -r dg_l; do
+				dg_l=${dg_l# }; dg_l=${dg_l#	}
+				case $dg_l in
+				Controller*) echo "controller ${dg_l#Controller }" ;;
+				Powered:* | Discoverable:* | Pairable:* | Discovering:* | Connectable:*) echo "adapter $dg_l" ;;
+				*"No default controller"*) echo "adapter: no default controller" ;;
+				esac
+			done <<DIAG_BT_EOF
+$dg_sh
+DIAG_BT_EOF
+			dg_dv=$($DIAG_BTCTL devices 2>&1 < /dev/null); dg_rc=$?
+			if [ "$dg_rc" != 0 ]; then echo "bluetoothctl devices: no answer (exit $dg_rc)"; dg_dv=; fi
+			dg_c=0
+			while read -r dg_k dg_a dg_nm; do
+				[ "$dg_k" = Device ] && [ -n "$dg_a" ] || continue
+				dg_c=$((dg_c + 1)); [ "$dg_c" -le "$DIAG_BTDEV_MAX" ] || { echo "(more devices not listed)"; break; }
+				[ -z "$dg_nm" ] || printf '%s\n' "$dg_nm" >> "$DIAG_DIR/.names"
+				dg_in=$($DIAG_BTCTL info "$dg_a" 2>&1 < /dev/null); dg_rc=$?
+				if [ "$dg_rc" != 0 ]; then echo "device $dg_a: info gave no answer (exit $dg_rc)"; break; fi
+				dg_p=? dg_b=? dg_t=? dg_cn=? dg_bl=? dg_al=
+				while IFS= read -r dg_l; do
+					dg_l=${dg_l# }; dg_l=${dg_l#	}
+					case $dg_l in
+					Paired:*) dg_p=${dg_l#*: } ;; Bonded:*) dg_b=${dg_l#*: } ;; Trusted:*) dg_t=${dg_l#*: } ;;
+					Connected:*) dg_cn=${dg_l#*: } ;; Blocked:*) dg_bl=${dg_l#*: } ;;
+					Alias:*) dg_al=${dg_l#*: } ;; Name:*) printf '%s\n' "${dg_l#*: }" >> "$DIAG_DIR/.names" ;;
+					esac
+				done <<DIAG_BT_EOF
+$dg_in
+DIAG_BT_EOF
+				[ -z "$dg_al" ] || printf '%s\n' "$dg_al" >> "$DIAG_DIR/.names"
+				echo "device $dg_a paired=$dg_p bonded=$dg_b trusted=$dg_t connected=$dg_cn blocked=$dg_bl Alias: ${dg_al:-$dg_nm}"
+			done <<DIAG_BT_EOF
+$dg_dv
+DIAG_BT_EOF
+			[ "$dg_c" != 0 ] || echo "no devices known to BlueZ"
+		fi
+	} >> "$dg_bs" 2>&1
+	return 0
+}
+
+# diag_btmon_filter: btmon's text (btmon -r) on stdin, an ALLOW-LIST of it on stdout. Kept: the
+# header line of each packet (direction, command or event name, handle numbers, length, time; no
+# payload is on it), and a few indented status fields (Status, Reason, Handle, Role, Link type,
+# Encryption, Capability, OOB data, Authentication, Address type, PSM, CID, Result, L2CAP, Channel
+# and the opcode), each cut to its first words; Address keeps the address only. Everything else is
+# dropped, whatever it says: link keys, long term keys, IRKs, PIN codes, passkeys, confirmation
+# values, hashes and randomizers, names, advertising data, every payload and hex dump. A field not
+# on the list is gone, so a label btmon words differently loses information but cannot leak.
+# A kept value that holds 12 hex digits in a row is dropped as well. Addresses are masked
+# afterwards by diag_put (bt:A ...).
+diag_btmon_filter() {
+	awk '
+	BEGIN {
+		hx = "[0-9A-Fa-f]"; hex12 = hx hx hx hx hx hx hx hx hx hx hx hx
+		n = split("Status|Reason|Handle|Role|Link type|Encryption|Capability|OOB data|Authentication|Address type|PSM|Source CID|Destination CID|Result|L2CAP|Channel|Command opcode|Opcode|Num HCI command packets|Scan enable|Page timeout|Mode|Class", f, "|")
+		for (i = 1; i <= n; i++) ok[f[i]] = 1
+	}
+	/^[<>@*] [A-Z]/ { print substr($0, 1, 160); next }
+	/^= (New Index|Open Index|Close Index|Delete Index|Index Info|Note):/ { print substr($0, 1, 160); next }
+	/^[ \t]+[A-Za-z][A-Za-z0-9 ]*: / {
+		l = $0; sub(/^[ \t]+/, "", l)
+		q = index(l, ": "); fld = substr(l, 1, q - 1); val = substr(l, q + 2)
+		if (fld == "Address") { split(val, a, " "); if (a[1] ~ /^[0-9A-Fa-f:]+$/) print "        Address: " a[1]; next }
+		if (!(fld in ok)) next
+		if (val ~ hex12) next
+		print "        " fld ": " substr(val, 1, 80)
+	}'
+}
+
+# diag_btmon_text: the HCI trace rings of the root (/tmp/btmon-a.snoop, -b.snoop, oldest first) as
+# filtered text. The raw files hold key material and never leave the unit.
+diag_btmon_text() {
+	for dg_f in $(ls -tr "$DIAG_ROOT"/tmp/btmon-?.snoop 2>/dev/null); do
+		[ -s "$dg_f" ] || continue
+		echo "# ${dg_f##*/}, oldest file first; allow-list filter (headers and status fields only)"
+		$DIAG_BTMON -r "/tmp/${dg_f##*/}" 2>&1 < /dev/null | diag_btmon_filter
+	done
+}
+
 # ---- the dump -------------------------------------------------------------------------
 # diag_put NAME [livi] [bt] < text: one masked file in the RAM staging directory.
 diag_put() { diag_mask "${2:-}" "${3:-}" > "$DIAG_DIR/out/$1"; }
 diag_tail() { [ -f "$1" ] && tail -n "$2" "$1" 2>/dev/null; }
+diag_tailc() { [ -f "$1" ] && tail -c "$2" "$1" 2>/dev/null; }
 # diag_times: the start's timing record (in the root's /run; /run/p2000-boot-times links it)
 diag_times() { diag_tail "$DIAG_ROOT/run/p2000-boot-times" 400 || diag_tail "$DIAG_RUN/p2000-boot-times" 400; }
 
@@ -385,7 +543,9 @@ diag_save() {
 	[ -d "$DIAG_DIR" ] || diag_init
 	rm -rf "$DIAG_DIR/out"; mkdir -m 700 "$DIAG_DIR/out" || return 1
 	diag_secrets
-	: > "$DIAG_DIR/.btmap"	# a new dump numbers the Bluetooth addresses afresh
+	: > "$DIAG_DIR/.btmap"	# a new dump numbers the Bluetooth addresses and device names afresh
+	: > "$DIAG_DIR/.namemap"
+	diag_btstate
 	dg_o=$DIAG_DIR/out
 	diag_state 2>&1 | diag_put summary.txt
 	{ cat "$DIAG_DIR/events.log.1" "$DIAG_DIR/events.log"; } 2>/dev/null | diag_put events.log
@@ -400,11 +560,18 @@ diag_save() {
 	diag_flash 2>&1 | diag_put flash-reads.txt
 	diag_tail "$DIAG_LOGS/mcu.log" 200 | diag_put mcu.log
 	diag_tail "$DIAG_TMPROOT/openp2000-ui/log" 400 | diag_put ui.log livi
-	{ diag_tail "$DIAG_ROOT/tmp/livi-core.log.1" 300; diag_tail "$DIAG_ROOT/tmp/livi-core.log" 1000; } | diag_put livi-core.log livi bt
+	# the whole core log and the previous generation (up to 1.5 MiB): the helper's [bt] lines are in it
+	{ diag_tailc "$DIAG_ROOT/tmp/livi-core.log.1" 524288; diag_tailc "$DIAG_ROOT/tmp/livi-core.log" 1048576; } | diag_put livi-core.log livi bt
 	# bluetoothd's own output (openp2000-services start bt: bluetoothd -n, stdout and stderr into
 	# /tmp/bluetoothd.log in the root's RAM; without a debug flag it holds its start line and its
 	# warnings and errors). Addresses are pseudonyms (bt:A ...), the same as in livi-core.log.
-	diag_tail "$DIAG_ROOT/tmp/bluetoothd.log" 400 | tail -c 65536 | diag_put bluetoothd.log "" bt
+	# Each line has its uptime in front (openp2000-services btstamp). The log is kept in three chunks
+	# of at most 256 KiB: the head (.0), the previous one (.1) and the current one; all are dumped.
+	# Device names are masked (name:A), see diag_namemask.
+	{ diag_tailc "$DIAG_ROOT/tmp/bluetoothd.log.0" 262144; diag_tailc "$DIAG_ROOT/tmp/bluetoothd.log.1" 262144; diag_tailc "$DIAG_ROOT/tmp/bluetoothd.log" 262144; } | diag_put bluetoothd.log "" bt
+	# adapter state and the known devices (stand-ins only), and the HCI trace as filtered text
+	diag_put bluetooth.txt "" bt < "$DIAG_DIR/.btstate"
+	diag_btmon_text | tail -c "$DIAG_BTMON_TEXT" | diag_put btmon.txt "" bt
 	diag_tail "$DIAG_ROOT/tmp/openp2000-keys.log" 200 | diag_put openp2000-keys.log livi
 	# the media host's own log (livi-gst-host; LIVI makes it new at each host start): [arkfb] lines, and
 	# the [vstats] video smoothness lines (a first-picture line per start with the uptime, a summary

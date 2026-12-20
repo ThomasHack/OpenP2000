@@ -59,3 +59,33 @@ still cannot settle it, `bluetoothd -d` for one test is the next step (owner's c
 3. Settings > Phones > Forget on a phone, and Forget all: the entry goes, no paging of it at the next
    boot (`[devices] pages` lists only the others), a later pairing works like a new phone.
 4. Unchanged: a normal cold start still reaches the first picture in about 22 s.
+
+## Next test: what the dump collects (branch fix/bt-busy, offline only)
+
+The fixtest1 dump could not prove the controller wedge: no HCI trace, no times in `bluetoothd.log`, no adapter
+state, and a phone name in `bluetoothd.log`. The next build adds, all from the stick dump:
+
+- `bluetoothd.log`: an uptime in front of every line (`openp2000-services` `btstamp`, shell builtins, one idle
+  shell; the daemon writes into a FIFO). With `BT_DEBUG=1` bluetoothd runs `--debug=<patterns>` for
+  `src/adapter.c`, `src/device.c`, `src/profile.c`, `src/agent.c` and `plugins/policy.c` (patterns are
+  `*src/adapter.c` and so on, so an out-of-tree `__FILE__` also matches; BlueZ takes the patterns only as
+  `--debug=PATTERN`, not as `-d PATTERN`; not run against a real bluetoothd offline). The log is kept in three
+  chunks of 256 KiB (head `.0`, previous `.1`, current) in RAM, all dumped.
+- `btmon.txt`: HCI traffic from `btmon -w` into two ring files `/tmp/btmon-[ab].snoop` (4 MB in all, newest
+  kept), started after the autostart is done plus 10 s at nice 19 (`openp2000-carplay` `btlog_late`,
+  `openp2000-services start btlog --if-enabled`). The dump holds a text rendering through an allow-list
+  (packet header lines and Status, Reason, Handle, Role, Link type, Encryption, Capability, L2CAP, PSM, CID,
+  Result, Address only); keys, PINs, passkeys, confirmation values, names, payloads and hex dumps never pass.
+  The raw files stay in RAM. A wedge shows as a pairing attempt with no `Connection Request`, or as repeated
+  `Connect` commands with Status Command Disallowed.
+- `bluetooth.txt`: `Powered`, `Discoverable`, `Pairable`, `Discovering` and each known device with
+  paired/bonded/trusted/connected/blocked (stand-ins; one bounded `bluetoothctl` call per device, none if the
+  daemon does not answer).
+- `livi-core.log`: the whole file and the previous generation (up to 1.5 MiB), no longer a tail of 1000 lines.
+- Names: `name:A`, `name:B`, the same in every file of a dump, from the names bluetoothctl reported and from the
+  line formats that carry one (`uinput for`, the kernel's `input: ... as /devices/virtual/input/`, `Name:`,
+  `Name (complete):`, `Alias:`). Tested with invented names under mawk and BusyBox awk.
+
+Switch: `/etc/openp2000/bt-diag.conf` (`BT_DEBUG=1`, `BT_BTMON=1`; both on in this test build; set both to 0, or
+delete the file, before a release). Cost at start: one `mkfifo` and one forked idle shell; `btmon` starts after
+the CarPlay start, so nothing in the first-picture path.

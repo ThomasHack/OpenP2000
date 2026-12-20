@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Sat, 19 Dec 2026 08:22:32 +1100
-Subject: [PATCH 61/93] OpenP2000: the first clock sync requests go out 100 ms
- apart
+Subject: [PATCH 061/104] OpenP2000: the first clock sync requests go out 100
+ ms apart
 
 The first four requests of the timing sync are sent every 100 ms instead of every second,
 so the two answers that step the clock arrive in about 0.1 s, not about 1 s. LIVI_TIMESYNC_FAST_FIRST=0

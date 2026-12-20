@@ -1,9 +1,9 @@
 # The OpenP2000 fork of LIVI as patches
 
-`openp2000-0001` to `openp2000-0093` are the whole OpenP2000 fork of LIVI
+`openp2000-0001` to `openp2000-0104` are the whole OpenP2000 fork of LIVI
 (https://github.com/f-io/LIVI, by Lasse Heitgres and the LIVI authors, GPL-3.0-or-later)
-as ninety-three topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
-`git format-patch --zero-commit --no-signature 6f08c8c8` from the fork branch `openp2000/wave2`; do not edit
+as one hundred and four topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
+`git format-patch --zero-commit --no-signature 6f08c8c8` from the fork branch `openp2000/rc`; do not edit
 them by hand.
 
 ```bash
@@ -106,6 +106,17 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0091 | Core does not start what the P2000 does not use (`LIVI_CAR_BRIDGE`, `LIVI_CP_RADIO`, `LIVI_WIFI_OPTIONS`) |
 | 0092 | The stall probe shows CPU time beside wall time |
 | 0093 | `LIVI_AUDIO_SINK`: `pipewiresink` as an opt-in sink for music; `OPENP2000_CORE_URL_VIDEO=0` builds core without OpenSSL (`platform/p2000/build.sh`) |
+| 0094 | Drop the task poll tracer (plain `tokio::spawn` again) |
+| 0095 | Drop the `[core] slow:` handler timing lines |
+| 0096 | Drop core's runtime stall probe |
+| 0097 | Drop the hop times from "screen started" |
+| 0098 | Video start and hold traces off unless asked for |
+| 0099 | Core's start-up step lines only with `LIVI_START_STEPS=1` |
+| 0100 | The helper's start priority is off by default |
+| 0101 | A 1000 ms audio settle cap in the P2000 host build |
+| 0102 | Music through `pipewiresink` by default in the P2000 build |
+| 0103 | The P2000 build makes core without url-video (no OpenSSL) by default; `OPENP2000_CORE_URL_VIDEO=1` builds it with |
+| 0104 | Core asks bluetoothd for the adapter address once, not per refresh |
 
 Patches 0001 through 0016 correspond to the fork branch `openp2000/main-pr` (2026-12-16): the branches named above with the author address of 0009 and 0010 set to the GitHub noreply address; same tree (`c5396452`).
 

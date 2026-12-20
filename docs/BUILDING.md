@@ -74,7 +74,8 @@ registry (`GST_REGISTRY=auto`: the unit-made file committed as `rootfs-nand/gst-
 proves it matches the root, otherwise, with a warning, the one made in the build; `GST_REGISTRY=image` forces that one; BUILDINFO says which) and wired CarPlay on (`release/check-wired.sh`); then the install-root gates of `make-stick.sh`
 (`release/check-payload.py`: kernel size and id, `check-ubi.py --max-pebs
 688`, the `update` file). Any failed check stops the build; nothing is weakened
-to get an image out. Per-step times are in `release/work/times.txt`, logs in
+to get an image out. livi-core is built without the url-video feature (no OpenSSL) unless
+`OPENP2000_CORE_URL_VIDEO=1` is set in the environment of `release/build-release.sh`; BUILDINFO says which. Per-step times are in `release/work/times.txt`, logs in
 `release/work/logs/`.
 
 `release/cache/` keeps downloads only (source archives, the Rust toolchain and

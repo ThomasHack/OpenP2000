@@ -7,8 +7,9 @@ No dates and no promises. Roughly in order:
 - Wired CarPlay (works since 2026-12-16): confirm calls over the cable, the
   fallback to wireless, and the kernel without debugging traces.
 - Confirm on the car: per-unit Wi-Fi passphrase.
-- Faster start-up: clearly under the original firmware's 30 s to the first
-  CarPlay picture.
+- Faster start-up: done in 0.6.0 (first picture about 22-24 s on the
+  owner's unit, against about 30 s for the original); further gains are
+  small, see the [start-up notes](../kernel-boot/k612/research/boot-wave3-20261218.md).
 - Make the Wi-Fi access point come up reliably after every cold start.
 
 ## After that
@@ -18,6 +19,11 @@ No dates and no promises. Roughly in order:
 - A wider Wi-Fi channel (802.11ac, 80 MHz) and a Wi-Fi country setting that
   is not fixed at build time.
 - Run the full recovery of the original system on a unit.
+- Slim the root image (planned, not started): the NAND root uses 632 of 688
+  blocks; about 7 MB are free, and DAB radio and AirPlay audio need room. A
+  safe first round would free about 7 MB, later rounds up to about 35 MB.
+  Parked behind the start-up work; see the
+  [plan](../kernel-boot/k612/research/image-slimming-plan-20261220.md).
 - A reproducible root build: Debian packages pinned to a snapshot, base
   images pinned by digest ([SOURCE.md](../SOURCE.md) lists the gaps).
 - Publish the UI fork as a source repository, next to the patch series kept
@@ -34,4 +40,5 @@ No dates and no promises. Roughly in order:
   CarPlay can show it there; climate control is possible in principle but
   low value. Not started.
 - Idea only: a Buildroot-based root file system in place of the Debian-based
-  one.
+  one. The slimming plan
+  recommends staying on Debian for now.

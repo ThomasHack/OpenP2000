@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Sat, 19 Dec 2026 12:58:01 +1100
-Subject: [PATCH 070/110] OpenP2000: the main screen is said started at its
+Subject: [PATCH 070/116] OpenP2000: the main screen is said started at its
  first picture
 
 Core puts the CarPlay projection in front when the media host answers

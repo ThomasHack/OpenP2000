@@ -38,11 +38,15 @@ kill "$(pidf "$RUN/d.pid")" 2>/dev/null
 bg e "$T/e.log" "$T/nothere"; i=0; while alive e && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
 ! alive e && [ -s "$T/e.log" ] && ok "bg: a missing program: the reason in its log, not alive" || bad "bg missing: $(cat "$T/e.log")"
 # stdin from /dev/null, the start lock's fd 9 not inherited
-exec 9> "$T/lock"
-bg f "$T/f.log" sh -c 'read -r x || echo "eof"; { true >&9; } 2>/dev/null && echo "fd9 open" || echo "fd9 closed"'
+exec 9> "$T/lock" 7> "$T/lock7"
+bg f "$T/f.log" sh -c 'read -r x || echo "eof"; { true >&9; } 2>/dev/null && echo "fd9 open" || echo "fd9 closed"; { true >&7; } 2>/dev/null && echo "fd7 open" || echo "fd7 closed"'
 i=0; while alive f && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
-exec 9>&-
-[ "$(cat "$T/f.log")" = "$(printf 'eof\nfd9 closed')" ] && ok "bg: stdin /dev/null, output in the log, fd 9 (the start lock) not passed on" || bad "bg fds: $(cat "$T/f.log")"
+exec 9>&- 7>&-
+[ "$(cat "$T/f.log")" = "$(printf 'eof\nfd9 closed\nfd7 closed')" ] && ok "bg: stdin /dev/null, output in the log, fd 9 (the start lock) and fd 7 (bluetoothd's log pipe) not passed on" || bad "bg fds: $(cat "$T/f.log")"
+# bluetoothd ignores SIGPIPE (a log pipe whose reader died must not end it); other daemons keep the default
+bg bluetoothd "$T/p1.log" sh -c 'kill -PIPE $$; echo survived; exec sleep 1'; sleep 0.5
+grep -q '^survived$' "$T/p1.log" && ok "bg: bluetoothd starts with SIGPIPE ignored" || bad "bg: bluetoothd and SIGPIPE: $(cat "$T/p1.log")"
+pkill -P $$ -x sleep 2>/dev/null; rm -f "$RUN/bluetoothd.pid"
 
 k=0 m=0
 for u in $(cut -d: -f1 /etc/passwd | grep -v '^#' | head -n 20) avahi nosuchuser-xyz; do
@@ -70,9 +74,9 @@ unset BT_BTMON; BTDIAG=$T/none; btconf
 # the shipped file is on for this test build, and says how to turn it off
 CONF=$HERE/files/etc/openp2000/bt-diag.conf
 grep -q '^BT_DEBUG=1$' "$CONF" && grep -q '^BT_BTMON=1$' "$CONF" && grep -q 'release' "$CONF" && ok "bt-diag.conf: BT_DEBUG=1 and BT_BTMON=1 in this test build, with the release note" || bad "bt-diag.conf"
-# the command line: debug only with BT_DEBUG=1, with the file patterns (BlueZ: --debug=PATTERN, ':' between), nothing else new
-sed -n '/^start_bt() {/,/^}/p' "$SVC" | grep -q '\[ "\$bt_debug" = 1 \] && set -- "\$@" "--debug=' && grep -q "^BT_DEBUG_FILES_DEFAULT='\*src/adapter.c:\*src/device.c:\*src/profile.c" "$SVC" &&
-	ok "start bt: bluetoothd gets --debug=<patterns> only when BT_DEBUG=1 (adapter, device, profile, agent, policy)" || bad "start_bt: debug option"
+# the command line: debug only with BT_DEBUG=1, with the file patterns (BlueZ: --debug=PATTERN, ':' between)
+sed -n '/^start_bluetoothd() {/,/^}/p' "$SVC" | grep -q '\[ "\$bt_debug" = 1 \] && btd_dbg="--debug=' && grep -q "^BT_DEBUG_FILES_DEFAULT='\*src/adapter.c:\*src/device.c:\*src/profile.c" "$SVC" &&
+	ok "start bt: bluetoothd gets --debug=<patterns> only when BT_DEBUG=1 (adapter, device, profile, agent, policy)" || bad "start_bluetoothd: debug option"
 # btstamp: stamped lines, order kept, last line without newline kept, head and chunks rotated
 BTLOG_T=$T/bt.log; BT_LOG_CAP=300
 mkfifo "$T/fifo"
@@ -86,6 +90,59 @@ n=$(printf '%s\n' "$all" | grep -c -E '^[0-9]+\.[0-9]+ bluetoothd\[1\]: line [0-
 	[ "$(wc -c < "$BTLOG_T")" -lt 400 ] && [ "$(wc -c < "$BTLOG_T.0")" -lt 400 ] && ! printf '%s\n' "$all" | grep -q -v -E '^[0-9]+\.[0-9]+ ' &&
 	ok "btstamp: every line has its uptime in front; the log is capped, the head (.0) stays, the previous chunk (.1) and the current one follow" || bad "btstamp: $n lines, $(ls -l "$T"/bt.log* | wc -l) files: $(cat "$BTLOG_T.0" | head -3)"
 [ -n "$(printf '%s\n' "$all" | grep -E 'line 39 ')" ] && ok "btstamp: the newest line is kept" || bad "btstamp: newest line lost"
+# start_bluetoothd / bluetoothd_ready with a stand-in bluetoothd (the real function text from the script)
+for fn in ready stamp start_bluetoothd bluetoothd_ready; do
+	f=$(sed -n "/^$fn() {/,/^}/p" "$SVC"); [ -n "$f" ] || { echo "FAIL  no $fn() in $SVC"; exit 1; }
+	eval "$f"
+done
+eval "$(sed -n '/^btstamp() {/,/^}/p' "$SVC" | sed '1s/btstamp/real_btstamp/')"
+btstamp() { sh -c 'echo $PPID' > "$T/rpid"; real_btstamp "$@"; }
+has_name() { [ -e "$T/up" ]; }
+TIMES=$T/times; BTLOG=$T/btd/bluetoothd.log; mkdir -p "$T/btd"; BT_LOG_CAP=1000000
+BTDIAG=$T/bt-diag-d.conf; printf 'BT_DEBUG=1\n' > "$BTDIAG"; BT_DEBUG_FILES_DEFAULT='*src/adapter.c:*src/device.c'
+cat > "$T/fakebtd" <<'FAKE_EOF'
+#!/bin/sh
+# stand-in bluetoothd: refuses --debug when $T/refuse exists; writes its arguments; then lives on
+echo "args: $*" > "$T/btd-args"
+for a; do case $a in --debug=*) [ -e "$T/refuse" ] && { echo "bluetoothd[1]: Unknown option $a"; exit 1; } ;; esac; done
+echo "bluetoothd[1]: Bluetooth daemon 5.82"
+: > "$T/up"
+[ -e "$T/burst" ] || exec sleep 20
+sleep 1
+i=0; while [ "$i" -lt 3000 ]; do echo "bluetoothd[1]: padding padding padding padding padding padding $i" >&2 || echo "write failed" > "$T/wfail"; i=$((i + 1)); done
+echo finished > "$T/fin"
+exec sleep 20
+FAKE_EOF
+chmod +x "$T/fakebtd"; export T; BLUETOOTHD=$T/fakebtd
+stopfake() { p=$(pidf "$RUN/bluetoothd.pid"); [ -n "$p" ] && kill "$p" 2>/dev/null; rm -f "$RUN/bluetoothd.pid" "$T/up"; sleep 0.3; }
+# 1. debug accepted: one start, the option on the command line, the log stamped
+exec 7>&-
+start_bluetoothd; bluetoothd_ready; exec 7>&-; sleep 0.5
+grep -q -- '--debug=\*src/adapter.c:\*src/device.c' "$T/btd-args" && alive bluetoothd && grep -q '^[0-9.]* bluetoothd\[1\]: Bluetooth daemon 5.82$' "$BTLOG" &&
+	ok "start_bluetoothd: BT_DEBUG=1 starts bluetoothd with --debug=<patterns>; its log has the uptime in front" || bad "start_bluetoothd debug: $(cat "$T/btd-args") / $(cat "$BTLOG" 2>/dev/null)"
+stopfake
+# 2. bluetoothd refuses the debug option and exits at once: it is started again without, same log
+touch "$T/refuse"; : > "$T/say"
+start_bluetoothd; bluetoothd_ready; exec 7>&-; sleep 0.5
+if alive bluetoothd && ! grep -q -- '--debug' "$T/btd-args" && grep -q 'Unknown option' "$BTLOG" && grep -q 'Bluetooth daemon 5.82' "$BTLOG" && grep -q 'starting it again without debug' "$T/say" && grep -q 'bluetoothd debug off' "$T/times"; then
+	ok "bluetoothd_ready: a bluetoothd that exits on the debug option is started again without it (Bluetooth does not depend on the switch)"
+else bad "fallback: alive=$(alive bluetoothd && echo y) args=$(cat "$T/btd-args") say=$(cat "$T/say") log=$(cat "$BTLOG") times=$(cat "$T/times")"; fi
+stopfake; rm -f "$T/refuse"
+# 3. the reader of the log dies while bluetoothd writes: bluetoothd neither stalls nor dies
+touch "$T/burst"; rm -f "$T/fin" "$T/wfail"
+start_bluetoothd; b=$?
+i=0; while [ ! -e "$T/up" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+bluetoothd_ready; exec 7>&-
+kill -9 "$(cat "$T/rpid")" 2>/dev/null; sleep 0.2
+i=0; while [ ! -e "$T/fin" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+[ -e "$T/fin" ] && alive bluetoothd && ok "bluetoothd: with the log's reader dead, 3000 lines (200 KB) are written without a stall or a SIGPIPE death (finished in $((i / 10)) s)" || bad "reader death: fin=$(ls "$T/fin" 2>&1) alive=$(alive bluetoothd && echo y)"
+stopfake; rm -f "$T/burst"
+# 4. no FIFO can be made: bluetoothd writes the log file itself
+mkdir -p "$T/btd2"; BTLOG=$T/btd2/bluetoothd.log; rm -f "$RUN/bluetoothd.fifo"; mkfifo() { return 1; }
+start_bluetoothd; bluetoothd_ready; exec 7>&-; sleep 0.3
+unset -f mkfifo
+alive bluetoothd && grep -q '^bluetoothd\[1\]: Bluetooth daemon 5.82$' "$BTLOG" && ok "start_bluetoothd: no FIFO: bluetoothd still starts and writes the log file itself" || bad "no fifo: $(cat "$BTLOG" 2>&1)"
+stopfake
 # btmon_ring: two files used in turn, the older emptied when its turn comes, a btmon that dies is not restarted for ever
 mkdir -p "$T/fakebin" "$T/ring"
 cat > "$T/fakebin/btmon" <<'FAKE_EOF'

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 12:18:42 +1100
-Subject: [PATCH 096/110] OpenP2000: drop core's runtime stall probe
+Subject: [PATCH 096/116] OpenP2000: drop core's runtime stall probe
 
 Reverts "core reports stalls of its runtime and what its threads did"
 (59e71c4d). The probe (on unless LIVI_STALL_PROBE=0) ran a 100 ms tick

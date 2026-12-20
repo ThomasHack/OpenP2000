@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 12:18:21 +1100
-Subject: [PATCH 095/110] OpenP2000: drop the "[core] slow:" handler timing
+Subject: [PATCH 095/116] OpenP2000: drop the "[core] slow:" handler timing
  lines
 
 Reverts "core names a handler that holds its loop for 200 ms or more"

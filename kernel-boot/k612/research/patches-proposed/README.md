@@ -1,9 +1,9 @@
 # The OpenP2000 fork of LIVI as patches
 
-`openp2000-0001` to `openp2000-0110` are the whole OpenP2000 fork of LIVI
+`openp2000-0001` to `openp2000-0116` are the whole OpenP2000 fork of LIVI
 (https://github.com/f-io/LIVI, by Lasse Heitgres and the LIVI authors, GPL-3.0-or-later)
-as one hundred and ten topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
-`git format-patch --zero-commit --no-signature 6f08c8c8` from the fork branch `openp2000/fix1` (`openp2000/rc` plus patches 0105 to 0110); do not edit
+as one hundred and sixteen topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
+`git format-patch --zero-commit --no-signature 6f08c8c8` from the fork branch `openp2000/fix2` (`openp2000/rc` plus patches 0105 to 0116); do not edit
 them by hand.
 
 ```bash
@@ -123,6 +123,12 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0108 | Core: `forgetAllDevices` forgets every phone (list, paging, session) and removes every phone bond BlueZ has. Tested offline with a stand-in helper |
 | 0109 | Settings > Phones: each phone with Forget, then Forget all phones, both asking first (Cancel focused); a touch on a settings row opens its page as the knob does. Tested in the simulator (unit tests and the `--check` scenario); not yet on the car |
 | 0110 | Interaction of 0106 and 0108: forgetting a phone whose bond the self-heal already removed works (BlueZ's "does not exist" counts as removed; no error), and a forgotten phone's pairing grace is dropped. Tested offline |
+| 0111 | Reconnect gives up on a phone that takes the Bluetooth link but never starts a session: strikes with a longer backoff, so the loop stops hammering a phone that is itself in a bad state. Tested offline; not yet on the car |
+| 0112 | Reconnect sends one page at a time: no `Connect` starts while the previous one is still running. Tested offline; not yet on the car |
+| 0113 | A busy radio (repeated "busy" answers to `Connect`) and the first start after a Forget power-cycle the adapter once (`LIVI_BT_BUSY_RESET`, 0 = off). Tested offline; not yet on the car |
+| 0114 | Core logs whether forgetting a phone removed its bond. Tested offline |
+| 0115 | The helper logs why it drops a Bluetooth link (the reason of each disconnect). Tested offline |
+| 0116 | Settings > Phones puts Forget on each phone's row (Forget all phones stays). Tested in the simulator; not yet on the car |
 
 Patches 0001 through 0016 correspond to the fork branch `openp2000/main-pr` (2026-12-16): the branches named above with the author address of 0009 and 0010 set to the GitHub noreply address; same tree (`c5396452`).
 

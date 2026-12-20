@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 21:23:32 +1100
-Subject: [PATCH 106/110] OpenP2000: stop paging a phone that has forgotten the
+Subject: [PATCH 106/116] OpenP2000: stop paging a phone that has forgotten the
  unit, drop its dead bond
 
 After "Forget this car" on the iPhone the unit still holds the old

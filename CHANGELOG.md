@@ -13,13 +13,11 @@ To release, add bullets under "Unreleased" and run
 
 ## Unreleased
 
-- Diagnostics for Bluetooth pairing faults (test build): the stick dump now masks phone names, stamps every bluetoothd line with the uptime, adds the adapter state, the known phones and a key-free HCI trace. bluetoothd debug and the HCI trace are on in `/etc/openp2000/bt-diag.conf`; set both to 0 for a release. *Offline; not yet on the car.*
-
 ## 0.6.1 (2026-12-21)
 
-- Re-pairing after "Forget this car" on the phone: the unit no longer cuts the new pairing short, stops paging a phone that has forgotten it and drops its dead bond. *Offline; not yet on the car.*
-- Settings > Phones lists the phones and forgets one, or all of them, on the unit's own screen. *Offline; not yet on the car.*
-- Diagnostic dumps on a USB stick include the Bluetooth daemon's log, with Bluetooth addresses shown as numbered stand-ins (bt:A, bt:B). *Offline; not yet on the car.*
+- Re-pairing after the phone forgets the car: no more bursts of connection attempts that leave the Bluetooth radio busy, and the radio is reset if it does. *Offline; not yet on the car.*
+- Settings > Phones: Forget on each phone, and Forget all phones. *Offline; not yet on the car.*
+- Bluetooth diagnostics in the stick dump (time-stamped log, adapter state, key-free HCI trace); test builds only. *Offline; not yet on the car.*
 
 ## 0.6.0 (2026-12-21)
 

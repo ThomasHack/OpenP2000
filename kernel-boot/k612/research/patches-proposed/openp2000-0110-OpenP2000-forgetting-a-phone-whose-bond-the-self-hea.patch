@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 21:45:30 +1100
-Subject: [PATCH 110/110] OpenP2000: forgetting a phone whose bond the
+Subject: [PATCH 110/116] OpenP2000: forgetting a phone whose bond the
  self-heal already removed
 
 The self-heal removes a phone's BlueZ bond when the phone has forgotten

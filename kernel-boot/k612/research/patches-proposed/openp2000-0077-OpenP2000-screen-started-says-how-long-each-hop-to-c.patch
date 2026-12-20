@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Sat, 19 Dec 2026 19:50:43 +1100
-Subject: [PATCH 77/92] OpenP2000: "screen started" says how long each hop to
+Subject: [PATCH 77/93] OpenP2000: "screen started" says how long each hop to
  core took
 
 The host's REPLY_STARTED carries its boot clock in ms (an older core

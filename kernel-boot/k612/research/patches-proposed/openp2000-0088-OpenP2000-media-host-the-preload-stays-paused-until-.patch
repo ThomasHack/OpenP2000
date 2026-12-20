@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 09:19:50 +1100
-Subject: [PATCH 88/92] OpenP2000 media host: the preload stays paused until
+Subject: [PATCH 88/93] OpenP2000 media host: the preload stays paused until
  the output is built
 
 The output thread held the preload only while the start settled and then

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Sat, 19 Dec 2026 21:18:36 +1100
-Subject: [PATCH 86/92] OpenP2000: CarPlay pairing and auth-setup steps say
+Subject: [PATCH 86/93] OpenP2000: CarPlay pairing and auth-setup steps say
  what they took
 
 The phone's MFi authentication over the Wi-Fi tunnel took 5-6 s on the

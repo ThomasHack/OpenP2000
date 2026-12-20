@@ -77,7 +77,7 @@ static void check(bool ok, const char *what)
 enum { F_NONE, F_DATA, F_OOB, F_UNCORR, F_FLIPS, F_TIMEOUT, F_ERR, F_FF, F_FF1 };
 
 static u32 sim_cr;
-static u32 sim_allowed_bits[2];		/* the read fields a write may set */
+static u32 sim_allowed_bits[3];		/* the read fields a write may set ([2]: a run-time request) */
 static unsigned int sim_writes, sim_rule_broken;
 static unsigned int reads_fast, reads_stock, reads_oob_null;
 static int fault_fast[NPAGES], fault_stock[NPAGES], base_flips[NPAGES];
@@ -107,6 +107,7 @@ static void sim_reset(u32 cr, unsigned int trp, unsigned int treh)
 	sim_cr = cr;
 	sim_allowed_bits[0] = cr & ARK_CR_RD_MASK;
 	sim_allowed_bits[1] = ARK_CR_RD(trp, treh);
+	sim_allowed_bits[2] = sim_allowed_bits[1];
 	sim_writes = sim_rule_broken = 0;
 	reads_fast = reads_stock = reads_oob_null = 0;
 	memset(fault_fast, 0, sizeof(fault_fast));
@@ -142,7 +143,7 @@ static void ark_rt_hw_cr_write(struct ark_rt *rt, u32 v)
 		printf("     sim: write 0x%08x changes fields outside 19:12 of 0x%08x\n", v, sim_cr);
 		sim_rule_broken++;
 	}
-	if (rd != sim_allowed_bits[0] && rd != sim_allowed_bits[1]) {
+	if (rd != sim_allowed_bits[0] && rd != sim_allowed_bits[1] && rd != sim_allowed_bits[2]) {
 		printf("     sim: write 0x%08x sets read fields that were not asked for\n", v);
 		sim_rule_broken++;
 	}
@@ -283,6 +284,17 @@ static int ark_rt_hw_read(struct ark_rt *rt, u8 *buf, u8 *oob, int page, struct 
 		return -EIO;
 	}
 	return r->max_bitflips;
+}
+
+static unsigned int sim_takes;
+
+static unsigned int ark_rt_hw_take(unsigned int *slot)
+{
+	unsigned int v = *slot;
+
+	sim_takes++;
+	*slot = 0;
+	return v;
 }
 
 static bool ark_rt_hw_usable(struct ark_rt *rt, int page)
@@ -573,8 +585,22 @@ static void test_fallback(void)
 
 	enable_fast();
 	fault_fast[2005] = F_FLIPS;
+	reads_fast = reads_stock = 0;
 	ret = ark_rt_read(&rt, a, NULL, 2005, &r, &fell);
-	check(!fell && ret == 2 && rt.fast, "corrected bits alone at run time do not end the fast timing");
+	check(fell && ret == 0 && !rt.fast && rt.rechecks == 1 && reads_stock == 1 && page_ok(2005, a, false) &&
+	      !strcmp(rt.fallback_why, "more corrected bits than at stock") && rt.note_off,
+	      "two corrected bits at fast that stock does not have: read again at stock, fallback");
+	enable_fast();
+	base_flips[2010] = 2;
+	reads_fast = reads_stock = 0;
+	ret = ark_rt_read(&rt, a, NULL, 2010, &r, &fell);
+	check(!fell && ret == 2 && rt.fast && rt.rechecks == 1 && reads_stock == 1 && !rt.note[0],
+	      "two corrected bits at both timings (wear): read again at stock, its result returned, fast stays on");
+	base_flips[2011] = 1;
+	reads_stock = 0;
+	ret = ark_rt_read(&rt, a, NULL, 2011, &r, &fell);
+	check(!fell && ret == 1 && rt.fast && rt.rechecks == 1 && reads_stock == 0,
+	      "one corrected bit at fast: returned as it is, no re-read");
 
 	enable_fast();
 	fault_fast[2007] = F_FF;
@@ -1055,6 +1081,114 @@ static void test_delay_runtime(void)
 	check(!sim_rule_broken, "run time: rules kept");
 }
 
+static void take(unsigned int trp, unsigned int treh)
+{
+	struct ark_page_res r;
+	bool fell;
+
+	rt.req_timing = ARK_RT_REQ | trp << 8 | treh;
+	rt.note[0] = 0;
+	ark_rt_read(&rt, a, NULL, 5000, &r, &fell);
+}
+
+static void test_runtime(void)
+{
+	static u8 scratch[2 * PAGE_ALL];
+	struct ark_page_res r;
+	unsigned int n0;
+	bool fell;
+	int ret;
+
+	/* stock at run time, then back to the checked timing without a check */
+	enable_fast();
+	rt.scratch = scratch;
+	check(rt.p_trp == 5 && rt.p_treh == 4 && rt.ok_pages[0] == 832 && rt.ok_pages[3] == 65,
+	      "run time: the probe self-check records its pages and the timing it passed");
+	take(15, 15);
+	check(!rt.fast && rt.state == ARK_RT_OFF_ASKED && rt.note_off && strstr(rt.note, "asked") && reads_fast == 4 &&
+	      at_rest() && rt.req_timing == 0, "run time: read_timing=stock -> stock from the next read, one 'off' line");
+	n0 = reads_fast;
+	take(5, 4);
+	check(rt.fast && rt.state == ARK_RT_FAST && reads_fast == n0 + 1 && !rt.note_off && strstr(rt.note, "5,4 from now"),
+	      "run time: 5,4 again (checked at probe): on at once, no self-check reads");
+	sim_allowed_bits[2] = ARK_CR_RD(8, 8);
+	n0 = reads_fast;
+	take(8, 8);
+	check(rt.fast && rt.fast_bits == 0x00088000 && reads_fast == n0 + 1 && at_rest(),
+	      "run time: 8,8 (slower than the checked 5,4): on at once");
+	/* faster than checked: a self-check on the probe's pages first */
+	sim_allowed_bits[2] = ARK_CR_RD(4, 3);
+	reads_fast = reads_stock = 0;
+	take(4, 3);
+	check(rt.fast && rt.p_trp == 4 && rt.p_treh == 3 && reads_stock == 4 && reads_fast == 5 && at_rest() &&
+	      log_page[nlog - 9] == 832 && strstr(rt.note, "self-check: 4 pages equal"),
+	      "run time: 4,3 (faster): 4 probe pages read at stock and at 4,3 first, then on");
+	check(!sim_rule_broken, "run time: NAND_CR writes only to stock or the asked timings");
+	/* a failed run-time self-check is a fallback */
+	enable_fast();
+	rt.scratch = scratch;
+	sim_allowed_bits[2] = ARK_CR_RD(4, 3);
+	fault_fast[833] = F_DATA;
+	take(4, 3);
+	check(!rt.fast && rt.state == ARK_RT_CHECK_FAILED && rt.sc_page == 833 && rt.note_off &&
+	      strstr(rt.note, "different data") && at_rest(), "run time: 4,3 fails its self-check -> stock until reboot, page named");
+	take(5, 4);
+	check(!rt.fast && rt.refused == 1 && !rt.note_off, "run time: after that, even 5,4 is refused");
+	/* refused without a passed probe self-check, or after a fallback */
+	setup(ARK_NAND_CR_STOCK, 15, 15);
+	selfcheck();
+	take(5, 4);
+	check(!rt.fast && rt.refused == 1 && sim_writes == 0, "run time: read_timing=stock at boot: no fast timing at run time either");
+	setup(0x00643334, 5, 4);
+	selfcheck();
+	take(5, 4);
+	check(!rt.fast && sim_writes == 0 && sim_cr == 0x00643334, "run time: NAND_CR not stock at probe: never written");
+	enable_fast();
+	fault_fast[2000] = F_UNCORR;
+	ark_rt_read(&rt, a, NULL, 2000, &r, &fell);
+	take(5, 4);
+	check(fell && !rt.fast && rt.state == ARK_RT_FELL_BACK && rt.refused == 1, "run time: refused after a fallback");
+	enable_fast();
+	take(4, 3);
+	check(!rt.fast && rt.state == ARK_RT_CHECK_FAILED && !strcmp(rt.sc_why, "no buffer for the self-check"),
+	      "run time: a faster timing without a buffer for its self-check: stock (never unchecked)");
+	/* the short delay comes back with the fast timing, and is off during the run-time check */
+	enable_short();
+	rt.scratch = scratch;
+	take(15, 15);
+	n0 = reads_short;
+	take(5, 4);
+	check(rt.fast && rt.short_on && reads_short == n0 + 1, "run time: back to 5,4, the short delay proven at probe again");
+	sim_allowed_bits[2] = ARK_CR_RD(4, 3);
+	n0 = reads_short;
+	take(4, 3);
+	{
+		bool stock_delay = nlog >= 9;
+
+		for (unsigned int i = nlog - 9; stock_delay && i < nlog - 1; i++)
+			stock_delay = log_mode[i] == ARK_RD_STOCK;
+		check(rt.fast && reads_short == n0 + 1 && stock_delay && log_mode[nlog - 1] == ARK_RD_SHORT && log_fast[nlog - 2] &&
+		      at_rest(), "run time: the 4,3 self-check's 8 reads use the stock delay, the read after it the short one");
+	}
+	/* burst */
+	setup(ARK_NAND_CR_STOCK, 5, 4);
+	selfcheck();
+	rt.req_burst = 2;
+	ret = ark_rt_read(&rt, a, NULL, 2000, &r, &fell);
+	check(!rt.burst && rt.refused == 1 && reads_burst == 0 && ret == 0, "run time: burst on refused when the probe self-check ran without it");
+	setup(ARK_NAND_CR_STOCK, 5, 4);
+	rt.burst = true;
+	selfcheck();
+	rt.req_burst = 1;
+	n0 = reads_burst;
+	ark_rt_read(&rt, a, NULL, 2000, &r, &fell);
+	check(!rt.burst && reads_burst == n0 && at_rest(), "run time: burst off at once");
+	rt.req_burst = 2;
+	ark_rt_read(&rt, a, NULL, 2001, &r, &fell);
+	check(rt.burst && reads_burst == n0 + 1 && at_rest(), "run time: burst on again (it passed the probe self-check)");
+	check(!sim_rule_broken && !sim_burst_broken, "run time: rules kept");
+}
+
 int main(void)
 {
 	test_parse();
@@ -1073,6 +1207,7 @@ int main(void)
 	test_delay_rb();
 	test_delay_pairs();
 	test_delay_runtime();
+	test_runtime();
 	printf("%d ok, %d failed\n", oks, fails);
 	return fails ? 1 : 0;
 }

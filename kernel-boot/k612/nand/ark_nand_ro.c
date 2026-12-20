@@ -530,6 +530,9 @@ static void ark_wg_oob_ecc(unsigned char *oob, const unsigned char ecc[2][16])
 #define ARK_RT_DELAY_MARGIN_US	10	/* short delay = ONFI tR + this */
 #define ARK_RT_RB_SLACK_US	5	/* ready seen at most ONFI tR + this after the command */
 #define ARK_RT_TR_MAX_US	25	/* the longest ONFI tR accepted */
+/* a fast read whose worst step corrected this many bits is read again at stock */
+#define ARK_RT_FLIP_RECHECK	2
+#define ARK_RT_REQ		0x10000u	/* a run-time read_timing request: | trp << 8 | treh */
 static const u8 ark_rt_delay_id[4] = { 0x01, 0xf1, 0x80, 0x1d };	/* Spansion S34ML01G2 */
 
 /* The outcome of one ECC page read; filled by ark_rt_hw_read. */
@@ -578,6 +581,7 @@ enum {
 	ARK_RT_INCONCLUSIVE,	/* too few pages to compare: stock */
 	ARK_RT_FAST,		/* fast timing for ECC page reads */
 	ARK_RT_FELL_BACK,	/* a read at the fast timing failed: stock until reboot */
+	ARK_RT_OFF_ASKED,	/* read_timing=stock written at run time: stock, may come back */
 };
 
 struct ark_rt {
@@ -600,6 +604,17 @@ struct ark_rt {
 	bool burst;		/* asked for: fast reads copy with readsl */
 	bool burst_now;		/* in force: set and cleared with the fast read fields */
 	unsigned long long burst_pages;	/* ECC page reads copied with readsl */
+	bool burst_proven;	/* the passed self-check ran with burst */
+	/* run time: requests from the parameters, applied by the next ECC page read */
+	unsigned int req_timing;	/* 0, or ARK_RT_REQ | trp << 8 | treh (15,15: stock) */
+	unsigned int req_burst;		/* 0, 1 off, 2 on */
+	int ok_pages[ARK_RT_CHECK_PAGES];	/* the pages the probe self-check compared */
+	unsigned int p_trp, p_treh;	/* the fastest timing a self-check passed this boot */
+	u8 *scratch;		/* 2 x (page + OOB) for a run-time self-check, or NULL */
+	unsigned int requests, refused, rechecks;	/* run-time requests; flip re-reads at stock */
+	const char *fallback_why;	/* what ended the fast timing */
+	char note[160];		/* one line for the driver to log after the read, or "" */
+	bool note_off;		/* that line says the fast timing ended */
 	/* the read delay */
 	int dstate;
 	int delay_mode;		/* ARK_RD_*, in force in the hardware */
@@ -635,6 +650,8 @@ static int ark_rt_hw_read(struct ark_rt *rt, u8 *buf, u8 *oob, int page, struct 
 static bool ark_rt_hw_usable(struct ark_rt *rt, int page);
 /* The delay after the read command for the reads that follow (ARK_RD_*). */
 static void ark_rt_hw_delay(struct ark_rt *rt, int mode);
+/* Read a request slot and clear it, atomically against the parameter's writer. */
+static unsigned int ark_rt_hw_take(unsigned int *slot);
 
 static int ark_rt_parse_uint(const char **p, unsigned int *v)
 {
@@ -830,7 +847,7 @@ static void ark_rt_selfcheck(struct ark_rt *rt, const int *pages, unsigned int n
 			rt->sc_why = why;
 			return;
 		}
-		rt->sc_compared++;
+		rt->ok_pages[rt->sc_compared++] = page;
 	}
 	if (rt->sc_compared < ARK_RT_CHECK_PAGES) {
 		rt->state = ARK_RT_INCONCLUSIVE;
@@ -839,6 +856,9 @@ static void ark_rt_selfcheck(struct ark_rt *rt, const int *pages, unsigned int n
 	}
 	rt->state = ARK_RT_FAST;
 	rt->fast = true;
+	rt->p_trp = rt->trp;
+	rt->p_treh = rt->treh;
+	rt->burst_proven = rt->burst;
 }
 
 /* Every 1024-byte data step of a differs from the same step of b. */
@@ -950,21 +970,163 @@ static void ark_rt_delaycheck(struct ark_rt *rt, const int *pages, unsigned int 
 	rt->dstate = ARK_DL_SHORT;
 }
 
+/* The fast timing ends for the rest of the boot; the driver logs rt->note once. */
+static void ark_rt_end(struct ark_rt *rt, int state, const char *why)
+{
+	rt->fast = false;
+	rt->state = state;
+	rt->fallback_why = why;
+	if (rt->short_on) {
+		rt->short_on = false;
+		rt->dstate = ARK_DL_FELL_BACK;
+	}
+}
+
+/*
+ * A run-time self-check of the timing trp,treh on the pages the probe's
+ * self-check compared (their blocks were good then; mtd5 and mtd1 are never
+ * written by Linux), with the stock delay; the word copy as asked. NULL, or
+ * why it failed (*page names the page).
+ */
+static const char *ark_rt_recheck(struct ark_rt *rt, int *page)
+{
+	u8 *a = rt->scratch, *b = rt->scratch + ARK_PAGE_SIZE + ARK_OOB_SIZE;
+	struct ark_page_res ra, rb;
+	bool short_on = rt->short_on;
+	const char *why = NULL;
+	unsigned int i;
+	int ret;
+
+	rt->short_on = false;
+	for (i = 0; i < ARK_RT_CHECK_PAGES && !why; i++) {
+		*page = rt->ok_pages[i];
+		ark_rt_set(rt, false);
+		ret = ark_rt_hw_read(rt, a, a + ARK_PAGE_SIZE, *page, &ra);
+		if (ret < 0 || ra.failed || ra.timeout) {
+			why = "the page no longer reads at stock";
+			break;
+		}
+		ark_rt_set(rt, true);
+		ret = ark_rt_hw_read(rt, b, b + ARK_PAGE_SIZE, *page, &rb);
+		ark_rt_set(rt, false);
+		if (ret < 0 || rb.timeout)
+			why = "read error or timeout";
+		else if (rb.failed)
+			why = "uncorrectable step";
+		else if (rb.bitflips > ra.bitflips)
+			why = "more corrected bits";
+		else if (memcmp(a, b, ARK_PAGE_SIZE + ARK_OOB_SIZE))
+			why = "different data";
+	}
+	rt->short_on = short_on;
+	return why;
+}
+
+/*
+ * A read_timing written at run time (req: ARK_RT_REQ | trp << 8 | treh), for
+ * an A/B on the unit and as an instant way back. Applied here, by the next
+ * ECC page read, which holds the chip. "stock": the fast timing off (it may
+ * be switched on again). A timing at least as slow in both fields as one a
+ * self-check passed this boot: on at once. A faster one: on only after a
+ * self-check on the probe's pages; a failure there is a fallback, stock until
+ * reboot. Refused after a fallback or a failed or missing probe self-check.
+ */
+static void ark_rt_take_timing(struct ark_rt *rt, unsigned int req)
+{
+	unsigned int trp = (req >> 8) & 0xff, treh = req & 0xff;
+	const char *why;
+	int page = -1;
+
+	rt->requests++;
+	if (trp == ARK_RT_STOCK_TRP && treh == ARK_RT_STOCK_TREH) {
+		if (rt->state == ARK_RT_FAST) {
+			rt->fast = false;
+			rt->state = ARK_RT_OFF_ASKED;
+			rt->fallback_why = "asked (read_timing=stock)";
+			snprintf(rt->note, sizeof(rt->note), "asked (read_timing=stock); stock 15,15 until asked again");
+			rt->note_off = true;
+		}
+		return;
+	}
+	if (rt->state != ARK_RT_FAST && rt->state != ARK_RT_OFF_ASKED) {
+		rt->refused++;
+		snprintf(rt->note, sizeof(rt->note), "read_timing %u,%u refused at run time: the fast timing is out for this boot",
+			 trp, treh);
+		rt->note_off = false;
+		return;
+	}
+	rt->trp = trp;
+	rt->treh = treh;
+	rt->fast_bits = ARK_CR_RD(trp, treh) & ARK_CR_RD_MASK;
+	if (trp >= rt->p_trp && treh >= rt->p_treh) {
+		rt->fast = true;
+		rt->state = ARK_RT_FAST;
+		snprintf(rt->note, sizeof(rt->note), "read timing %u,%u from now (run time; a self-check passed at %u,%u)",
+			 trp, treh, rt->p_trp, rt->p_treh);
+		rt->note_off = false;
+		return;
+	}
+	why = rt->scratch ? ark_rt_recheck(rt, &page) : "no buffer for the self-check";
+	if (why) {
+		rt->sc_page = page;
+		rt->sc_why = why;
+		ark_rt_end(rt, ARK_RT_CHECK_FAILED, why);
+		snprintf(rt->note, sizeof(rt->note), "self-check at %u,%u (run time): %s, page %d; stock 15,15 until reboot",
+			 trp, treh, why, page);
+		rt->note_off = true;
+		return;
+	}
+	rt->p_trp = trp;
+	rt->p_treh = treh;
+	rt->burst_proven = rt->burst_proven || rt->burst;
+	rt->fast = true;
+	rt->state = ARK_RT_FAST;
+	snprintf(rt->note, sizeof(rt->note), "read timing %u,%u from now (run time; self-check: %u pages equal)",
+		 trp, treh, ARK_RT_CHECK_PAGES);
+	rt->note_off = false;
+}
+
+/* read_burst written at run time (1 off, 2 on): on only if a self-check passed with it. */
+static void ark_rt_take_burst(struct ark_rt *rt, unsigned int req)
+{
+	rt->requests++;
+	if (req == 1) {
+		rt->burst = false;
+		return;
+	}
+	if (rt->burst_proven) {
+		rt->burst = true;
+		return;
+	}
+	rt->refused++;
+	snprintf(rt->note, sizeof(rt->note), "read_burst=1 refused at run time: no self-check passed with it this boot");
+	rt->note_off = false;
+}
+
 /*
  * An ECC page read for the MTD core. At the fast timing: an uncorrectable
  * step, a timeout or any error ends the fast timing for this boot, and the
  * page is read again at the stock timing; *fell_back says so. A page with an
- * erased step is read again too, and ends the fast timing only if the stock
- * read disagrees. With the short delay, the ready bit seen busy after it is
- * a failed read too. *r always describes the read whose result is returned.
+ * erased step, or whose worst step corrected ARK_RT_FLIP_RECHECK or more bits,
+ * is read again at stock too, and ends the fast timing only if the stock read
+ * finds fewer erased steps or fewer corrected bits. With the short delay, the
+ * ready bit seen busy after it is a failed read too. *r always describes the
+ * read whose result is returned. Run-time requests are taken first.
  */
 static int ark_rt_read(struct ark_rt *rt, u8 *buf, u8 *oob, int page, struct ark_page_res *r,
 		       bool *fell_back)
 {
-	unsigned int erased, failed;
+	unsigned int erased, failed, flips, worst, req;
+	const char *why;
 	int ret, fast_ret;
 
 	*fell_back = false;
+	req = ark_rt_hw_take(&rt->req_burst);
+	if (req)
+		ark_rt_take_burst(rt, req);
+	req = ark_rt_hw_take(&rt->req_timing);
+	if (req)
+		ark_rt_take_timing(rt, req);
 	if (!rt->fast)
 		return ark_rt_hw_read(rt, buf, oob, page, r);
 	ark_rt_set(rt, true);
@@ -977,25 +1139,36 @@ static int ark_rt_read(struct ark_rt *rt, u8 *buf, u8 *oob, int page, struct ark
 		rt->burst_pages++;
 	erased = r->erased_steps;
 	failed = r->failed;
+	flips = r->bitflips;
+	worst = r->max_bitflips;
 	if (fast_ret >= 0 && !failed && !r->timeout && !r->not_ready) {
-		if (!erased)
+		if (!erased && worst < ARK_RT_FLIP_RECHECK)
 			return fast_ret;
+		if (worst >= ARK_RT_FLIP_RECHECK)
+			rt->rechecks++;
 		ret = ark_rt_hw_read(rt, buf, oob, page, r);
-		if (ret < 0 || r->erased_steps >= erased)
+		if (ret < 0)
+			return ret;
+		if (erased && r->erased_steps < erased)
+			why = "erased only at the fast timing";
+		else if (worst >= ARK_RT_FLIP_RECHECK && r->bitflips < flips)
+			why = "more corrected bits than at stock";
+		else
 			return ret;
 	} else {
+		why = r->not_ready ? "not ready after the short delay" :
+		      r->timeout || fast_ret == -ETIMEDOUT ? "decoder timeout" :
+		      failed ? "uncorrectable step" : "read error";
 		ret = ark_rt_hw_read(rt, buf, oob, page, r);
 	}
-	rt->fast = false;
-	rt->state = ARK_RT_FELL_BACK;
-	if (rt->short_on) {
-		rt->short_on = false;
-		rt->dstate = ARK_DL_FELL_BACK;
-	}
+	ark_rt_end(rt, ARK_RT_FELL_BACK, why);
 	rt->fallbacks++;
 	rt->fallback_page = page;
 	rt->fallback_ret = fast_ret;
 	rt->fallback_failed = failed;
+	snprintf(rt->note, sizeof(rt->note), "page %d: %s at %u,%u (ret %d, %u uncorrectable, %u corrected); stock 15,15 until reboot",
+		 page, why, rt->trp, rt->treh, fast_ret, failed, flips);
+	rt->note_off = true;
 	*fell_back = true;
 	return ret;
 }
@@ -1084,6 +1257,9 @@ static void ark_rt_copy(const struct ark_rt *rt, const void __iomem *data, u8 *b
 }
 /* ARK-RTIMING-END */
 
+static int ark_read_timing_runtime(const char *val);
+static int ark_read_burst_runtime(bool on);
+
 /*
  * read_timing: the read timing for ECC page reads, "TRP,TREH" or "stock".
  * The install-nand kernel has the driver built in and a fixed command line:
@@ -1093,10 +1269,14 @@ static void ark_rt_copy(const struct ark_rt *rt, const void __iomem *data, u8 *b
 static unsigned int rt_trp = IS_BUILTIN(CONFIG_MTD_NAND_ARK_RO) ? 5 : ARK_RT_STOCK_TRP;
 static unsigned int rt_treh = IS_BUILTIN(CONFIG_MTD_NAND_ARK_RO) ? 4 : ARK_RT_STOCK_TREH;
 
+static struct ark_nfc *ark_nfc_live_get(void);
+
 static int ark_read_timing_set(const char *val, const struct kernel_param *kp)
 {
 	unsigned int trp, treh;
 
+	if (ark_nfc_live_get())
+		return ark_read_timing_runtime(val);
 	if (ark_rt_parse(val, &trp, &treh)) {
 		rt_trp = ARK_RT_STOCK_TRP;
 		rt_treh = ARK_RT_STOCK_TREH;
@@ -1120,9 +1300,9 @@ static const struct kernel_param_ops ark_read_timing_ops = {
 	.set = ark_read_timing_set,
 	.get = ark_read_timing_get,
 };
-module_param_cb(read_timing, &ark_read_timing_ops, NULL, 0444);
+module_param_cb(read_timing, &ark_read_timing_ops, NULL, 0644);
 MODULE_PARM_DESC(read_timing,
-		 "read timing RD_TRP,RD_TREH for ECC page reads, 4,3 to 15,15, or stock (15,15); default 5,4 built in, stock as a module. Used only after a self-check at probe; stock for the rest of the boot after any uncorrectable or timed-out read at it");
+		 "read timing RD_TRP,RD_TREH for ECC page reads, 4,3 to 15,15, or stock (15,15); default 5,4 built in, stock as a module. Used only after a self-check at probe; stock for the rest of the boot after any uncorrectable or timed-out read at it. Writable by root at run time (A/B, instant stock): taken by the next ECC page read; a timing faster than one checked this boot is checked first");
 
 /*
  * read_delay: "onfi" (ONFI tR + 10 us after the read command, inside the fast
@@ -1164,8 +1344,26 @@ MODULE_PARM_DESC(read_delay,
  * read timing's self-check compares, and ends with the fast timing.
  */
 static bool rt_burst = IS_BUILTIN(CONFIG_MTD_NAND_ARK_RO);
-module_param_named(read_burst, rt_burst, bool, 0444);
-MODULE_PARM_DESC(read_burst, "copy fast ECC page reads with readsl (no barrier per word); default on built in, off as a module; only with the fast read timing, after its self-check");
+
+static int ark_read_burst_set(const char *val, const struct kernel_param *kp)
+{
+	bool on;
+	int ret = kstrtobool(val, &on);
+
+	if (ret)
+		return ret;
+	if (ark_nfc_live_get())
+		return ark_read_burst_runtime(on);
+	rt_burst = on;
+	return 0;
+}
+
+static const struct kernel_param_ops ark_read_burst_ops = {
+	.set = ark_read_burst_set,
+	.get = param_get_bool,
+};
+module_param_cb(read_burst, &ark_read_burst_ops, &rt_burst, 0644);
+MODULE_PARM_DESC(read_burst, "copy fast ECC page reads with readsl (no barrier per word); default on built in, off as a module; only with the fast read timing, after its self-check. Writable by root at run time: off at once, on only if a self-check passed with it this boot");
 
 struct ark_nfc_stats {
 	u64 pages_read;		/* pages read with ECC */
@@ -1757,6 +1955,60 @@ static int ark_rt_hw_read(struct ark_rt *rt, u8 *buf, u8 *oob, int page, struct 
 	return ark_read_page_ecc(rt_to_nfc(rt), buf, oob, page, r);
 }
 
+static unsigned int ark_rt_hw_take(unsigned int *slot)
+{
+	return xchg(slot, 0);
+}
+
+/* Registered yet (a parameter written at run time, not from the command line)? No lock: early too. */
+static struct ark_nfc *ark_nfc_live_get(void)
+{
+	return READ_ONCE(ark_nfc_live);
+}
+
+/*
+ * read_timing written at run time: parsed here, applied by the next ECC page
+ * read (ark_rt_take_timing, under the core's lock). A refused value changes
+ * nothing at run time. rt_trp/rt_treh keep what was asked last.
+ */
+static int ark_read_timing_runtime(const char *val)
+{
+	unsigned int trp, treh;
+	struct ark_nfc *nfc;
+
+	if (ark_rt_parse(val, &trp, &treh)) {
+		pr_warn("ark_nand: read_timing=%s refused (stock, or TRP,TREH from 4,3 to 15,15): nothing changed\n", val);
+		return -EINVAL;
+	}
+	mutex_lock(&ark_state_lock);
+	nfc = ark_nfc_live;
+	if (nfc) {
+		WRITE_ONCE(nfc->rt.req_timing, ARK_RT_REQ | trp << 8 | treh);
+		rt_trp = trp;
+		rt_treh = treh;
+		pr_info("ark_nand: read_timing %u,%u asked by %s[%d]: taken by the next page read\n", trp, treh,
+			current->comm, task_pid_nr(current));
+	}
+	mutex_unlock(&ark_state_lock);
+	return nfc ? 0 : -ENODEV;
+}
+
+static int ark_read_burst_runtime(bool on)
+{
+	struct ark_nfc *nfc;
+
+	mutex_lock(&ark_state_lock);
+	nfc = ark_nfc_live;
+	if (nfc) {
+		WRITE_ONCE(nfc->rt.req_burst, on ? 2 : 1);
+		rt_burst = on;
+		pr_info("ark_nand: read_burst %s asked by %s[%d]: taken by the next page read\n", on ? "on" : "off",
+			current->comm, task_pid_nr(current));
+	}
+	mutex_unlock(&ark_state_lock);
+	return nfc ? 0 : -ENODEV;
+}
+
 /* The core waits chip_delay after 30h (rb_poll=0); ark_rt_hw_ready looks at the bit. */
 static void ark_rt_hw_delay(struct ark_rt *rt, int mode)
 {
@@ -1787,6 +2039,7 @@ static const char * const ark_rt_state_names[] = {
 	[ARK_RT_INCONCLUSIVE] = "stock (self-check inconclusive)",
 	[ARK_RT_FAST] = "fast",
 	[ARK_RT_FELL_BACK] = "stock (fell back after a failed read at the fast timing)",
+	[ARK_RT_OFF_ASKED] = "stock (read_timing=stock at run time)",
 };
 
 static const char * const ark_dl_state_names[] = {
@@ -1849,8 +2102,12 @@ static int ark_rt_describe(struct ark_nfc *nfc, char *b, size_t n)
 				 rt->trp, rt->treh, rt->sc_compared, rt->sc_blank, rt->sc_skipped,
 				 nfc->rt_check_us, rt->burst ? "burst" : "per word");
 	case ARK_RT_FELL_BACK:
-		return scnprintf(b, n, "stock 15,15 since page %d failed at %u,%u (ret %d, %u uncorrectable steps); stock until reboot",
-				 rt->fallback_page, rt->trp, rt->treh, rt->fallback_ret, rt->fallback_failed);
+		return scnprintf(b, n, "stock 15,15 since page %d failed at %u,%u: %s (ret %d, %u uncorrectable steps); stock until reboot",
+				 rt->fallback_page, rt->trp, rt->treh, rt->fallback_why ? rt->fallback_why : "?",
+				 rt->fallback_ret, rt->fallback_failed);
+	case ARK_RT_OFF_ASKED:
+		return scnprintf(b, n, "stock 15,15: read_timing=stock written at run time (a self-check passed at %u,%u)",
+				 rt->p_trp, rt->p_treh);
 	}
 	return scnprintf(b, n, "unknown");
 }
@@ -1892,6 +2149,12 @@ static void ark_rt_probe(struct ark_nfc *nfc)
 		dev_warn(nfc->dev, "read timing: %s\n", line);
 	else
 		dev_info(nfc->dev, "read timing: %s\n", line);
+	if (rt->state == ARK_RT_CHECK_FAILED)
+		pr_warn("ark_nand: fast read off: self-check at probe, %u,%u: %s, page %d\n", rt->trp, rt->treh,
+			rt->sc_why, rt->sc_page);
+	/* for a run-time self-check (read_timing written after boot) */
+	if (rt->state == ARK_RT_FAST)
+		rt->scratch = devm_kmalloc(nfc->dev, 2 * pg, GFP_KERNEL);
 	ark_dl_describe(nfc, line, sizeof(line));
 	if (rt->dstate == ARK_DL_CHECK_FAILED || rt->dstate == ARK_DL_RB_UNPROVEN)
 		dev_warn(nfc->dev, "read delay: %s (%u us)\n", line, nfc->dl_check_us);
@@ -1911,11 +2174,17 @@ static int ark_nand_read_page(struct nand_chip *chip, u8 *buf, int oob_required,
 	ret = ark_rt_read(&nfc->rt, buf, oob_required ? chip->oob_poi : NULL, page, &r, &fell_back);
 	nfc->st.read_calls++;
 	nfc->st.read_ns += ktime_get_ns() - t0;
-	if (fell_back)
-		dev_warn(nfc->dev,
-			 "read timing: page %d failed at %u,%u (ret %d, %u uncorrectable steps): stock 15,15 until reboot; read again at stock: ret %d, %u uncorrectable, %u bit flips\n",
-			 page, nfc->rt.trp, nfc->rt.treh, nfc->rt.fallback_ret, nfc->rt.fallback_failed,
-			 ret, r.failed, r.bitflips);
+	if (nfc->rt.note[0]) {
+		/* one line per event; a fallback names what the stock re-read returned */
+		if (fell_back)
+			pr_warn("ark_nand: fast read off: %s; read again at stock: ret %d, %u uncorrectable, %u corrected\n",
+				nfc->rt.note, ret, r.failed, r.bitflips);
+		else if (nfc->rt.note_off)
+			pr_warn("ark_nand: fast read off: %s\n", nfc->rt.note);
+		else
+			pr_info("ark_nand: %s\n", nfc->rt.note);
+		nfc->rt.note[0] = '\0';
+	}
 	ark_read_commit(nfc, &r, page, ret);
 	mtd->ecc_stats.failed += r.failed;
 	mtd->ecc_stats.corrected += r.bitflips;
@@ -2338,7 +2607,9 @@ static int ark_stats_get(char *buf, const struct kernel_param *kp)
 		       "reads=%llu read_us=%llu us_per_read=%llu pages=%llu fast_pages=%llu short_pages=%llu burst_pages=%llu corrected_bits=%llu failed_steps=%llu timeouts=%u fallbacks=%u timing=%s(%u,%u) delay_us=%u burst=%s\n",
 		       calls, us, calls ? div64_u64(us, calls) : 0, st->pages_read, rt->fast_pages,
 		       rt->short_pages, rt->burst_pages, st->corrected_bits, st->failed_steps, st->timeouts,
-		       rt->fallbacks, rt->fast ? "fast" : "stock", rt->trp, rt->treh,
+		       rt->fallbacks, rt->fast ? "fast" : rt->state == ARK_RT_OFF_ASKED ? "stock-asked" :
+		       rt->state == ARK_RT_FELL_BACK || rt->state == ARK_RT_CHECK_FAILED ? "stock-off" : "stock",
+		       rt->trp, rt->treh,
 		       rt->fast && rt->short_on ? rt->short_us : rt->stock_us,
 		       rt->fast && rt->burst ? "on" : "off");
 	mutex_unlock(&ark_state_lock);
@@ -2395,8 +2666,11 @@ static int ark_nfc_status_show(struct seq_file *s, void *unused)
 		   nfc->rt.fallback_failed);
 	seq_printf(s, "read_timing_fast_pages=%llu\n", nfc->rt.fast_pages);
 	seq_printf(s, "read_timing_cr_writes=%u\n", nfc->rt.cr_writes);
-	seq_printf(s, "read_burst=asked %d in_force %d pages %llu\n", nfc->rt.burst,
-		   nfc->rt.fast && nfc->rt.burst, nfc->rt.burst_pages);
+	seq_printf(s, "read_burst=asked %d in_force %d pages %llu proven %d\n", nfc->rt.burst,
+		   nfc->rt.fast && nfc->rt.burst, nfc->rt.burst_pages, nfc->rt.burst_proven);
+	seq_printf(s, "read_timing_runtime=requests %u refused %u proven %u,%u flip_rechecks %u why_off %s\n",
+		   nfc->rt.requests, nfc->rt.refused, nfc->rt.p_trp, nfc->rt.p_treh, nfc->rt.rechecks,
+		   nfc->rt.fallback_why ? nfc->rt.fallback_why : "-");
 	{
 		char line[240];
 

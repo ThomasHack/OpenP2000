@@ -131,13 +131,17 @@ if [ "$VARIANT" = nand ]; then
     bad "nand: write guard host test failed or missing"
   # The read timing (nand/read-timing-test.c, run by inner.sh): its host test passed, and the
   # kernel's command line does not set it (the built-in default, 5,4 after a self-check, applies).
-  grep -qx "[0-9]* ok, 0 failed" "$OUT/read-timing-test.txt" 2>/dev/null && [ "$(grep -c '^ok' "$OUT/read-timing-test.txt")" -ge 60 ] &&
+  grep -qx "[0-9]* ok, 0 failed" "$OUT/read-timing-test.txt" 2>/dev/null && [ "$(grep -c '^ok' "$OUT/read-timing-test.txt")" -ge 170 ] &&
     ok "nand: read timing host test: $(grep -c '^ok' "$OUT/read-timing-test.txt") checks pass (fast reads only after the self-check, stock after any failed read)" ||
     bad "nand: read timing host test failed or missing"
   grep -q 'static unsigned int rt_trp = IS_BUILTIN(CONFIG_MTD_NAND_ARK_RO) ? 5 : ARK_RT_STOCK_TRP;' "$drv" &&
     grep -q 'static unsigned int rt_treh = IS_BUILTIN(CONFIG_MTD_NAND_ARK_RO) ? 4 : ARK_RT_STOCK_TREH;' "$drv" &&
     grep -q '#define ARK_RT_MIN_TRP		4' "$drv" && grep -q '#define ARK_RT_MIN_TREH		3' "$drv" && ! grep -q 'read_timing' "$cfg" &&
     ok "nand: read timing 5,4 built in (floor 4,3), not on the command line" || bad "nand: read timing default or floor changed, or set on the command line"
+  grep -q 'static bool rt_burst = IS_BUILTIN(CONFIG_MTD_NAND_ARK_RO);' "$drv" && grep -q '#define ARK_RT_FLIP_RECHECK	2' "$drv" &&
+    grep -q 'pr_warn("ark_nand: fast read off: %s\\n", nfc->rt.note);' "$drv" && ! grep -q 'read_burst' "$cfg" &&
+    ok "nand: read_burst on built in (fast reads only), stock re-read from 2 corrected bits, 'fast read off' line, not on the command line" ||
+    bad "nand: read_burst default, flip re-read or the 'fast read off' line changed, or read_burst on the command line"
   for sym in jffs2_fill_super; do
     grep -q " $sym$" "$map" && bad "nand: $sym built in" || ok "nand: $sym not built in"
   done

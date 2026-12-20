@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Sat, 19 Dec 2026 21:17:46 +1100
-Subject: [PATCH 084/104] OpenP2000: core leaves a config that only lacks
+Subject: [PATCH 084/110] OpenP2000: core leaves a config that only lacks
  default settings alone, and times its start
 
 The config file is rewritten only when it is missing, restored from the backup,

@@ -589,6 +589,12 @@ echo "p2000-autostart: config: written" > "$R/logs/p2000-autostart.log"
 	echo "[08:10:30.000] [uptime 20.000] [helper] [bt] paging 7A:5B:3C:2D:1E:0F first: last session"
 	echo "[08:10:33.000] [uptime 22.500] [helper] [vpu] reg 0x05 = 0x1f, decoder v6.12.118 ready"; } > "$R/newroot/tmp/livi-core.log"
 echo "ui: started" > "$R/tmp/openp2000-ui/log"
+# bluetoothd's output in the root's RAM (openp2000-services): the same phone as in the core log's paging line
+# (7A:5B:..., twice, as an address and in BlueZ's object path), the phone from the availability line (DC:A6:...),
+# and a line that carries a secret-looking word
+{ echo "bluetoothd[281]: Bluetooth daemon 5.82"; echo "bluetoothd[281]: src/device.c:device_bonding_failed() status 14 for 7a:5b:3c:2d:1e:0f"
+	echo "bluetoothd[281]: profiles/audio/avdtp.c: /org/bluez/hci0/dev_7A_5B_3C_2D_1E_0F: no transport"; echo "bluetoothd[281]: Authentication Failed DC:A6:32:00:00:2E"
+	echo "bluetoothd[281]: link key passphrase $PASS"; echo "bluetoothd[281]: uptime 0x05 0x1f and 7A:5B:3C:2D:1E:0F:99:88 stay generic"; } > "$R/newroot/tmp/bluetoothd.log"
 # the start's timing record, and LIVI's CarPlay identity and pairings (kept in the flash state; never dumped)
 mkdir -p "$R/newroot/run" "$R/newroot/root/.config/LIVI/cp"
 # the media host's GStreamer registry (binary, with bytes the masking would alter: a drop word, a serial line, NUL, CR)
@@ -723,8 +729,27 @@ grep -q "^saved at 77.5 s, " "$O/done.txt" && grep -q "^SAVED " "$T/dout" && [ "
 	ok "diag: summary, record, kernel logs (3 snapshots kept, DIAG_SNAPS), service and LIVI logs written, done.txt last" || bad "diag: layout $(ls "$O" | tr '\n' ' ') $(cat "$T/dout")"
 ! grep -r -q -E 'aa:bb:cc:dd:ee:ff|11:22:33:44:55:66|00:E0:4C|192\.168\.43\.(1|23)|fe80::1c2b' "$O" && grep -q '<addr>' "$O/hostapd.log" && grep -q '<ip4>' "$O/dropbear.log" &&
 	grep -q '<ip6>' "$O/livi-core.log" && ok "diag: MAC, IPv4 and IPv6 addresses masked (openp2000-carplay's rules)" || bad "diag: addresses: $(grep -r -h -E 'aa:bb|11:22|00:E0|192\.168|fe80' "$O" | head -3)"
-! grep -q -i '7A:5B:3C:2D:1E:0F' "$O/livi-core.log" && grep -q '^\[08:10:30.000\] \[uptime 20.000\] \[helper\] \[bt\] paging <addr> first: last session$' "$O/livi-core.log" &&
-	ok "diag: the Bluetooth address in the helper's '[bt] paging <address> first: last session' line is masked" || bad "diag: bt paging line: $(grep -h 'paging' "$O/livi-core.log" | head -2)"
+# Bluetooth addresses in the two files that tie lines to a phone (the core log, bluetoothd's log): one stable pseudonym per
+# address in a dump (first seen is bt:A), the same in both files, nothing of the address kept; everywhere else <addr> as before
+BT7=$(sed -n 's/.*\[bt\] paging \(bt:[A-Z]*\) first.*/\1/p' "$O/livi-core.log")
+BTD=$(sed -n 's/.*status 14 for \(bt:[A-Z]*\)$/\1/p' "$O/bluetoothd.log")
+BTP=$(sed -n 's#.*hci0/dev_\(bt:[A-Z]*\):.*#\1#p' "$O/bluetoothd.log")
+BTV=$(sed -n 's/.*Authentication Failed \(bt:[A-Z]*\)$/\1/p' "$O/bluetoothd.log")
+BTW=$(sed -n 's/.*bluetooth_transport_identifier: Some(\\"\(bt:[A-Z]*\)\\").*/\1/p' "$O/livi-core.log")
+[ -s "$O/bluetoothd.log" ] && [ -n "$BT7" ] && [ "$BT7" = "$BTD" ] && [ "$BT7" = "$BTP" ] && [ -n "$BTV" ] && [ "$BTV" != "$BT7" ] &&
+	! grep -q -i -E '7a[:_]5b|dc[:_]a6|1e[:_]0f|00[:_]2e' "$O/livi-core.log" "$O/bluetoothd.log" &&
+	grep -q '^bluetoothd\[281\]: Bluetooth daemon 5.82$' "$O/bluetoothd.log" && ! grep -q 'passphrase' "$O/bluetoothd.log" &&
+	grep -q 'uptime 0x05 0x1f and <addr> stay generic' "$O/bluetoothd.log" &&
+	ok "diag: bluetoothd.log is in the dump; a Bluetooth address is the same numbered pseudonym ($BT7) in it and in livi-core.log, in both forms, a second phone gets another, none of the address is kept; secret lines dropped, longer hex strings still <addr>" ||
+	bad "diag: Bluetooth pseudonyms: core=$BT7 daemon=$BTD path=$BTP other=$BTV $(cat "$O/bluetoothd.log" 2>&1 | head -6)"
+{ [ "$BT7" = bt:A ] || [ "$BT7" = bt:B ]; } && [ "$BTV" != "$BT7" ] && { [ "$BTV" = bt:A ] || [ "$BTV" = bt:B ]; } &&
+	! grep -r -l -E 'bt:[A-Z]' "$O" | grep -v -E 'livi-core.log|bluetoothd.log' | grep -q . &&
+	sh -c ". '$K/install/diag.sh'; DIAG_DIR=$R/diag2; diag_init; : > \$DIAG_DIR/.btmap; printf '%s\n' 'x 01:02:03:04:05:06' 'y 07:08:09:0a:0b:0c' 'z 01:02:03:04:05:06' | diag_mask '' bt; diag_secrets_drop" | tr '\n' ' ' | grep -q '^x bt:A y bt:B z bt:A $' &&
+	[ ! -e "$R/diag/.btmap" ] &&
+	ok "diag: the pseudonyms are numbered in order of appearance and repeat for the same address; no other file uses them; the table is gone from RAM after the dump" ||
+	bad "diag: pseudonym numbering ($BT7 $BTV)"
+! grep -q 'bt:' "$R/mnt/p2000-diag/run2/hostapd.log" && grep -q '<addr>' "$O/hostapd.log" &&
+	ok "diag: the other files keep the plain <addr> masking" || bad "diag: other files"
 grep -q 'access point started (same network name and passphrase' "$O/kmsg-now.txt" && grep -q 'core: video 30 fps' "$O/livi-core.log" &&
 	grep -q 'AP-ENABLED' "$O/hostapd.log" && grep -q 'host mode (controller reset, VBUS power-cycled)' "$O/kmsg-now.txt" &&
 	ok "diag: init's own lines that say 'passphrase' in prose are kept; ordinary log lines kept" || bad "diag: too much dropped"

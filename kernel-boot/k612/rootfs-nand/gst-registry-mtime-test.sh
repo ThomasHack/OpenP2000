@@ -34,4 +34,8 @@ for nm, d in (("no plugin names", b"\0" * 400), ("a plugin whose time differs", 
         check("refuses " + nm, True)
 sys.exit(1 if bad else 0)
 PY
+# the committed unit-made registry: one plugin file time, plausible (2026), for every plugin it names
+U=$HERE/gst-registry-unit.dat
+t=$(python3 -I "$HERE/gst-registry-mtime.py" "$U") && [ "$t" -gt 1790000000 ] && [ "$t" -lt 1900000000 ] &&
+	echo "ok   the committed gst-registry-unit.dat records the plugin file time $t" || { echo "FAIL the committed gst-registry-unit.dat has no single plugin file time"; fail=1; }
 [ "$fail" = 0 ] && echo "gst-registry-mtime-test: all ok" || { echo "gst-registry-mtime-test: FAILED" >&2; exit 1; }

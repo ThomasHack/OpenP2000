@@ -1,0 +1,41 @@
+# gst-registry-unit.dat: the unit-made GStreamer registry
+
+`gst-registry-unit.dat` is the GStreamer plugin registry of the media host, written by a unit
+that ran an OpenP2000 image (GStreamer's own binary registry format, 171,097 bytes at the time of
+writing). It is generated data, not source: GStreamer made it by scanning the plugin files of the
+image, with the hardware decoder present, and it holds plugin, element and caps names, versions,
+the plugin files' paths, sizes and times, and the upstream authors' names as the plugins declare
+them. It holds no unit identifier (checked with `strings` for network names, addresses and serial
+numbers before it was committed). Its licence follows the plugins it describes (LGPL/GPL, see
+`THIRD-PARTY-NOTICES.md`); the file carries no creative content of its own.
+
+What it is for. The NAND root ships it as `/root/.cache/gstreamer-1.0/registry.armv8l.bin`. With
+it, the media host and the device monitor skip the plugin scan at every boot, including the two
+device plugins (`v4l2codecs`, `video4linux2`), which the registry made in the build cannot hold
+because they register their features only where the decoder's device exists. That saves about
+1 s of CPU on the one core at the start.
+
+When it is valid. The registry records the size and modification time of every plugin file it
+names. GStreamer rescans a plugin whose file differs, so a stale file never breaks anything, it
+just costs the scan. It is valid for the exact media plugin files of the image it was made from:
+the Debian snapshot of the root, the slim FFmpeg build (`libgstlibav.so`) and the trim list.
+
+How the build uses it (`rootfs-nand/build.sh`, `GST_REGISTRY=auto`, the default of
+`release/build-release.sh`):
+
+1. The file is put into the root, every file of the root gets the file time the registry records
+   (`gst-registry-mtime.py`), and `gst-registry.sh checkunit` proves in the root's own GStreamer
+   that a start with the file rescans only the two device plugins.
+2. If that check fails (a plugin file of another size or another time) the build prints a warning
+   and falls back to the registry made in the build (`GST_REGISTRY=image`) with the normal
+   SOURCE_DATE_EPOCH file times. BUILDINFO records which one was used and its SHA-256.
+3. `GST_REGISTRY=<file>` uses another file and stops the build on a mismatch; `GST_REGISTRY=image`
+   always makes the registry in the build.
+
+How to refresh it. After a change of any media plugin file (Debian snapshot, FFmpeg build, trim
+list) the committed file no longer matches and the build falls back. Flash the new image, let it
+run a CarPlay session, take a diagnostic dump (the dump copies the registry as `gst-registry.bin`),
+check that it names `v4l2slh264dec`, and replace this file with it. `release/gst-registry-input-test.sh`
+and `rootfs-nand/gst-registry-mtime-test.sh` check the file's shape (they run in CI);
+`rootfs-nand/gst-registry-select-test.sh` tests the choice and its fallback; the build checks the file
+against the root. The next build's BUILDINFO must say "unit-made registry".

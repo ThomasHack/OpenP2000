@@ -31,7 +31,7 @@
 #
 # Release images always have MCU_READY=1 STATE_FLASH=1 DSP_EQ=1 (confirmed on the car), no
 # access point passphrase (each unit makes its own at first start), the root's own GStreamer
-# registry made in the build without the device plugins (rootfs-nand/gst-registry.sh), wired CarPlay on (release/check-wired.sh). The gates make-stick.sh runs for install-root run on the result
+# registry (the committed unit-made one when it matches the root, else one made in the build: GST_REGISTRY below), wired CarPlay on (release/check-wired.sh). The gates make-stick.sh runs for install-root run on the result
 # (release/check-payload.py) and any failure stops the build.
 #
 # Environment (all optional):
@@ -44,12 +44,15 @@
 #   RELEASE_FFSLIM_REUSE=0  build the slim FFmpeg even when the cache has it for this key.
 #   RELEASE_IMAGE_CACHE=<dir>  keep `docker save` archives of the build images there, keyed by
 #        their Dockerfile, and load them instead of building (CI uses this; off by default).
-#   GST_REGISTRY=<file>  a GStreamer plugin registry made ON A UNIT by the previous image (default: the
-#        registry made in the build, without the two device plugins). The NAND root then carries
-#        that file (rootfs-nand/build.sh) and every file in it gets the time the registry records
-#        for the plugins, so the unit does not rescan at boot; the build stops if the file does not
-#        match the root's plugin files. The file stays outside the repository; its SHA-256 goes
-#        into BUILDINFO. The NAND root is rebuilt in every run (nothing of it is cached), so the
+#   GST_REGISTRY=auto|image|<file>  which GStreamer plugin registry the NAND root carries (default: auto).
+#        auto: the unit-made registry committed as kernel-boot/k612/rootfs-nand/gst-registry-unit.dat
+#        (its README says how it was made and refreshed) when the build's check proves it matches the
+#        root's plugin files, otherwise, with a warning, the registry made in the build; BUILDINFO says
+#        which one and its SHA-256. image: always the registry made in the build, without the two
+#        device plugins (the unit rescans them at every boot). <file>: a unit-made registry of your
+#        own; the build stops if it does not match the root's plugin files. The NAND root carries it
+#        and every file in it gets the time the registry records for the plugins, so the unit does
+#        not rescan at boot. The NAND root is rebuilt in every run (nothing of it is cached), so the
 #        cache key needs no part for it.
 # Nothing here touches a unit.
 # (The whole script is one { ... } block: the shell reads all of it before it starts, so an edit
@@ -63,7 +66,7 @@ SHORT=$(git -C "$REPO" rev-parse --short=8 HEAD)
 WORK=${RELEASE_WORK:-$REPO/release/work}
 OUT=${RELEASE_OUT:-$REPO/release/out}
 CACHE=${RELEASE_CACHE:-$REPO/release/cache}
-GSTREG=${GST_REGISTRY:-image}
+GSTREG=${GST_REGISTRY:-auto}
 IMGCACHE=${RELEASE_IMAGE_CACHE:-}
 SOURCE_URL=https://github.com/gozmanyoni/OpenP2000
 # The LIVI upstream commit the patch series applies to (patches-proposed/README.md) and the
@@ -118,7 +121,7 @@ for c in docker git curl make python3; do command -v "$c" >/dev/null || die "$c 
 [ -z "$(git -C "$REPO" status --porcelain --untracked-files=no)" ] ||
 	echo "build-release: NOTE: the checkout has uncommitted changes; they are NOT in this build (it builds $SHORT)" >&2
 case $GSTREG in
-image) ;;
+auto | image) ;;
 none) die "GST_REGISTRY=none is not a release setting (release images have a registry)" ;;
 *) [ -s "$GSTREG" ] || die "GST_REGISTRY $GSTREG is missing or empty"
 	GSTREG=$(cd "$(dirname "$GSTREG")" && pwd)/$(basename "$GSTREG") ;;
@@ -321,6 +324,14 @@ run livi-app env OPENP2000_STICK_ROOT="$WORK/root-pass1/p2000-root.sqsh" sh "$L/
 LA=$WORK/livi-artifacts
 mkdir -p "$LA/openp2000-app"
 for b in livi-core livi-helperd livi-gst-host openp2000-keys; do cp "$LB/artifacts/openp2000-app/$b" "$LA/openp2000-app/"; done
+# the core's url-video feature (OpenSSL), read from the binary itself: the fork's platform/p2000/build.sh decides it
+# (OPENP2000_CORE_URL_VIDEO, default off for the P2000); nothing in this script sets it
+if strings "$LA/openp2000-app/livi-core" | grep -q '^libssl\.so'; then
+	CORE_URL_VIDEO="on (livi-core links libssl and libcrypto)"
+else
+	CORE_URL_VIDEO="off (livi-core links no libssl or libcrypto)"
+fi
+echo "   core url-video: $CORE_URL_VIDEO"
 cp "$LB/artifacts/openp2000-ui-armv7" "$LA/openp2000-ui-armv7"
 strings "$LA/openp2000-ui-armv7" | grep -qx "$FULL" || strings "$LA/openp2000-ui-armv7" | grep -q "$FULL" || die "the UI binary does not hold the version $FULL"
 [ ! -f "$LB/sysroot/STUBS" ] || echo "   (app sysroot: $(cat "$LB/sysroot/STUBS"))"
@@ -376,8 +387,9 @@ fw() { echo "$(sha "$B/dl/$1")  $1"; }
 	echo "commit date         $(git -C "$REPO" log -1 --format=%cI "$COMMIT") (SOURCE_DATE_EPOCH $EPOCH)"
 	echo "built by            release/build-release.sh"
 	echo "image flags         MCU_READY=1 STATE_FLASH=1 DSP_EQ=1; no access point passphrase (made on each unit);"
-	if [ "$GSTREG" = image ]; then gstdesc="made in the build (GST_REGISTRY=image)"; else gstdesc="made on a unit, sha256 $(sha "$GSTREG")"; fi
-	echo "                    GStreamer registry $gstdesc; wired CarPlay on (LIVI_CP_WIRED=1, release/check-wired.sh)"
+	echo "                    GStreamer registry (GST_REGISTRY=$GSTREG): $(sed -n 's/^gst registry  *//p' "$NO/build-info.txt" | head -n 1)"
+	echo "                    wired CarPlay on (LIVI_CP_WIRED=1, release/check-wired.sh)"
+	echo "                    core url-video: $CORE_URL_VIDEO"
 	echo
 	echo "[LIVI]"
 	echo "upstream            $LIVI_URL $LIVI_COMMIT"

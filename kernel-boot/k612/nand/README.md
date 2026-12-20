@@ -66,6 +66,7 @@ Load order: `mtd.ko`, `nandcore.ko`, `nand.ko`, `ark_nand_ro.ko`.
 | `init_regs` | 0 | 1: write stock's `NAND_CR = 0x006fffff` and `BCH_INT_MASK = 0xf` at probe; 0: keep what the previous kernel left and warn if `NAND_CR` differs |
 | `read_timing` | `5,4` built in, `stock` as a module | `RD_TRP,RD_TREH` for ECC page reads, from `4,3` to `15,15`, or `stock` (= `15,15`); anything else is refused and means stock. Read-only after boot (0444). Used only if `NAND_CR` is exactly `0x006fffff` at probe and the self-check passes; see "Read timing" below. Not on the install-nand command line: the built-in default applies |
 | `read_delay` | `onfi` built in, `stock` as a module | the delay after the read command for ECC page reads at the fast read timing: `onfi` = the chip's ONFI tR + 10 us (35 us for tR 25), only for READID `01 f1 80 1d` with tR 1..25, `rb_poll=0`, `chip_delay_us=65`, and after its own self-check; `stock` = 65 us. Anything else is refused and means stock. See "Read delay" below |
+| `read_burst` | on built in, off as a module | inside a fast ECC page read only: copy the words with `readsl` instead of `readl` per word (no read barrier, a DSB on this kernel, after each of the ~520 words of a page). Same register reads in the same order; checked by the read timing's self-check; ends with the fast timing. See "Word copy" below |
 
 Results: kernel log, and `/sys/kernel/debug/ark_nand_ro/status` (ID, register
 values at probe and now, geometry, `mtd->ecc_stats`, and the driver's own
@@ -209,6 +210,22 @@ read before, with valid ECC. So the delay is shortened only with these guards:
 Expected (estimate): 30 us per ECC page read at the fast timing (311 -> ~281 us, about 10 %):
 ~0.04 s of the root UBI attach (1,376 page reads) plus 30 us per page of whatever the start reads
 from squashfs before CarPlay (research/boot-kernel-next-20261218.md: 0.15-0.4 s in all).
+
+## Word copy
+
+Built and tested offline on 2026-12-20 (host simulator and a target compile only); **not run on
+the unit yet**. `readl` on this kernel (ARMv7, `ARM_DMA_MEM_BUFFERABLE`) is a load followed by
+`dsb sy` (seen in the compiled driver): one full barrier per 32-bit word, about 520 per page. With
+`read_burst` (default built in), a fast ECC page read copies through `readsl` (`__raw_readsl`) and
+issues one barrier after the copy. The controller sees the same register reads, in the same order
+and number (Device memory keeps both); the barrier only orders device reads before later reads of
+DMA buffers, and the driver uses no DMA. The NAND timing itself is `NAND_CR`'s and does not change.
+
+- In force only between the fast timing's set and reset, so the self-check at probe compares the
+  burst copy at the fast timing with the per-word copy at the stock timing, and a fallback ends it.
+  Raw reads, OOB reads, the read-back after a program and every stock read copy word by word.
+- Expected (estimate, not measured): a few to about 15 us per page, the cost of ~520 `dsb` on a
+  Cortex-A5; the debugfs `status` and the `stats` parameter count `burst_pages`.
 
 ## Read timing test
 

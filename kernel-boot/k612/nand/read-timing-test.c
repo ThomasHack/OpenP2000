@@ -40,6 +40,21 @@ typedef uint32_t __le32;
 
 static u32 sim_data_read(const void *reg);
 #define readl(p) sim_data_read(p)
+/* readsl: n words from one register into any buffer, CPU (little-endian) order; rmb: counted */
+static unsigned int sim_rmbs, sim_readsl_calls;
+static void sim_readsl(const void *reg, void *buf, unsigned int n)
+{
+	unsigned char *d = buf;
+
+	sim_readsl_calls++;
+	for (; n; n--, d += 4) {
+		u32 w = sim_data_read(reg);
+
+		memcpy(d, &w, 4);
+	}
+}
+#define readsl(p, d, n) sim_readsl(p, d, n)
+#define rmb() (sim_rmbs++)
 
 #include "rtiming-defs.inc"	/* ARK_PAGE_SIZE, ARK_OOB_SIZE, ARK_NAND_CR_STOCK from the driver */
 #include "rtiming.inc"
@@ -79,6 +94,7 @@ static int sim_rb;			/* the ready bit's model */
 static int sim_reg;			/* the page in the chip's register */
 static int sim_delay_mode;		/* ARK_RD_* in force */
 static unsigned int sim_delay_writes, reads_short, reads_measure, reads_early, sim_delay_broken;
+static unsigned int reads_burst, sim_burst_broken;	/* the word copy */
 static int src0[NPAGES], src1[NPAGES];	/* the page whose content each step copies */
 
 static bool sim_is_fast(void)
@@ -105,6 +121,7 @@ static void sim_reset(u32 cr, unsigned int trp, unsigned int treh)
 	sim_reg = 0;
 	sim_delay_mode = ARK_RD_STOCK;
 	sim_delay_writes = reads_short = reads_measure = reads_early = sim_delay_broken = 0;
+	reads_burst = sim_burst_broken = 0;
 	for (int i = 0; i < NPAGES; i++)
 		src0[i] = src1[i] = i;
 }
@@ -174,6 +191,12 @@ static int ark_rt_hw_read(struct ark_rt *rt, u8 *buf, u8 *oob, int page, struct 
 	u8 tmp[PAGE_ALL];
 
 	memset(r, 0, sizeof(*r));
+	/* burst exactly inside the fast reads asked for (the fast fields written by the block) */
+	if (rt->burst_now != (rt->burst && ark_rt_may_write(rt) && (sim_cr & ARK_CR_RD_MASK) == rt->fast_bits)) {
+		printf("     sim: burst_now %d with fast %d, burst %d\n", rt->burst_now, fast, rt->burst);
+		sim_burst_broken++;
+	}
+	reads_burst += rt->burst_now;
 	if (sim_delay_mode != ARK_RD_STOCK && !fast) {
 		printf("     sim: delay mode %d with the stock read timing\n", sim_delay_mode);
 		sim_delay_broken++;
@@ -285,7 +308,7 @@ static u8 a[PAGE_ALL], b[PAGE_ALL], want[PAGE_ALL] __attribute__((aligned(4)));
 static bool at_rest(void)
 {
 	return (sim_cr & ARK_CR_RD_MASK) == sim_allowed_bits[0] && sim_delay_mode == ARK_RD_STOCK &&
-	       rt.delay_mode == ARK_RD_STOCK && !sim_delay_broken;
+	       rt.delay_mode == ARK_RD_STOCK && !sim_delay_broken && !rt.burst_now && !sim_burst_broken;
 }
 
 static void setup(u32 cr, unsigned int trp, unsigned int treh)
@@ -672,6 +695,83 @@ static void test_words(void)
 		ok = ok && al[i] == (u8)(i % 4 + i / 4);	/* little-endian: word n = n*0x01010101 + 0x03020100 */
 	check(ok, "read words: aligned (word stores) and unaligned (byte stores) give the same bytes, no overrun");
 	check(count, "read words: one register read per word, one more for a partial word");
+
+	/* the burst copy: the same bytes, the same number of register reads, one barrier per copy */
+	ok = count = true;
+	for (k = 0; k < (int)(sizeof(lens) / sizeof(lens[0])); k++) {
+		for (j = 0; j < 4; j++) {
+			unsigned int n_word, n_burst, rmbs;
+
+			memset(al, 0xaa, sizeof(al));
+			memset(un, 0xaa, sizeof(un));
+			data_next = data_reads = 0;
+			ark_read_words(0, al, lens[k]);
+			n_word = data_reads;
+			data_next = data_reads = 0;
+			rmbs = sim_rmbs;
+			ark_read_words_burst(0, un + j, lens[k]);
+			n_burst = data_reads;
+			ok = ok && !memcmp(al, un + j, lens[k]) && un[j + lens[k]] == 0xaa && (j == 0 || un[j - 1] == 0xaa);
+			count = count && n_word == n_burst && sim_rmbs - rmbs == (lens[k] >= 4 ? 1u : 0u);
+		}
+	}
+	check(ok, "burst copy: the same bytes as the per-word copy at every length (2048, 1024, 64, 13, 16, 3, 1, 0) and alignment, no overrun");
+	check(count, "burst copy: the same number of register reads, one barrier after the words");
+	sim_readsl_calls = 0;
+	data_next = 0;
+	ark_read_words_burst(0, al, 13);
+	check(sim_readsl_calls == 1 && data_next == 4 && al[12] == (u8)(3 + 0),
+	      "burst copy: 13 ECC bytes = 3 words by readsl + 1 word for the tail (16 bytes clocked, as stock)");
+}
+
+static void test_burst(void)
+{
+	struct ark_page_res r;
+	bool fell;
+	unsigned int i;
+	int ret;
+
+	setup(ARK_NAND_CR_STOCK, 5, 4);
+	rt.burst = true;
+	selfcheck();
+	check(rt.state == ARK_RT_FAST && reads_burst == 4 && reads_fast == 4,
+	      "burst: the self-check's 4 fast reads use the burst copy, its stock reads do not");
+	check(at_rest() && !rt.burst_now, "burst: off at rest after the self-check");
+	ret = ark_rt_read(&rt, a, NULL, 2000, &r, &fell);
+	check(ret == 0 && !fell && page_ok(2000, a, false) && reads_burst == 5 && rt.burst_pages == 1 && at_rest(),
+	      "burst: an ECC page read at the fast timing copies with burst, off right after");
+	ark_rt_read_stock(&rt, a, NULL, 2001, &r);
+	check(reads_burst == 5 && at_rest(), "burst: the write read-back (stock) never uses it");
+	fault_fast[2002] = F_UNCORR;
+	ret = ark_rt_read(&rt, a, NULL, 2002, &r, &fell);
+	check(fell && ret == 0 && page_ok(2002, a, false) && reads_burst == 6 && at_rest(),
+	      "burst: a failed fast read is read again at stock per word, fallback");
+	for (i = 0; i < 20; i++)
+		ark_rt_read(&rt, a, NULL, 2100 + (int)i, &r, &fell);
+	check(reads_burst == 6 && !rt.burst_now, "burst: ends with the fast timing");
+
+	/* the self-check failing with burst on: stock, no burst after it */
+	setup(ARK_NAND_CR_STOCK, 5, 4);
+	rt.burst = true;
+	fault_fast[64] = F_DATA;
+	selfcheck();
+	ark_rt_read(&rt, a, NULL, 2000, &r, &fell);
+	check(rt.state == ARK_RT_CHECK_FAILED && reads_burst == 2 && at_rest(),
+	      "burst: a failed self-check leaves stock and no burst (2 burst reads were the check's)");
+	/* read_timing=stock or a wrong NAND_CR: burst never in force, even if asked */
+	setup(ARK_NAND_CR_STOCK, 15, 15);
+	rt.burst = true;
+	selfcheck();
+	ark_rt_read(&rt, a, NULL, 2000, &r, &fell);
+	setup(0x00643334, 5, 4);
+	rt.burst = true;
+	selfcheck();
+	ark_rt_read(&rt, a, NULL, 2000, &r, &fell);
+	check(reads_burst == 0 && !sim_burst_broken, "burst: never with read_timing=stock or a NAND_CR that was not stock");
+	/* burst off: the fast timing as before */
+	enable_fast();
+	ark_rt_read(&rt, a, NULL, 2000, &r, &fell);
+	check(reads_burst == 0 && rt.fast_pages == 1 && !rt.burst_pages && at_rest(), "burst off: fast reads copy per word");
 }
 
 /* ---- the read delay ---- */
@@ -966,6 +1066,7 @@ int main(void)
 	test_verify();
 	test_other_fields();
 	test_words();
+	test_burst();
 	test_delay_init();
 	test_delay_enable();
 	test_delay_too_early();

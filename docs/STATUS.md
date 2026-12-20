@@ -29,7 +29,7 @@ a release's notes say otherwise, that exact image has not been run on a car
 | --- | --- | --- |
 | Linux 6.12 kernel and OpenP2000 root installed in the unit's NAND | Confirmed on the car | Boots without a USB stick since 2026-12-06. The original boot loaders, U-Boot environment and user data partition are not written. |
 | Wireless CarPlay | Confirmed on the car | H.264 video decoded by the SoC's hardware decoder (mainline `hantro` driver with an ARK1668 variant) and shown on the 1280x480 panel without a copy. |
-| Cold start to the first CarPlay picture | Confirmed on the car | 29.7 s, measured once on 2026-12-08 as kernel time; U-Boot's own time is not included. The original firmware takes about 30 s in my car, timed by eye, not on the same scale. |
+| Cold start to the first CarPlay picture | Confirmed on the car | About 22-24 s after power-on in 0.6.0 (best runs about 22 s; a second or two of variation with the phone's Bluetooth and Wi-Fi timing), measured on test builds of this code and on the 0.6.0 release candidate. Earlier releases: 29.7 s (0.3.0, kernel time, one measurement), about 28 s (0.5.0). The original firmware takes about 30 s in my car, timed by eye, not on the same scale. |
 | iDrive knob and keys | Confirmed on the car | Turn, tilt, push, Back and the steering wheel buttons drive the UI and CarPlay. The knob reaches CarPlay's on-screen buttons. |
 | Music, Siri and phone calls | Confirmed on the car | Through the car's audio and microphone. Calls and Siri keep the single CPU core close to full load. |
 | Call echo cancellation | Confirmed on the car | The `aecm` profile of [audio/aec3-spa](../audio/aec3-spa/README.md): on a test call the far end heard no echo. |
@@ -68,10 +68,11 @@ a release's notes say otherwise, that exact image has not been run on a car
 
 **Slower, heavier or unreliable today**
 
-- **Start-up is not faster than the original firmware yet.** The first
-  CarPlay picture came 29.7 s after a cold start in one measurement; the
-  original firmware takes about 30 s in my car. The earlier 21 s figure was
-  my optimised version of the original firmware, not the original itself.
+- **Start-up is only moderately faster than the original firmware.** In
+  0.6.0 the first CarPlay picture comes about 22-24 s after power-on on my
+  unit; the original firmware takes about 30 s in my car (timed by eye). The
+  earlier 21 s figure was my optimised version of the original firmware, not
+  the original itself. Music starts a few seconds after the picture.
 - The web interface speaks plain http only: type `http://openp2000.local` or
   `http://192.168.43.1`; `https://` does not connect. The unit's equalizer
   screen shows frequencies set from the web page under its own fixed band

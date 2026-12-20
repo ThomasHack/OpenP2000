@@ -1,9 +1,9 @@
 # The OpenP2000 fork of LIVI as patches
 
-`openp2000-0001` to `openp2000-0019` are the whole OpenP2000 fork of LIVI
+`openp2000-0001` to `openp2000-0104` are the whole OpenP2000 fork of LIVI
 (https://github.com/f-io/LIVI, by Lasse Heitgres and the LIVI authors, GPL-3.0-or-later)
-as nineteen topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
-`git format-patch --zero-commit --no-signature 6f08c8c8` from the fork branch `openp2000/cameras-warmup`; do not edit
+as one hundred and four topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
+`git format-patch --zero-commit --no-signature 6f08c8c8` from the fork branch `openp2000/rc`; do not edit
 them by hand.
 
 ```bash
@@ -32,6 +32,91 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0017 | Fork branch `openp2000/amber-release` (cc09aa10, on 0016, tree `800ff164`; first written as `amber` 5715cd73, then 3fe381dc with only the commit message corrected, tree `ee132531`, which the first 0.4.0-alpha candidate was built from; 9dd7519a adds the About rows fix, the Roboto Light and Medium weights and Roboto Medium body text, which the second candidate was built from; cc09aa10 adds the baked Settings preview emblem): the [Amber rotary interface](../amber-ui-20261216.md): vertical knob menu with a preview on the right, 22 illustrations in `ui/assets/amber` and the mountain landscape `ui/assets/ridge.png`, media with album art, settings with equalizer and preset previews, the reverse view's overlays, short focus motion on the partial repaint path, `OPENP2000_MOTION=0` and `OPENP2000_ACCENT`. Built for ARMv7 and checked in the simulator under QEMU; in release 0.4.0-alpha; the first candidate (3fe381dc) runs on the car, the later fixes are simulator only |
 | 0018 | Fork branch `openp2000/pairing-fixes` (72425e76, on 0017 as `git am` gives it, tree `5d1eb418`): a phone can pair from the screen. The UI shows LIVI's pairing page over any page when core publishes a pairing request (`examples/openp2000/pairing.rs`; knob, push, Back declines, touch; a change of `interaction` alone wakes the controller, `core_link.rs: follows_change`); before it, every request went unanswered and was declined after 10 s. The helper's agent waits 25 s; the reconnect loop leaves a phone with an open request alone and pages a phone that keeps failing less often (30 s doubling to 120 s), a mitigation for the controller that stopped taking connections; Settings > SSH access no longer waits for the output of a program the helper left running ([stock round trip note](../stock-round-trip-20261217.md)). Pairing from the prompt and SSH access confirmed on the car with the release build of c21f102; the over-any-page fix confirmed on the car with the 0.5.0-alpha candidates |
 | 0019 | Fork branch `openp2000/cameras-warmup` (9e5f9dd6, on 0018, tree `3e629185`; first version `openp2000/no-camera-scan` 49a4b2db): `LIVI_CAMERAS=0`, set by `openp2000-carplay`: LIVI's watch for cameras (GStreamer's device monitor and a listing of the video devices every 3 s) is left out. Core still starts the media host at the same moment (`Output::warm_up`): without it, the first 0.5.0 candidate started the host only at the phone's screen SETUP, which got no answer in 4 s (dataPort=0, no picture, the phone dropped the session; seen on the car 2026-12-17). The reverse view does not use it (kernel driver `src/revcam` and the UI's own page). Built and tested offline (450 livi-core and 31 livi-media unit tests). Confirmed on the car with the second 0.5.0 candidate: wireless CarPlay connects after a cold start |
+| 0020 | Fork branch `openp2000/perf-next` (on 0019): the P2000 app build sets `AWS_LC_SYS_NO_JITTER_ENTROPY=1`. aws-lc then seeds only from the kernel (`getrandom`). With its CPU jitter collector, core's first random draw (the key for the phone's pair-verify M1) held the reply 2-8 s on the car. The cost is aws-lc's second entropy source. Measured offline only (`../boot-next-20261218.md`) |
+| 0021 | Fork branch `openp2000/perf-next` (on 0020, tree `092c2b36`): log lines when the Bluetooth profiles are registered and the adapter is powered; the `rfkill` tool runs only for a radio that is soft-blocked or cannot be read. Tested offline |
+| 0022 | Fork branch `openp2000/wave2` (on 0021): the helper waits for a late system bus and a late `org.bluez`, and registers everything again when bluetoothd restarts. With today's start order nothing changes. Tested offline with a real dbus-daemon under qemu |
+| 0023 | The Bonjour publisher and browser wait for Avahi (`-f`), and a keeper restarts the publisher with a backoff. Tested offline |
+| 0024 | Video measurement for the arkfb sink: `[vstats]` lines with frames shown and dropped, rate, longest gap and arrival-to-display times, and one line for the first picture with the uptime. Measurement only. Tested offline |
+| 0025 | Core logs when the media host connected and how long each screen and audio answer took |
+| 0026 | The media host logs its start, GStreamer's start, what happened to the registry and whether a hardware H.264 decoder is registered |
+| 0027 | `OP_PREPARE`: at the CarPlay control connection the host loads the plugins of the first streams. `LIVI_GST_PREPARE=0` turns it off |
+| 0028 | That loading runs on its own thread, so the screen receiver request never waits behind it |
+| 0029 | UI: per-frame log behind `OPENP2000_FRAME_LOG`, CPU time and page faults in the start-up trace |
+| 0030 | UI link order (`platform/p2000/ui-link-order.ld`, tree `d8194af2`): the code run up to the first frame is linked together, so about half as much is read from NAND before it. Frames are byte-identical to 0.5.0's. Measured offline only (`../ui-first-frame-20261218.md`) |
+| 0031 | The media host starts that plugin loading itself, right after it connects to core. On the car (speedtest2) loading from the control connection took 3.5 s and overlapped the receiver requests; the media audio stream got no answer within 4 s |
+| 0032 | The media host logs each audio stream's answer: ports, time to answer, time the output took |
+| 0033 | Audio outputs are built and started on their own thread; the ports are answered within about 0.25 s, never before both sockets are bound, and packets that arrive meanwhile are held (newest 64) and played first. On the car the first AAC output's start blocked the host's loop for about 5 s (`../audio-answer-20261218.md`). Tested offline |
+| 0034 | The link-local address of the access point is read with `getifaddrs` on Linux instead of starting `ip`; a line with the time the lookup took |
+| 0035 | `[core] up` and `[helperd] up` lines with the uptime at the start of both programs |
+| 0036 | The `/info` configuration is rebuilt when the control connection is accepted and the first `/info` waits for that; not cached across connections (the access point's state is not watched) |
+| 0037 | The MFi certificate is kept in memory after its first valid read; the chip still signs every time |
+| 0038 | `[vstats]` stamps each picture at its input, before decoding: new fields at the end of each summary (decode times, input gaps, stalls) |
+| 0039 | One `[gst_video] start:` line per step from the pipeline's build to the first decoded picture, with free contiguous memory. Measurement only |
+| 0040 | Failed pages are logged, rate-limited (the first and every 15th), timeouts included |
+| 0041 | A watch on the Wi-Fi leg after `CarPlayStartSession` over Bluetooth: no session after 15 s, the start is sent once more |
+| 0042 | The watch's second window is 60 s; then only the iAP2 link is given up, never for a phone core does not list for reconnecting, never during a call. `LIVI_BT_START_WINDOW_S`, `LIVI_BT_START_DROP_S` (0: off / never give up). Tested offline; the wiring into `run_bluetooth` not end to end |
+| 0043 | An audio stream's ports are bound before its output is waited for |
+| 0044 | The media host stamps each step of an audio stream's answer |
+| 0045 | Core stamps the answer (read, matched, resumed) and, for a long wait, what it cost (CPU, faults, run-queue wait) |
+| 0046 | `LIVI_AUDIO_PREWARM_DELAY_MS` holds the audio prewarms back (unset: unchanged) |
+| 0047 | The media host logs the caps appsrc really carries (CarPlay: avc, au, codec_data) |
+| 0048 | The media host logs the phone's SPS facts |
+| 0049 | Video traces: which element holds a picture, three more start steps |
+| 0050 | `LIVI_H264_COMPLIANCE` sets the decoder's output mode (unset: unchanged; not tried on the decoder) |
+| 0051 | SPS rewriter: `max_dec_frame_buffering` raised bit-exactly (avcC and in-band), refused for anything unexpected |
+| 0052 | The player raises the DPB by `LIVI_H264_DPB_EXTRA` (default 1; 0: off) so GStreamer's decoder outputs each picture at once. Proven against libgstcodecs 1.26.2 with a fake decoder; not on the hardware decoder |
+| 0053 | A media audio stream is answered at once (`LIVI_AUDIO_ANSWER_FIRST`) and holds 4 s (`LIVI_AUDIO_HOLD_MS`), the newest 1 s played (`LIVI_AUDIO_HOLD_PLAY_MS`) |
+| 0054 | A media audio output waits for the video's first picture (`LIVI_AUDIO_DEFER_MS`, 1500) and for the audio server's socket; one retry |
+| 0055 | The preload loads the screen's video elements first |
+| 0056 | The first decoded picture is counted by a probe, read through `first_pictures()` |
+| 0057 | The preload loads the configured AAC decoder, not a fixed `faad` |
+| 0058 | The helper starts the Bluetooth adapter first, on its own task (`LIVI_BT_ADAPTER_FIRST`, default on) |
+| 0059 | The audio preload yields to a starting video (`LIVI_GST_PREPARE_YIELD_MS`, 3000; `LIVI_GST_PREPARE_NICE`, 10); the AAC decoder loads first of the audio part |
+| 0060 | Audio prewarms wait for a calm video, one at a time (`LIVI_AUDIO_PREWARM_CALM_MS`, 3000; `LIVI_AUDIO_PREWARM_GAP_MS`, 2000) |
+| 0061 | The first three clock sync requests go out 100 ms apart (`LIVI_TIMESYNC_FAST_FIRST`, default on) |
+| 0062 | The audio preload runs at normal priority, never holds up the video start or an audio build, and keeps `avdec_aac` until the picture is up |
+| 0063 | The screen asks the phone for a keyframe after the first picture when the video is behind (`LIVI_VIDEO_CATCHUP`, default on) |
+| 0064 | The helper's start priority (`LIVI_HELPER_START_NICE`, unset: -5; 0: off) and timing lines for its start steps |
+| 0065 | A knob step repaints only the two rows it moves between; no highlight or chevron animation |
+| 0066 | Knob steps that already wait are applied before one frame is drawn |
+| 0067 | The partial-repaint frame fingerprint samples every eighth pixel |
+| 0068 | The video catch-up asks only on a real queue (`LIVI_VIDEO_CATCHUP_QUEUED` 15, `_LATE_MS` 250, `_PERSIST_MS` 500) and gives the ask up in time |
+| 0069 | The catch-up's keyframe ask carries the host's clock and each hop logs how long it took |
+| 0070 | The screen's started reply waits for the first decoded picture (`LIVI_VIDEO_STARTED_ON_PICTURE`, default on; 1.5 s at most) |
+| 0071 | Each picture's times in a stream's first five seconds (`LIVI_VIDEO_START_TRACE`, default on) |
+| 0072 | The connecting spinner follows the clock; the overlay is hidden in one frame when the projection opens |
+| 0073 | The catch-up asks only for a queue that is not draining, and not in the first 5 s (`LIVI_VIDEO_CATCHUP_SETTLE_MS`) |
+| 0074 | A media audio output's build waits for the video start's queue to drain (`LIVI_AUDIO_SETTLE`, default on) |
+| 0075 | Core reports stalls of its runtime and what its threads did (`LIVI_STALL_PROBE`, default on) |
+| 0076 | Core names a handler that holds its loop for 200 ms or more |
+| 0077 | "Screen started" says how long each hop to core took |
+| 0078 | The UI uncovers the first picture at the host's mark, not core's word (`LIVI_PICTURE_MARK`, default on) |
+| 0079 | The frame log names a late or slow loop pass and a long quiet |
+| 0080 | The `--core` loop builds no status and writes no state.json per frame |
+| 0081 | The connecting spinner is one picture a step |
+| 0082 | The flip to the phone's picture draws no full-screen frame |
+| 0083 | The helper pages the last session's phone first, and no device during a session |
+| 0084 | Core leaves a config that only lacks default settings alone, and times its start |
+| 0085 | Core names the spawned task its runtime is busy with (task-level poll probe, `crate::spawn`) |
+| 0086 | CarPlay pairing and auth-setup steps say how long they took |
+| 0087 | UI: the host's picture first, the album cover decoded off the loop thread |
+| 0088 | Media host: the preload stays paused until the output is built |
+| 0089 | CarPlay control and the media host socket on their own threads (`livi_base::lane`, `LIVI_LANES=0` turns it off) |
+| 0090 | Less work per state change in core (fewer publishes and file writes) |
+| 0091 | Core does not start what the P2000 does not use (`LIVI_CAR_BRIDGE`, `LIVI_CP_RADIO`, `LIVI_WIFI_OPTIONS`) |
+| 0092 | The stall probe shows CPU time beside wall time |
+| 0093 | `LIVI_AUDIO_SINK`: `pipewiresink` as an opt-in sink for music; `OPENP2000_CORE_URL_VIDEO=0` builds core without OpenSSL (`platform/p2000/build.sh`) |
+| 0094 | Drop the task poll tracer (plain `tokio::spawn` again) |
+| 0095 | Drop the `[core] slow:` handler timing lines |
+| 0096 | Drop core's runtime stall probe |
+| 0097 | Drop the hop times from "screen started" |
+| 0098 | Video start and hold traces off unless asked for |
+| 0099 | Core's start-up step lines only with `LIVI_START_STEPS=1` |
+| 0100 | The helper's start priority is off by default |
+| 0101 | A 1000 ms audio settle cap in the P2000 host build |
+| 0102 | Music through `pipewiresink` by default in the P2000 build |
+| 0103 | The P2000 build makes core without url-video (no OpenSSL) by default; `OPENP2000_CORE_URL_VIDEO=1` builds it with |
+| 0104 | Core asks bluetoothd for the adapter address once, not per refresh |
 
 Patches 0001 through 0016 correspond to the fork branch `openp2000/main-pr` (2026-12-16): the branches named above with the author address of 0009 and 0010 set to the GitHub noreply address; same tree (`c5396452`).
 

@@ -1,0 +1,2154 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 12:18:03 +1100
+Subject: [PATCH 094/104] OpenP2000: drop the task poll tracer (plain
+ tokio::spawn again)
+
+Reverts "core names the spawned task its runtime is busy with"
+(12785729) together with the two commits layered on it: "stall probe
+shows CPU time beside wall time" (babc1461) and "CarPlay pairing and
+auth-setup steps say what they took" (3b12cc37), whose step clock lived
+in the same livi_base::poll_probe module.
+
+The speedtest13 finding it was for is done (the stalls were CPU
+saturation of the one core), so the release candidate does not carry
+it. Every spawn site in livi-core and livi-cp is tokio::spawn again and
+livi_base::poll_probe is gone. Code that came after the tracer keeps
+working with plain spawns: the lanes (livi_base::lane::spawn no longer
+wraps the task), the state-file writers, the device-list save, the
+unused-task switches and the CarPlay control connection's lane hand-off.
+No timing-relevant behaviour changes: lanes, publish coalescing, the
+picture mark and the preload order are untouched.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Signed-off-by: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
+---
+ native/crates/livi-base/src/lane.rs           |   6 +-
+ native/crates/livi-base/src/lib.rs            |   2 -
+ native/crates/livi-base/src/poll_probe.rs     | 475 ------------------
+ native/crates/livi-core/src/audio/spectrum.rs |   2 +-
+ .../livi-core/src/audio/system_volume.rs      |   2 +-
+ .../src/audio/system_volume/pactl.rs          |   2 +-
+ native/crates/livi-core/src/cd/mod.rs         |   2 +-
+ native/crates/livi-core/src/devices.rs        |   4 +-
+ .../crates/livi-core/src/files/state_files.rs |   8 +-
+ native/crates/livi-core/src/gnss.rs           |   4 +-
+ native/crates/livi-core/src/helper.rs         |   2 +-
+ native/crates/livi-core/src/lib.rs            |  34 +-
+ native/crates/livi-core/src/pairing.rs        |   2 +-
+ .../livi-core/src/projection/airplay.rs       |   4 +-
+ .../livi-core/src/projection/android_auto.rs  |  12 +-
+ .../livi-core/src/projection/carplay.rs       |   4 +-
+ .../livi-core/src/projection/cluster.rs       |   2 +-
+ native/crates/livi-core/src/projection/cp.rs  |   2 +-
+ .../crates/livi-core/src/projection/input.rs  |   4 +-
+ .../livi-core/src/projection/sessions.rs      |   8 +-
+ .../crates/livi-core/src/projection/state.rs  |   2 +-
+ native/crates/livi-core/src/server.rs         |  10 +-
+ native/crates/livi-core/src/services.rs       |  64 +--
+ native/crates/livi-core/src/stall_probe.rs    | 161 +-----
+ .../crates/livi-core/src/system/host_setup.rs |   2 +-
+ native/crates/livi-core/src/ui.rs             |   2 +-
+ native/crates/livi-core/src/update.rs         |   2 +-
+ .../livi-core/src/vehicle/cp_telemetry.rs     |   6 +-
+ .../crates/livi-core/src/vehicle/telemetry.rs |   6 +-
+ native/crates/livi-cp/src/airplay.rs          |   6 +-
+ native/crates/livi-cp/src/airplay/buffered.rs |   2 +-
+ native/crates/livi-cp/src/airplay/ptp.rs      |   4 +-
+ native/crates/livi-cp/src/helper_sock.rs      |   4 +-
+ native/crates/livi-cp/src/hls_gateway.rs      |  10 +-
+ native/crates/livi-cp/src/iap_tunnel.rs       |   8 +-
+ native/crates/livi-cp/src/keep_alive.rs       |   2 +-
+ native/crates/livi-cp/src/lib.rs              |  14 -
+ native/crates/livi-cp/src/manager.rs          |  21 +-
+ native/crates/livi-cp/src/stack/control.rs    |  64 +--
+ native/crates/livi-cp/src/stack/video.rs      |   2 +-
+ native/crates/livi-cp/src/timing_sync.rs      |   4 +-
+ .../crates/livi-cp/src/video_proxy/tunnel.rs  |   4 +-
+ 42 files changed, 142 insertions(+), 839 deletions(-)
+ delete mode 100644 native/crates/livi-base/src/poll_probe.rs
+
+diff --git a/native/crates/livi-base/src/lane.rs b/native/crates/livi-base/src/lane.rs
+index 17beca86..1df15f2f 100644
+--- a/native/crates/livi-base/src/lane.rs
++++ b/native/crates/livi-base/src/lane.rs
+@@ -19,7 +19,6 @@
+ //! and sockets, or with the process.
+ 
+ use std::future::Future;
+-use std::panic::Location;
+ use std::sync::{Mutex, OnceLock};
+ 
+ use tokio::runtime::Handle;
+@@ -85,15 +84,12 @@ pub fn start(name: &str) -> std::io::Result<Handle> {
+     Ok(handle)
+ }
+ 
+-/// Spawns `task` on the lane `name` (traced for core's stall probe by the caller's site), or on
+-/// the caller's runtime when lanes are off.
+-#[track_caller]
++/// Spawns `task` on the lane `name`, or on the caller's runtime when lanes are off.
+ pub fn spawn<F>(name: &'static str, task: F) -> JoinHandle<F::Output>
+ where
+     F: Future + Send + 'static,
+     F::Output: Send + 'static,
+ {
+-    let task = crate::poll_probe::traced(Location::caller(), task);
+     match handle(name) {
+         Some(lane) => lane.spawn(task),
+         None => tokio::spawn(task),
+diff --git a/native/crates/livi-base/src/lib.rs b/native/crates/livi-base/src/lib.rs
+index 713080f7..82dfcd17 100644
+--- a/native/crates/livi-base/src/lib.rs
++++ b/native/crates/livi-base/src/lib.rs
+@@ -12,8 +12,6 @@ pub mod hex;
+ pub mod lane;
+ pub mod lfwb;
+ pub mod num;
+-// OpenP2000: which spawned task a runtime worker is polling
+-pub mod poll_probe;
+ pub mod run;
+ pub mod sys;
+ pub mod time;
+diff --git a/native/crates/livi-base/src/poll_probe.rs b/native/crates/livi-base/src/poll_probe.rs
+deleted file mode 100644
+index e6739694..00000000
+--- a/native/crates/livi-base/src/poll_probe.rs
++++ /dev/null
+@@ -1,475 +0,0 @@
+-// SPDX-FileCopyrightText: 2026 Yoni Gozman
+-// SPDX-License-Identifier: GPL-3.0-or-later
+-// Additional terms: see NOTICE
+-
+-//! OpenP2000: which spawned task a runtime worker is polling, and how much each spawn site's
+-//! tasks ran.
+-//!
+-//! On the car (speedtest12, 2026-12-19) core's tokio runtime missed its 100 ms tick for 2-5 s
+-//! after the CarPlay video started, both workers running and burning CPU, and no handler line
+-//! named the code. [`traced`] wraps a spawned future: each poll stores the task's spawn site
+-//! (`crate/file.rs:line`) in a slot of the polling thread, adds its time to the site's sums, and
+-//! a single poll of [`LONG`] or more prints `[core] long poll: <site> ran N ms without
+-//! yielding`. [`polling`] and [`sites`] let a watching thread say what a quiet runtime was
+-//! doing. Off (the default, and with `LIVI_STALL_PROBE=0` in core) a traced future costs one
+-//! branch per poll.
+-
+-use std::cell::Cell;
+-use std::future::Future;
+-use std::panic::Location;
+-use std::pin::Pin;
+-use std::ptr;
+-use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, Ordering};
+-use std::sync::{Mutex, OnceLock};
+-use std::task::{Context, Poll};
+-use std::time::Instant;
+-
+-/// A single poll this long gets a `[core] long poll:` line.
+-pub const LONG_MS: u64 = 200;
+-/// Threads that can show what they poll; more are counted in the sums only.
+-const SLOTS: usize = 32;
+-
+-static ENABLED: AtomicBool = AtomicBool::new(false);
+-static CPU: AtomicBool = AtomicBool::new(false);
+-
+-/// Turns the probe on for futures wrapped from now on.
+-pub fn enable() {
+-    ENABLED.store(true, Ordering::Relaxed);
+-}
+-
+-pub fn enabled() -> bool {
+-    ENABLED.load(Ordering::Relaxed)
+-}
+-
+-/// OpenP2000: a long poll's line also gives the thread CPU time it used (`(thread cpu M ms)`),
+-/// so wall time and CPU time are side by side; costs one clock read per outermost poll.
+-pub fn enable_cpu() {
+-    CPU.store(true, Ordering::Relaxed);
+-}
+-
+-/// One spawn site and what its tasks ran so far.
+-pub struct Site {
+-    name: String,
+-    busy_us: AtomicU64,
+-    polls: AtomicU64,
+-    longest_us: AtomicU64,
+-}
+-
+-static SITES: Mutex<Vec<(&'static str, u32, &'static Site)>> = Mutex::new(Vec::new());
+-
+-fn site(at: &'static Location<'static>) -> &'static Site {
+-    let mut sites = SITES.lock().unwrap_or_else(|e| e.into_inner());
+-    if let Some((_, _, s)) = sites
+-        .iter()
+-        .find(|(file, line, _)| *line == at.line() && *file == at.file())
+-    {
+-        return s;
+-    }
+-    let s: &'static Site = Box::leak(Box::new(Site {
+-        name: site_name(at.file(), at.line()),
+-        busy_us: AtomicU64::new(0),
+-        polls: AtomicU64::new(0),
+-        longest_us: AtomicU64::new(0),
+-    }));
+-    sites.push((at.file(), at.line(), s));
+-    s
+-}
+-
+-/// `crates/livi-cp/src/stack.rs` line 368 gives `livi-cp/stack.rs:368`.
+-pub fn site_name(file: &str, line: u32) -> String {
+-    let file = file.replace('\\', "/");
+-    let short = file
+-        .rsplit_once("crates/")
+-        .map_or(file.as_str(), |(_, s)| s);
+-    format!("{}:{line}", short.replacen("/src/", "/", 1))
+-}
+-
+-/// What one thread is polling.
+-struct Slot {
+-    tid: AtomicU32,
+-    site: AtomicPtr<Site>,
+-    since_us: AtomicU64,
+-}
+-
+-#[allow(clippy::declare_interior_mutable_const)]
+-const FREE: Slot = Slot {
+-    tid: AtomicU32::new(0),
+-    site: AtomicPtr::new(ptr::null_mut()),
+-    since_us: AtomicU64::new(0),
+-};
+-static NOW: [Slot; SLOTS] = [FREE; SLOTS];
+-
+-thread_local! {
+-    static MINE: Cell<Option<Option<usize>>> = const { Cell::new(None) };
+-    /// Time spent in traced polls nested in the current one (a traced future polled by another).
+-    static NESTED_US: Cell<u64> = const { Cell::new(0) };
+-    /// How many traced polls the thread is inside.
+-    static DEPTH: Cell<u32> = const { Cell::new(0) };
+-}
+-
+-/// Leaves one traced poll's depth, also when the poll panics.
+-struct Depth(u32);
+-
+-impl Depth {
+-    fn enter() -> Self {
+-        Self(DEPTH.with(|d| d.replace(d.get() + 1)))
+-    }
+-}
+-
+-impl Drop for Depth {
+-    fn drop(&mut self) {
+-        DEPTH.with(|d| d.set(self.0));
+-    }
+-}
+-
+-fn my_slot() -> Option<&'static Slot> {
+-    let index = MINE.with(|mine| {
+-        if let Some(index) = mine.get() {
+-            return index;
+-        }
+-        let tid = thread_id();
+-        let index = NOW.iter().position(|s| {
+-            s.tid
+-                .compare_exchange(0, tid, Ordering::Relaxed, Ordering::Relaxed)
+-                .is_ok()
+-        });
+-        mine.set(Some(index));
+-        index
+-    });
+-    index.map(|i| &NOW[i])
+-}
+-
+-fn thread_id() -> u32 {
+-    #[cfg(any(target_os = "linux", target_os = "android"))]
+-    {
+-        // SAFETY: gettid has no preconditions.
+-        let tid = unsafe { libc::syscall(libc::SYS_gettid) };
+-        u32::try_from(tid).unwrap_or(u32::MAX).max(1)
+-    }
+-    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+-    {
+-        static NEXT: AtomicU32 = AtomicU32::new(1);
+-        NEXT.fetch_add(1, Ordering::Relaxed)
+-    }
+-}
+-
+-fn epoch() -> Instant {
+-    static EPOCH: OnceLock<Instant> = OnceLock::new();
+-    *EPOCH.get_or_init(Instant::now)
+-}
+-
+-fn now_us() -> u64 {
+-    epoch().elapsed().as_micros() as u64
+-}
+-
+-/// A future whose polls are counted for its spawn site.
+-pub struct Traced<F> {
+-    site: Option<&'static Site>,
+-    inner: Pin<Box<F>>,
+-}
+-
+-/// Wraps `task` for the site `at` (`Location::caller()` of a `#[track_caller]` spawn). With
+-/// the probe off it is polled as it is.
+-pub fn traced<F: Future>(at: &'static Location<'static>, task: F) -> Traced<F> {
+-    Traced {
+-        site: enabled().then(|| site(at)),
+-        inner: Box::pin(task),
+-    }
+-}
+-
+-impl<F: Future> Future for Traced<F> {
+-    type Output = F::Output;
+-
+-    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<F::Output> {
+-        let this = self.get_mut();
+-        let Some(site) = this.site else {
+-            return this.inner.as_mut().poll(cx);
+-        };
+-        let began = Instant::now();
+-        let slot = my_slot();
+-        let outer = slot.map(|s| {
+-            let at = began.saturating_duration_since(epoch()).as_micros() as u64;
+-            (
+-                s.site
+-                    .swap(ptr::from_ref(site).cast_mut(), Ordering::Relaxed),
+-                s.since_us.swap(at, Ordering::Relaxed),
+-            )
+-        });
+-        let nested_before = NESTED_US.with(|n| n.replace(0));
+-        let depth = Depth::enter();
+-        let cpu_before = (depth.0 == 0 && CPU.load(Ordering::Relaxed))
+-            .then(thread_cpu_ns)
+-            .flatten();
+-        let out = this.inner.as_mut().poll(cx);
+-        drop(depth);
+-        let took = began.elapsed().as_micros() as u64;
+-        let own = took.saturating_sub(NESTED_US.with(Cell::get));
+-        NESTED_US.with(|n| n.set(nested_before + took));
+-        if let (Some(s), Some((before, since))) = (slot, outer) {
+-            s.site.store(before, Ordering::Relaxed);
+-            s.since_us.store(since, Ordering::Relaxed);
+-        }
+-        site.busy_us.fetch_add(own, Ordering::Relaxed);
+-        site.polls.fetch_add(1, Ordering::Relaxed);
+-        site.longest_us.fetch_max(own, Ordering::Relaxed);
+-        if took / 1000 >= LONG_MS {
+-            let cpu_ms = cpu_before
+-                .zip(thread_cpu_ns())
+-                .map(|(a, b)| b.saturating_sub(a) / 1_000_000);
+-            if let Some(line) = long_line(&site.name, took / 1000, cpu_ms) {
+-                println!("{line}");
+-            }
+-        }
+-        out
+-    }
+-}
+-
+-fn long_line(name: &str, ms: u64, cpu_ms: Option<u64>) -> Option<String> {
+-    let cpu = cpu_ms.map_or_else(String::new, |c| format!(" (thread cpu {c} ms)"));
+-    (ms >= LONG_MS).then(|| format!("[core] long poll: {name} ran {ms} ms{cpu} without yielding"))
+-}
+-
+-/// What a spawn site's tasks ran so far; `longest_ms` is the longest single poll since the
+-/// previous [`sites`] call.
+-#[derive(Debug, Clone, PartialEq)]
+-pub struct SiteStats {
+-    pub name: String,
+-    pub busy_us: u64,
+-    pub polls: u64,
+-    pub longest_us: u64,
+-}
+-
+-/// Every traced spawn site's sums (one reader: the longest poll is reset on each call).
+-pub fn sites() -> Vec<SiteStats> {
+-    let sites = SITES.lock().unwrap_or_else(|e| e.into_inner());
+-    sites
+-        .iter()
+-        .map(|(_, _, s)| SiteStats {
+-            name: s.name.clone(),
+-            busy_us: s.busy_us.load(Ordering::Relaxed),
+-            polls: s.polls.load(Ordering::Relaxed),
+-            longest_us: s.longest_us.swap(0, Ordering::Relaxed),
+-        })
+-        .collect()
+-}
+-
+-/// A thread in the middle of a traced poll.
+-#[derive(Debug, Clone, PartialEq)]
+-pub struct Polling {
+-    pub tid: u32,
+-    pub name: String,
+-    pub for_ms: u64,
+-}
+-
+-/// The threads now inside a traced poll, and since when.
+-pub fn polling() -> Vec<Polling> {
+-    let now = now_us();
+-    NOW.iter()
+-        .filter_map(|s| {
+-            let tid = s.tid.load(Ordering::Relaxed);
+-            let site = s.site.load(Ordering::Relaxed);
+-            if tid == 0 || site.is_null() {
+-                return None;
+-            }
+-            let since = s.since_us.load(Ordering::Relaxed);
+-            // SAFETY: slots only hold pointers to leaked, never freed `Site`s.
+-            let name = unsafe { &*site }.name.clone();
+-            Some(Polling {
+-                tid,
+-                name,
+-                for_ms: now.saturating_sub(since) / 1000,
+-            })
+-        })
+-        .collect()
+-}
+-
+-/// The wall and thread CPU time of a synchronous step (a handshake's cryptography), for a
+-/// `took N ms (thread cpu M ms)` line while the probe is on.
+-pub struct StepClock {
+-    began: Instant,
+-    cpu_ns: Option<u64>,
+-}
+-
+-impl StepClock {
+-    /// A clock, if the probe is on.
+-    pub fn start() -> Option<Self> {
+-        enabled().then(|| Self {
+-            began: Instant::now(),
+-            cpu_ns: thread_cpu_ns(),
+-        })
+-    }
+-
+-    /// `<what> took N ms`, for a step that awaited (its thread's CPU says nothing then).
+-    pub fn wall_line(&self, what: &str) -> String {
+-        format!("{what} took {} ms", self.began.elapsed().as_millis())
+-    }
+-
+-    /// `<what> took N ms (thread cpu M ms)`; call it on the thread that ran the step.
+-    pub fn line(&self, what: &str) -> String {
+-        let ms = self.began.elapsed().as_millis();
+-        match (self.cpu_ns, thread_cpu_ns()) {
+-            (Some(a), Some(b)) => format!(
+-                "{what} took {ms} ms (thread cpu {} ms)",
+-                b.saturating_sub(a) / 1_000_000
+-            ),
+-            _ => format!("{what} took {ms} ms"),
+-        }
+-    }
+-}
+-
+-fn thread_cpu_ns() -> Option<u64> {
+-    let mut ts = libc::timespec {
+-        tv_sec: 0,
+-        tv_nsec: 0,
+-    };
+-    // SAFETY: clock_gettime only writes the timespec it is given.
+-    if unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) } != 0 {
+-        return None;
+-    }
+-    Some(u64::try_from(ts.tv_sec).ok()? * 1_000_000_000 + u64::try_from(ts.tv_nsec).ok()?)
+-}
+-
+-#[cfg(test)]
+-mod tests {
+-    use super::*;
+-    use std::task::Waker;
+-
+-    fn poll_once<F: Future>(f: &mut Traced<F>) -> Poll<F::Output> {
+-        Pin::new(f).poll(&mut Context::from_waker(Waker::noop()))
+-    }
+-
+-    #[test]
+-    fn a_step_clock_counts_the_threads_cpu_and_not_its_sleep() {
+-        enable();
+-        let clock = StepClock::start().unwrap();
+-        std::thread::sleep(std::time::Duration::from_millis(30));
+-        let spin = Instant::now();
+-        let mut x = 0u64;
+-        while spin.elapsed() < std::time::Duration::from_millis(30) {
+-            x = std::hint::black_box(x.wrapping_mul(31).wrapping_add(7));
+-        }
+-        let line = clock.line("[cp] pair-verify M1->M2");
+-        let num = |key: &str| -> u64 {
+-            let at = line.find(key).unwrap() + key.len();
+-            line[at..].split(' ').next().unwrap().parse().unwrap()
+-        };
+-        assert!(line.starts_with("[cp] pair-verify M1->M2 took "), "{line}");
+-        assert!(num(" took ") >= 60, "{line}");
+-        let cpu = num("(thread cpu ");
+-        assert!((20..55).contains(&cpu), "{line}");
+-    }
+-
+-    #[test]
+-    fn a_site_is_named_by_its_crate_file_and_line() {
+-        assert_eq!(
+-            site_name("crates/livi-cp/src/stack.rs", 368),
+-            "livi-cp/stack.rs:368"
+-        );
+-        assert_eq!(
+-            site_name("native/crates/livi-core/src/projection/cp.rs", 7),
+-            "livi-core/projection/cp.rs:7"
+-        );
+-        assert_eq!(site_name("src/main.rs", 3), "src/main.rs:3");
+-    }
+-
+-    #[test]
+-    fn a_long_poll_is_named_and_a_short_one_is_not() {
+-        assert_eq!(long_line("livi-cp/stack.rs:368", 199, None), None);
+-        assert_eq!(
+-            long_line("livi-cp/stack.rs:368", 250, None).as_deref(),
+-            Some("[core] long poll: livi-cp/stack.rs:368 ran 250 ms without yielding")
+-        );
+-        assert_eq!(
+-            long_line("livi-cp/stack.rs:368", 250, Some(31)).as_deref(),
+-            Some("[core] long poll: livi-cp/stack.rs:368 ran 250 ms (thread cpu 31 ms) without yielding")
+-        );
+-    }
+-
+-    #[test]
+-    fn polls_are_counted_and_the_poller_is_shown_while_it_polls() {
+-        enable();
+-        let at = Location::caller();
+-        let name = site_name(at.file(), at.line());
+-        let mut seen = None;
+-        let mut f = traced(
+-            at,
+-            std::future::poll_fn(|_| {
+-                if seen.is_none() {
+-                    std::thread::sleep(std::time::Duration::from_millis(15));
+-                    seen = Some(polling());
+-                    return Poll::Pending;
+-                }
+-                Poll::Ready(7)
+-            }),
+-        );
+-        assert!(poll_once(&mut f).is_pending());
+-        assert_eq!(poll_once(&mut f), Poll::Ready(7));
+-        drop(f);
+-        let during = seen.unwrap();
+-        let me = during
+-            .iter()
+-            .find(|p| p.name == name)
+-            .expect("shown while polling");
+-        assert!(me.tid > 0);
+-        assert!(
+-            polling().iter().all(|p| p.name != name),
+-            "not shown once the poll returned"
+-        );
+-        let stats = sites().into_iter().find(|s| s.name == name).unwrap();
+-        assert_eq!(stats.polls, 2);
+-        assert!(stats.busy_us >= 15_000, "{stats:?}");
+-        assert!(stats.longest_us >= 15_000, "{stats:?}");
+-        let again = sites().into_iter().find(|s| s.name == name).unwrap();
+-        assert_eq!(again.longest_us, 0, "the longest poll is reset when read");
+-    }
+-
+-    #[test]
+-    fn only_the_outermost_poll_reads_the_cpu_clock_and_a_panic_leaves_no_depth() {
+-        enable();
+-        enable_cpu();
+-        let at: &'static Location<'static> = Location::caller();
+-        let mut inner = traced(at, async { DEPTH.with(Cell::get) });
+-        let mut outer = traced(
+-            at,
+-            std::future::poll_fn(move |cx| {
+-                let depth = DEPTH.with(Cell::get);
+-                let Poll::Ready(inner) = Pin::new(&mut inner).poll(cx) else {
+-                    return Poll::Pending;
+-                };
+-                Poll::Ready((depth, inner))
+-            }),
+-        );
+-        assert_eq!(poll_once(&mut outer), Poll::Ready((1, 2)));
+-        assert_eq!(DEPTH.with(Cell::get), 0);
+-        let mut panics = traced(at, async { panic!("in a poll") });
+-        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+-            let _ = poll_once(&mut panics);
+-        }));
+-        assert!(caught.is_err());
+-        assert_eq!(DEPTH.with(Cell::get), 0);
+-    }
+-
+-    #[test]
+-    fn a_nested_traced_poll_is_not_counted_twice() {
+-        enable();
+-        let inner_at: &'static Location<'static> = Location::caller();
+-        let outer_at: &'static Location<'static> = Location::caller();
+-        let inner_name = site_name(inner_at.file(), inner_at.line());
+-        let outer_name = site_name(outer_at.file(), outer_at.line());
+-        let mut inner = traced(inner_at, async {
+-            std::thread::sleep(std::time::Duration::from_millis(20));
+-        });
+-        let mut outer = traced(
+-            outer_at,
+-            std::future::poll_fn(move |cx| {
+-                let _ = Pin::new(&mut inner).poll(cx);
+-                Poll::Ready(())
+-            }),
+-        );
+-        assert!(poll_once(&mut outer).is_ready());
+-        let all = sites();
+-        let get = |n: &str| all.iter().find(|s| s.name == n).unwrap().busy_us;
+-        assert!(get(&inner_name) >= 20_000);
+-        assert!(get(&outer_name) < 10_000, "outer {}", get(&outer_name));
+-    }
+-}
+diff --git a/native/crates/livi-core/src/audio/spectrum.rs b/native/crates/livi-core/src/audio/spectrum.rs
+index 2dc120ea..aecaaeb9 100644
+--- a/native/crates/livi-core/src/audio/spectrum.rs
++++ b/native/crates/livi-core/src/audio/spectrum.rs
+@@ -219,7 +219,7 @@ mod tests {
+         let gst = Output::new(sock.clone());
+         let feed = Feed::new();
+         let (_state_tx, state_rx) = watch::channel(state(50));
+-        crate::spawn(follow(gst.clone(), feed.clone(), state_rx));
++        tokio::spawn(follow(gst.clone(), feed.clone(), state_rx));
+ 
+         let mut first = feed.watch();
+         let second = feed.watch();
+diff --git a/native/crates/livi-core/src/audio/system_volume.rs b/native/crates/livi-core/src/audio/system_volume.rs
+index 6a3038ac..f755fd01 100644
+--- a/native/crates/livi-core/src/audio/system_volume.rs
++++ b/native/crates/livi-core/src/audio/system_volume.rs
+@@ -102,7 +102,7 @@ mod output {
+     }
+ 
+     pub fn watch(tx: mpsc::UnboundedSender<OutputEvent>) -> Watch {
+-        Watch(crate::spawn(async move {
++        Watch(tokio::spawn(async move {
+             let mut last: Option<f64> = None;
+             let mut tick = tokio::time::interval(std::time::Duration::from_millis(200));
+             loop {
+diff --git a/native/crates/livi-core/src/audio/system_volume/pactl.rs b/native/crates/livi-core/src/audio/system_volume/pactl.rs
+index ad27965d..fe846b77 100644
+--- a/native/crates/livi-core/src/audio/system_volume/pactl.rs
++++ b/native/crates/livi-core/src/audio/system_volume/pactl.rs
+@@ -83,7 +83,7 @@ impl Drop for Watch {
+ }
+ 
+ pub fn watch(tx: mpsc::UnboundedSender<OutputEvent>) -> Watch {
+-    Watch(crate::spawn(async move {
++    Watch(tokio::spawn(async move {
+         loop {
+             let child = Command::new(PACTL)
+                 .arg("subscribe")
+diff --git a/native/crates/livi-core/src/cd/mod.rs b/native/crates/livi-core/src/cd/mod.rs
+index 95abb051..9d0edd1d 100644
+--- a/native/crates/livi-core/src/cd/mod.rs
++++ b/native/crates/livi-core/src/cd/mod.rs
+@@ -541,7 +541,7 @@ fn lookup(
+     had: Option<Names>,
+     to: mpsc::UnboundedSender<Found>,
+ ) -> Option<tokio::task::AbortHandle> {
+-    let task = crate::spawn(async move {
++    let task = tokio::spawn(async move {
+         let n = match had {
+             Some(n) => n,
+             None => {
+diff --git a/native/crates/livi-core/src/devices.rs b/native/crates/livi-core/src/devices.rs
+index d66db127..059d07ea 100644
+--- a/native/crates/livi-core/src/devices.rs
++++ b/native/crates/livi-core/src/devices.rs
+@@ -685,7 +685,7 @@ impl Devices {
+         }
+         self.sent = Some(targets.clone());
+         let helper = self.helper.clone();
+-        crate::spawn(async move {
++        tokio::spawn(async move {
+             if let Err(e) = helper.send_reconnect_targets(&targets).await {
+                 eprintln!("[devices] paging list not sent: {e}");
+             }
+@@ -705,7 +705,7 @@ impl Devices {
+ 
+     pub fn seek(&self, ms: u32, bt_mac: Option<String>) {
+         let helper = self.helper.clone();
+-        crate::spawn(async move {
++        tokio::spawn(async move {
+             if let Err(e) = helper.seek(ms, bt_mac.as_deref()).await {
+                 eprintln!("[devices] seek to {ms} ms not sent: {e}");
+             }
+diff --git a/native/crates/livi-core/src/files/state_files.rs b/native/crates/livi-core/src/files/state_files.rs
+index daa0ccce..ae8c32f4 100644
+--- a/native/crates/livi-core/src/files/state_files.rs
++++ b/native/crates/livi-core/src/files/state_files.rs
+@@ -347,7 +347,7 @@ pub fn start(
+     last_source: Option<String>,
+ ) {
+     tidy(user_data);
+-    crate::spawn(status(
++    tokio::spawn(status(
+         core.clone(),
+         activity,
+         Writer::new(user_data, &STATUS),
+@@ -360,12 +360,12 @@ pub fn start(
+     ];
+     for (kind, of) in files {
+         let writer = Writer::new(user_data, kind);
+-        crate::spawn(follow(core.hub.watch(), writer, telemetry_part, of));
++        tokio::spawn(follow(core.hub.watch(), writer, telemetry_part, of));
+     }
+     let writer = Writer::new(user_data, &MEDIA);
+-    crate::spawn(follow(core.hub.watch(), writer, media_part, media_of));
++    tokio::spawn(follow(core.hub.watch(), writer, media_part, media_of));
+     let writer = Writer::new(user_data, &NAVIGATION);
+-    crate::spawn(follow(core.hub.watch(), writer, navigation_part, navigation_of));
++    tokio::spawn(follow(core.hub.watch(), writer, navigation_part, navigation_of));
+ }
+ 
+ #[derive(Debug, Default, PartialEq)]
+diff --git a/native/crates/livi-core/src/gnss.rs b/native/crates/livi-core/src/gnss.rs
+index 0e851f46..1d317b0a 100644
+--- a/native/crates/livi-core/src/gnss.rs
++++ b/native/crates/livi-core/src/gnss.rs
+@@ -290,7 +290,7 @@ async fn until(at: Option<Instant>) {
+ async fn carry_out_job(core: &Core, job: Job) {
+     match job {
+         Job::ApplyTimezone(zone) => {
+-            crate::spawn(timezone::apply(zone));
++            tokio::spawn(timezone::apply(zone));
+         }
+         Job::SaveTimezone(zone) => {
+             if let Err(e) = core.set_config(&json!({ "timezone": zone })).await {
+@@ -298,7 +298,7 @@ async fn carry_out_job(core: &Core, job: Job) {
+             }
+         }
+         Job::StepClock(step) => {
+-            crate::spawn(clock::step(step));
++            tokio::spawn(clock::step(step));
+         }
+     }
+ }
+diff --git a/native/crates/livi-core/src/helper.rs b/native/crates/livi-core/src/helper.rs
+index f61ad127..57cad55b 100644
+--- a/native/crates/livi-core/src/helper.rs
++++ b/native/crates/livi-core/src/helper.rs
+@@ -231,7 +231,7 @@ impl HelperSupervisor {
+         let (stop, stop_rx) = watch::channel(false);
+         Self {
+             stop,
+-            task: crate::spawn(run(spec, stop_rx)),
++            task: tokio::spawn(run(spec, stop_rx)),
+         }
+     }
+ 
+diff --git a/native/crates/livi-core/src/lib.rs b/native/crates/livi-core/src/lib.rs
+index fceb66e0..239f600a 100644
+--- a/native/crates/livi-core/src/lib.rs
++++ b/native/crates/livi-core/src/lib.rs
+@@ -41,8 +41,6 @@ mod server;
+ mod services;
+ // OpenP2000: runtime stall probe and slow handler lines
+ pub(crate) mod stall_probe;
+-// OpenP2000: spawned tasks are named by their spawn site for the stall probe
+-pub(crate) use stall_probe::spawn;
+ mod system;
+ #[cfg(feature = "uart-module")]
+ mod uart_module;
+@@ -213,26 +211,26 @@ pub async fn run(
+     });
+ 
+     if dongle::wanted(std::env::var("LIVI_DONGLE").ok()) {
+-        crate::spawn(dongle::run(core.hub.clone(), dongle_asks));
++        tokio::spawn(dongle::run(core.hub.clone(), dongle_asks));
+     } else {
+         drop(dongle_asks);
+     }
+-    crate::spawn(core.clone().save_on_apply());
++    tokio::spawn(core.clone().save_on_apply());
+     // OpenP2000: what a unit does not use is not started (see each `wanted`)
+     let ap_external = system::wifi_ap::runs_external();
+     if system::wifi_options::wanted(std::env::var("LIVI_WIFI_OPTIONS").ok(), ap_external) {
+-        crate::spawn(system::wifi_options::follow(core.clone()));
++        tokio::spawn(system::wifi_options::follow(core.clone()));
+     } else {
+         println!("[core] Wi-Fi band and channel lists not read (LIVI_WIFI_OPTIONS=1 reads them)");
+     }
+     let (inside, inside_rx) = tokio::sync::mpsc::unbounded_channel();
+-    crate::spawn(vehicle::telemetry::run(core.clone(), inside_rx, saved));
+-    crate::spawn(gnss::run(core.clone(), inside.clone()));
++    tokio::spawn(vehicle::telemetry::run(core.clone(), inside_rx, saved));
++    tokio::spawn(gnss::run(core.clone(), inside.clone()));
+     #[cfg(in_process)]
+-    crate::spawn(vehicle::telemetry::forward_host(inside.clone()));
++    tokio::spawn(vehicle::telemetry::forward_host(inside.clone()));
+     #[cfg(any(target_os = "linux", target_os = "macos"))]
+     if vehicle::car_bridge::wanted(std::env::var("LIVI_CAR_BRIDGE").ok()) {
+-        crate::spawn(vehicle::car_bridge::run(core.clone(), inside.clone()));
++        tokio::spawn(vehicle::car_bridge::run(core.clone(), inside.clone()));
+     } else {
+         println!("[core] car bridge not started (LIVI_CAR_BRIDGE=1 starts it)");
+     }
+@@ -242,16 +240,16 @@ pub async fn run(
+         target_os = "ios",
+         target_os = "android"
+     ))]
+-    crate::spawn(audio::system_volume::follow(core.clone()));
++    tokio::spawn(audio::system_volume::follow(core.clone()));
+     #[cfg(target_os = "linux")]
+-    crate::spawn(system::backlight::follow(core.clone()));
++    tokio::spawn(system::backlight::follow(core.clone()));
+     #[cfg(feature = "uart-module")]
+-    crate::spawn(system::keys::follow(core.clone()));
++    tokio::spawn(system::keys::follow(core.clone()));
+     #[cfg(feature = "uart-module")]
+     uart_module::start();
+     #[cfg(feature = "net")]
+     if update::wanted(std::env::var("LIVI_UPDATE").ok()) {
+-        crate::spawn(update::run(
++        tokio::spawn(update::run(
+             core.clone(),
+             update_asks,
+             res.installer.clone(),
+@@ -262,9 +260,9 @@ pub async fn run(
+     #[cfg(not(feature = "net"))]
+     drop(update_asks);
+     #[cfg(feature = "net")]
+-    crate::spawn(fonts::follow(core.clone(), user_data.join("fonts")));
++    tokio::spawn(fonts::follow(core.clone(), user_data.join("fonts")));
+     files::state_files::start(&core, core.activity(), &user_data, last_source);
+-    crate::spawn(audio::audio_devices::follow(
++    tokio::spawn(audio::audio_devices::follow(
+         core.hub.clone(),
+         res.gstreamer.clone(),
+         core.shared.clone(),
+@@ -292,16 +290,16 @@ pub async fn run(
+             }
+             return Ok(Exit::Quit);
+         }
+-        crate::spawn(system::gvfs_guard::start(privileged.clone()));
++        tokio::spawn(system::gvfs_guard::start(privileged.clone()));
+         if cfg!(target_os = "linux") && system::wifi_ap::wanted(&core.hub.config()) {
+             core.ap_ready().send_replace(false);
+         }
+-        crate::spawn(system::wifi_ap::follow(core.clone(), privileged));
++        tokio::spawn(system::wifi_ap::follow(core.clone(), privileged));
+     }
+     audio::host_output::prepare(&core.hub).await;
+     let (settings, mut patches) = tokio::sync::mpsc::unbounded_channel::<serde_json::Value>();
+     let saving = core.clone();
+-    crate::spawn(async move {
++    tokio::spawn(async move {
+         while let Some(patch) = patches.recv().await {
+             if let Err(e) = saving.set_config(&patch).await {
+                 eprintln!("[core] setting from the phone not saved: {e}");
+diff --git a/native/crates/livi-core/src/pairing.rs b/native/crates/livi-core/src/pairing.rs
+index a6acc292..c4cf1bba 100644
+--- a/native/crates/livi-core/src/pairing.rs
++++ b/native/crates/livi-core/src/pairing.rs
+@@ -27,7 +27,7 @@ pub async fn run(shared: Shared, hub: Arc<Hub>) {
+             }) => {
+                 if !hub.config().pairing_enabled {
+                     println!("[pairing] {mac} asks to pair, pairing is off, declined");
+-                    crate::spawn(answer(shared.clone(), id, false));
++                    tokio::spawn(answer(shared.clone(), id, false));
+                     continue;
+                 }
+                 hub.update(|s| {
+diff --git a/native/crates/livi-core/src/projection/airplay.rs b/native/crates/livi-core/src/projection/airplay.rs
+index 91fc7fe4..b42f5761 100644
+--- a/native/crates/livi-core/src/projection/airplay.rs
++++ b/native/crates/livi-core/src/projection/airplay.rs
+@@ -159,7 +159,7 @@ pub fn start(
+         remotes: Mutex::new(HashMap::new()),
+         told: Mutex::new(told),
+     });
+-    crate::spawn(follow_volume(media.clone()));
++    tokio::spawn(follow_volume(media.clone()));
+     let ctx = Arc::new(AirplayCtx {
+         media,
+         identity: identity.clone(),
+@@ -171,7 +171,7 @@ pub fn start(
+         txt: receiver.txt,
+         sample_rate,
+     });
+-    crate::spawn(serve(receiver.listener, ctx));
++    tokio::spawn(serve(receiver.listener, ctx));
+ }
+ 
+ pub struct Airplay {
+diff --git a/native/crates/livi-core/src/projection/android_auto.rs b/native/crates/livi-core/src/projection/android_auto.rs
+index 43a7bf3d..dc74f2bd 100644
+--- a/native/crates/livi-core/src/projection/android_auto.rs
++++ b/native/crates/livi-core/src/projection/android_auto.rs
+@@ -203,7 +203,7 @@ impl GstAaMedia {
+             .find(|o| is_call(o))
+             .map(|o| o.stream);
+         let (me, helper) = (self.clone(), helper.clone());
+-        crate::spawn(async move {
++        tokio::spawn(async move {
+             let stream = match open {
+                 Some(stream) => stream,
+                 None => loop {
+@@ -257,7 +257,7 @@ impl GstAaMedia {
+             self.close_mic_tap(tap);
+         }
+         let helper = helper.clone();
+-        crate::spawn(async move {
++        tokio::spawn(async move {
+             let _ = helper.set_sco_sink(None).await;
+         });
+         let streams: Vec<u32> = {
+@@ -449,7 +449,7 @@ impl AaMedia for GstAaMedia {
+         };
+         let fallback = config_level(&self.state.borrow(), kind);
+         let (gst, audio, opened) = (self.gst.clone(), self.audio.clone(), self.opened.clone());
+-        crate::spawn(async move {
++        tokio::spawn(async move {
+             let (stream, _, _) = gst.open_audio(&[0; 32], &opts).await;
+             let (output, level, active) = {
+                 let mut a = lock(&audio);
+@@ -521,18 +521,18 @@ pub async fn hands_free_io(
+             Io::Call(false) => media.stop_call(&helper),
+             Io::WiredPhones(ids) => {
+                 let helper = helper.clone();
+-                crate::spawn(async move {
++                tokio::spawn(async move {
+                     if let Err(e) = helper.set_wired_phones(&ids).await {
+                         eprintln!("[core] wired phones not sent: {e}");
+                     }
+                 });
+             }
+             Io::Nudge(mac) => {
+-                crate::spawn(shared.clone().nudge_hfp(mac));
++                tokio::spawn(shared.clone().nudge_hfp(mac));
+             }
+             Io::FindPhones => {
+                 let (back, shared) = (back.clone(), shared.clone());
+-                crate::spawn(async move {
++                tokio::spawn(async move {
+                     let _ = back.send(Back::Phones(shared.connected_phones().await));
+                 });
+             }
+diff --git a/native/crates/livi-core/src/projection/carplay.rs b/native/crates/livi-core/src/projection/carplay.rs
+index 5b227df2..4d36f65b 100644
+--- a/native/crates/livi-core/src/projection/carplay.rs
++++ b/native/crates/livi-core/src/projection/carplay.rs
+@@ -55,7 +55,7 @@ impl GstMedia {
+         let latest = video_status.clone();
+         let output_delays = Arc::new(Mutex::new(HashMap::new()));
+         let delays = output_delays.clone();
+-        crate::spawn(async move {
++        tokio::spawn(async move {
+             loop {
+                 match events.recv().await {
+                     Ok(OutputEvent::AudioStarted {
+@@ -858,7 +858,7 @@ impl ConfigSource {
+         let source = self.clone();
+         let mut state = self.state.clone();
+         let mut panels = self.panels.clone();
+-        crate::spawn(async move {
++        tokio::spawn(async move {
+             let mut seen = None;
+             let mut panels_moved = true;
+             loop {
+diff --git a/native/crates/livi-core/src/projection/cluster.rs b/native/crates/livi-core/src/projection/cluster.rs
+index 63d08077..47a1b5d2 100644
+--- a/native/crates/livi-core/src/projection/cluster.rs
++++ b/native/crates/livi-core/src/projection/cluster.rs
+@@ -53,7 +53,7 @@ impl Projection {
+     fn fetch_theme(&mut self, configured: String) {
+         self.theme_asked = configured.clone();
+         let (dir, id, ready) = (self.themes.clone(), configured, self.theme_ready.0.clone());
+-        crate::spawn(async move {
++        tokio::spawn(async move {
+             match theme_catalog::fetch(&dir, &id).await {
+                 Ok(theme) => {
+                     println!("[core] car maker theme {id} fetched");
+diff --git a/native/crates/livi-core/src/projection/cp.rs b/native/crates/livi-core/src/projection/cp.rs
+index 136c117a..2366b61f 100644
+--- a/native/crates/livi-core/src/projection/cp.rs
++++ b/native/crates/livi-core/src/projection/cp.rs
+@@ -174,7 +174,7 @@ impl Projection {
+             CpEvent::VideoCodec { .. } => {}
+             CpEvent::PhoneUtcOffset { minutes } => {
+                 if crate::gnss::timezone::settable() {
+-                    crate::spawn(crate::gnss::timezone::apply_phone_offset(minutes));
++                    tokio::spawn(crate::gnss::timezone::apply_phone_offset(minutes));
+                 } else {
+                     self.hub
+                         .update(|s| s.system.utc_offset_minutes = Some(minutes));
+diff --git a/native/crates/livi-core/src/projection/input.rs b/native/crates/livi-core/src/projection/input.rs
+index 65c4e98b..5f904d1f 100644
+--- a/native/crates/livi-core/src/projection/input.rs
++++ b/native/crates/livi-core/src/projection/input.rs
+@@ -200,7 +200,7 @@ impl Projection {
+         self.cp.stack(id, cmd);
+         if key == Key::SelectDown {
+             let cp = self.cp.clone();
+-            crate::spawn(async move {
++            tokio::spawn(async move {
+                 tokio::time::sleep(SELECT_RELEASE).await;
+                 cp.stack(id, StackCmd::KnobSelect(false));
+             });
+@@ -256,7 +256,7 @@ impl Projection {
+         self.aa.session(id, SessionCmd::Command(command));
+         if key == Key::SelectDown {
+             let aa = self.aa.clone();
+-            crate::spawn(async move {
++            tokio::spawn(async move {
+                 tokio::time::sleep(SELECT_RELEASE).await;
+                 aa.session(id, SessionCmd::Command(Command::SelectUp));
+             });
+diff --git a/native/crates/livi-core/src/projection/sessions.rs b/native/crates/livi-core/src/projection/sessions.rs
+index d4a7e9c3..5df37c7f 100644
+--- a/native/crates/livi-core/src/projection/sessions.rs
++++ b/native/crates/livi-core/src/projection/sessions.rs
+@@ -113,7 +113,7 @@ impl Projection {
+         let paging_stopped = self.devices.stop_paging();
+         let (ended, sessions_ended) = oneshot::channel();
+         let aa = self.aa.clone();
+-        crate::spawn(async move {
++        tokio::spawn(async move {
+             paging_stopped.await;
+             let _ = sessions_ended.await;
+             aa.phones_gone().await;
+@@ -294,7 +294,7 @@ impl Projection {
+                     .and_then(|e| e.bt_mac().map(str::to_string))
+                     .or_else(|| id.contains(':').then(|| id.to_string()));
+                 if let Some(mac) = mac {
+-                    crate::spawn(self.devices.shared.clone().wake(mac, protocol));
++                    tokio::spawn(self.devices.shared.clone().wake(mac, protocol));
+                 }
+             }
+         }
+@@ -319,7 +319,7 @@ impl Projection {
+                 self.sessions[i].index
+             );
+             let (cp, aa) = (self.cp.clone(), self.aa.clone());
+-            crate::spawn(async move {
++            tokio::spawn(async move {
+                 tokio::time::sleep(FORGET_GRACE).await;
+                 match session {
+                     Link::Cp(id) => cp.send(CpCmd::Close { id }),
+@@ -329,7 +329,7 @@ impl Projection {
+             });
+         }
+         if let Some(mac) = gone.bt_mac() {
+-            crate::spawn(self.devices.shared.clone().unpair(mac.to_string()));
++            tokio::spawn(self.devices.shared.clone().unpair(mac.to_string()));
+         }
+         self.publish();
+     }
+diff --git a/native/crates/livi-core/src/projection/state.rs b/native/crates/livi-core/src/projection/state.rs
+index 2ef7e2a5..74037851 100644
+--- a/native/crates/livi-core/src/projection/state.rs
++++ b/native/crates/livi-core/src/projection/state.rs
+@@ -8,7 +8,7 @@ impl Projection {
+     pub(super) fn apply_settings(&mut self) {
+         self.apply_due = None;
+         if let Some(at) = self.clock.take(now_s()) {
+-            crate::spawn(async move {
++            tokio::spawn(async move {
+                 if crate::gnss::clock::set(at).await {
+                     println!("[clock] set by hand");
+                 }
+diff --git a/native/crates/livi-core/src/server.rs b/native/crates/livi-core/src/server.rs
+index b6d239ac..339539fa 100644
+--- a/native/crates/livi-core/src/server.rs
++++ b/native/crates/livi-core/src/server.rs
+@@ -148,7 +148,7 @@ impl Core {
+         self.hub.update(|s| s.config = next);
+         let wanted = self.config_saves.wanted.fetch_add(1, Ordering::SeqCst) + 1;
+         let (saves, hub) = (self.config_saves.clone(), self.hub.clone());
+-        crate::spawn(async move {
++        tokio::spawn(async move {
+             tokio::time::sleep(SAVE_QUIET).await;
+             if saves.wanted.load(Ordering::SeqCst) == wanted {
+                 saves.write(&hub);
+@@ -458,12 +458,12 @@ impl Core {
+                 Ok(())
+             }
+             Action::ConnectDevice { id } => {
+-                crate::spawn(self.shared.clone().connect_paired(id));
++                tokio::spawn(self.shared.clone().connect_paired(id));
+                 Ok(())
+             }
+             Action::AnswerPairing { id, accept } => {
+                 self.hub.update(|s| crate::pairing::close(s, id));
+-                crate::spawn(crate::pairing::answer(self.shared.clone(), id, accept));
++                tokio::spawn(crate::pairing::answer(self.shared.clone(), id, accept));
+                 Ok(())
+             }
+             Action::ApplySettings => {
+@@ -487,7 +487,7 @@ pub async fn serve(core: Arc<Core>, listener: UnixListener) {
+         match listener.accept().await {
+             Ok((stream, _)) => {
+                 let core = core.clone();
+-                crate::spawn(async move {
++                tokio::spawn(async move {
+                     if let Err(e) = client(core, stream).await {
+                         println!("[core] client gone: {e}");
+                     }
+@@ -746,7 +746,7 @@ mod tests {
+         let core = Arc::new(Core::new(hub, file, uid, Arc::new(Notify::new()), senders));
+         let path = dir.0.join("core.sock");
+         let listener = UnixListener::bind(&path).unwrap();
+-        crate::spawn(serve(core.clone(), listener));
++        tokio::spawn(serve(core.clone(), listener));
+         (core, path, asks, dongle, update)
+     }
+ 
+diff --git a/native/crates/livi-core/src/services.rs b/native/crates/livi-core/src/services.rs
+index 551499c5..1bf4502b 100644
+--- a/native/crates/livi-core/src/services.rs
++++ b/native/crates/livi-core/src/services.rs
+@@ -55,7 +55,7 @@ struct Watched {
+ 
+ fn watch_compositor(mut child: Child, quit: Arc<Notify>) -> Watched {
+     let (stop, stop_rx) = oneshot::channel();
+-    let task = crate::spawn(async move {
++    let task = tokio::spawn(async move {
+         let _lifeline = crate::system::child::hold_lifeline(&mut child);
+         tokio::select! {
+             status = child.wait() => {
+@@ -283,10 +283,10 @@ impl Services {
+             _ => None,
+         };
+         let ctrl = CompositorControl::connect(ctrl_path);
+-        crate::spawn(follow_displays(ctrl.displays(), hub.clone()));
+-        crate::spawn(follow_blurs(ctrl.blurs(), hub.clone()));
++        tokio::spawn(follow_displays(ctrl.displays(), hub.clone()));
++        tokio::spawn(follow_blurs(ctrl.blurs(), hub.clone()));
+         if let Some(blur) = asks.blur.take() {
+-            crate::spawn(follow_blur(blur, ctrl.clone()));
++            tokio::spawn(follow_blur(blur, ctrl.clone()));
+         }
+         let gst = Output::new(paths.runtime.join("gst.sock"));
+         if let Some(launch) = host_launch(&res, user_data, None) {
+@@ -329,14 +329,14 @@ impl Services {
+             println!("[core] running without a UI");
+         }
+         let compositor = compositor.map(|child| watch_compositor(child, quit));
+-        crate::spawn(spectrum::follow(
++        tokio::spawn(spectrum::follow(
+             gst.clone(),
+             asks.spectrum.clone(),
+             state.clone(),
+         ));
+-        crate::spawn(crate::vehicle::blinker::run(hub.clone(), gst.clone()));
+-        crate::spawn(crate::audio::heard::follow(hub.clone(), gst.clone()));
+-        crate::spawn(crate::camera::run(
++        tokio::spawn(crate::vehicle::blinker::run(hub.clone(), gst.clone()));
++        tokio::spawn(crate::audio::heard::follow(hub.clone(), gst.clone()));
++        tokio::spawn(crate::camera::run(
+             hub.clone(),
+             gst.clone(),
+             livi_media::planes::CameraPlane::new(gst.clone(), ctrl.clone()),
+@@ -344,13 +344,13 @@ impl Services {
+             settings.clone(),
+             host_ready_rx,
+         ));
+-        crate::spawn(follow_display_mode(hub.applied(), ctrl.clone()));
+-        crate::spawn(follow_screen_mm(hub.clone()));
+-        crate::spawn(forward_touches(
++        tokio::spawn(follow_display_mode(hub.applied(), ctrl.clone()));
++        tokio::spawn(follow_screen_mm(hub.clone()));
++        tokio::spawn(forward_touches(
+             ctrl.touches(),
+             asks.input_from_compositor.clone(),
+         ));
+-        crate::spawn(follow_fullscreen(
++        tokio::spawn(follow_fullscreen(
+             ctrl.fullscreen_changes(),
+             hub.clone(),
+             settings.clone(),
+@@ -359,7 +359,7 @@ impl Services {
+         if let Some(radio_asks) = asks.radio.take() {
+             asks.router
+                 .adapt(crate::media::Kind::Radio, crate::radio::now);
+-            crate::spawn(crate::radio::run(
++            tokio::spawn(crate::radio::run(
+                 hub.clone(),
+                 gst.clone(),
+                 radio_asks,
+@@ -371,16 +371,16 @@ impl Services {
+         }
+         #[cfg(not(all(usb_host, feature = "sdr")))]
+         let _ = (asks.radio.take(), resume_radio);
+-        crate::spawn(crate::library::run(hub.clone()));
++        tokio::spawn(crate::library::run(hub.clone()));
+         asks.router.wait_for(resume_media.clone());
+-        crate::spawn(crate::media::run(
++        tokio::spawn(crate::media::run(
+             asks.router.clone(),
+             hub.clone(),
+             asks.activity.subscribe(),
+         ));
+         if let Some(cd_asks) = asks.cd.take() {
+             asks.router.adapt(crate::media::Kind::Cd, crate::cd::now);
+-            crate::spawn(crate::cd::run(
++            tokio::spawn(crate::cd::run(
+                 hub.clone(),
+                 gst.clone(),
+                 cd_asks,
+@@ -391,7 +391,7 @@ impl Services {
+             ));
+         }
+         if let Some(files_asks) = asks.files.take() {
+-            crate::spawn(crate::local::run(
++            tokio::spawn(crate::local::run(
+                 hub.clone(),
+                 gst.clone(),
+                 video.clone(),
+@@ -404,7 +404,7 @@ impl Services {
+         if let Some(line_asks) = asks.line.take() {
+             asks.router
+                 .adapt(crate::media::Kind::Line, crate::line::now);
+-            crate::spawn(crate::line::run(
++            tokio::spawn(crate::line::run(
+                 hub.clone(),
+                 gst.clone(),
+                 line_asks,
+@@ -430,21 +430,21 @@ impl Services {
+             settings,
+             video: video.clone(),
+         };
+-        crate::spawn(follow_sounding(
++        tokio::spawn(follow_sounding(
+             hub.clone(),
+             gst.sounding(),
+             asks.activity.subscribe(),
+         ));
+         carplay.start(hub, &ctrl, &gst, plane.clone(), clusters.clone(), asks);
+ 
+-        crate::spawn(follow_display(
++        tokio::spawn(follow_display(
+             ctrl.ui(),
+             gst.clone(),
+             res,
+             user_data.to_path_buf(),
+             host_ready,
+         ));
+-        crate::spawn(follow_state(
++        tokio::spawn(follow_state(
+             state.clone(),
+             ctrl,
+             plane.clone(),
+@@ -452,10 +452,10 @@ impl Services {
+             video,
+             clusters.clone(),
+         ));
+-        crate::spawn(follow_audio_output(state.clone(), gst.clone()));
+-        crate::spawn(follow_muted(state.clone(), gst.clone()));
+-        crate::spawn(crate::audio::eq::follow(state.clone(), gst.clone()));
+-        crate::spawn(follow_host(gst, plane, airplay_plane, clusters, state));
++        tokio::spawn(follow_audio_output(state.clone(), gst.clone()));
++        tokio::spawn(follow_muted(state.clone(), gst.clone()));
++        tokio::spawn(crate::audio::eq::follow(state.clone(), gst.clone()));
++        tokio::spawn(follow_host(gst, plane, airplay_plane, clusters, state));
+ 
+         Self {
+             helper,
+@@ -530,7 +530,7 @@ impl CarPlay {
+         let probing = source.clone();
+         if let Some(probe) = self.probe {
+             let mirror_features = self.mirror_features;
+-            crate::spawn(async move {
++            tokio::spawn(async move {
+                 let Some(codecs) = livi_media::output::probe_codecs(&probe).await else {
+                     return;
+                 };
+@@ -560,14 +560,14 @@ impl CarPlay {
+         let (events_tx, events) = mpsc::unbounded_channel();
+         let cp = livi_cp::manager::start(self.listener, ctx, events_tx);
+         if crate::projection::cp_radio::wanted(std::env::var("LIVI_CP_RADIO").ok()) {
+-            crate::spawn(crate::projection::cp_radio::run(hub.clone(), cp.clone()));
++            tokio::spawn(crate::projection::cp_radio::run(hub.clone(), cp.clone()));
+         } else {
+             println!("[core] CarPlay radio view not started (LIVI_CP_RADIO=1 starts it)");
+         }
+         let wants = *asks.wants.borrow();
+         let shared = Shared::new(&self.sockets.shared);
+-        crate::spawn(remote_input(shared.clone(), asks.commands_back.clone()));
+-        crate::spawn(crate::pairing::run(shared.clone(), hub.clone()));
++        tokio::spawn(remote_input(shared.clone(), asks.commands_back.clone()));
++        tokio::spawn(crate::pairing::run(shared.clone(), hub.clone()));
+         let devices = Devices::new(
+             &self.user_data.join("devices.json"),
+             HelperSock::new(&self.sockets.carplay),
+@@ -589,7 +589,7 @@ impl CarPlay {
+         );
+         let (phone_io, phone_asks) = mpsc::unbounded_channel();
+         let (phone_answers, phone_back) = mpsc::unbounded_channel();
+-        crate::spawn(crate::projection::android_auto::hands_free_io(
++        tokio::spawn(crate::projection::android_auto::hands_free_io(
+             phone_asks,
+             aa_media.clone(),
+             AaHelperSock::new(&self.sockets.android_auto),
+@@ -618,7 +618,7 @@ impl CarPlay {
+             wants,
+         );
+         projection.hear_airplay(self.airplay_events, self.airplay_audio);
+-        crate::spawn(projection.run(events, aa_events, asks, state));
++        tokio::spawn(projection.run(events, aa_events, asks, state));
+     }
+ }
+ 
+@@ -1111,7 +1111,7 @@ mod tests {
+         let _ = std::fs::remove_file(&path);
+         let listener = tokio::net::UnixListener::bind(&path).unwrap();
+         let (tx, mut rx) = mpsc::unbounded_channel();
+-        crate::spawn(remote_input(Shared::new(&path), tx));
++        tokio::spawn(remote_input(Shared::new(&path), tx));
+         let (mut sock, _) = listener.accept().await.unwrap();
+         let mut asked = [0u8; 10];
+         sock.read_exact(&mut asked).await.unwrap();
+diff --git a/native/crates/livi-core/src/stall_probe.rs b/native/crates/livi-core/src/stall_probe.rs
+index 64819559..6ee1c11a 100644
+--- a/native/crates/livi-core/src/stall_probe.rs
++++ b/native/crates/livi-core/src/stall_probe.rs
+@@ -19,11 +19,6 @@
+ //!   blocked counts: `[core] stall probe: runtime quiet N ms ...`;
+ //! - [`Timed`] gives `[core] slow: <what> took N ms` for a handler that took [`SLOW`] or more.
+ //!
+-//! - [`spawn`] names a task by its spawn site: a single poll of 200 ms or more gives `[core]
+-//!   long poll: <crate/file.rs:line> ran N ms without yielding`, and the probe line adds the
+-//!   sites whose tasks ran most over its window and what each thread is polling right now
+-//!   (`livi_base::poll_probe`).
+-//!
+ //! `LIVI_STALL_PROBE=0` turns the probe off (the slow handler lines stay; they cost one clock
+ //! read per handler).
+ 
+@@ -49,11 +44,6 @@ pub fn start() {
+     if !enabled() {
+         return;
+     }
+-    livi_base::poll_probe::enable();
+-    // OpenP2000: `LIVI_STALL_PROBE_CPU=0` leaves the thread CPU out of the long-poll lines
+-    if std::env::var("LIVI_STALL_PROBE_CPU").map_or(true, |v| v.trim() != "0") {
+-        livi_base::poll_probe::enable_cpu();
+-    }
+     let beat = Arc::new(AtomicU64::new(since_start(Instant::now())));
+     tokio::spawn(tick(beat.clone(), |line| println!("{line}")));
+     #[cfg(any(target_os = "linux", target_os = "android"))]
+@@ -67,19 +57,6 @@ pub fn start() {
+     }
+ }
+ 
+-/// `tokio::spawn` with the task named by its spawn site for the probe (see the module notes).
+-#[track_caller]
+-pub fn spawn<F>(task: F) -> tokio::task::JoinHandle<F::Output>
+-where
+-    F: std::future::Future + Send + 'static,
+-    F::Output: Send + 'static,
+-{
+-    tokio::spawn(livi_base::poll_probe::traced(
+-        std::panic::Location::caller(),
+-        task,
+-    ))
+-}
+-
+ fn epoch() -> Instant {
+     static EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+     *EPOCH.get_or_init(Instant::now)
+@@ -198,7 +175,6 @@ pub fn kind(msg: &impl std::fmt::Debug) -> String {
+ #[cfg(any(target_os = "linux", target_os = "android"))]
+ mod watch {
+     use super::*;
+-    use livi_base::poll_probe::{self, SiteStats};
+ 
+     /// How often the thread looks at the tick task's beat.
+     const EVERY: Duration = Duration::from_millis(100);
+@@ -210,7 +186,7 @@ mod watch {
+     const LINES: u32 = 10;
+ 
+     pub fn run(beat: &AtomicU64) {
+-        let mut base: Option<(Instant, Vec<Thread>, Vec<SiteStats>)> = None;
++        let mut base: Option<(Instant, Vec<Thread>)> = None;
+         let mut last_line: Option<Instant> = None;
+         let mut lines = 0;
+         loop {
+@@ -227,8 +203,8 @@ mod watch {
+                 lines = 0;
+                 continue;
+             }
+-            let Some((since, before, sites_before)) = base.as_ref() else {
+-                base = Some((woke, threads(), poll_probe::sites()));
++            let Some((since, before)) = base.as_ref() else {
++                base = Some((woke, threads()));
+                 continue;
+             };
+             let due = last_line.is_none_or(|at| woke.saturating_duration_since(at) >= AGAIN);
+@@ -236,16 +212,14 @@ mod watch {
+                 continue;
+             }
+             let now = threads();
+-            let sites_now = poll_probe::sites();
+             let window = woke.saturating_duration_since(*since);
+             println!(
+-                "{}{}",
+-                probe_line(quiet, late, window, before, &now, &system()),
+-                tasks_part(sites_before, &sites_now, &poll_probe::polling())
++                "{}",
++                probe_line(quiet, late, window, before, &now, &system())
+             );
+             lines += 1;
+             last_line = Some(woke);
+-            base = Some((woke, now, sites_now));
++            base = Some((woke, now));
+         }
+     }
+ 
+@@ -280,8 +254,6 @@ pub struct Thread {
+     pub state: char,
+     /// User and system time, in clock ticks.
+     pub ticks: u64,
+-    /// OpenP2000: the user part of `ticks`.
+-    pub user_ticks: u64,
+     pub majflt: u64,
+     pub wchan: String,
+ }
+@@ -300,7 +272,6 @@ pub fn parse_stat(tid: u32, stat: &str) -> Option<Thread> {
+         name,
+         state: rest.first()?.chars().next()?,
+         ticks: field(14)? + field(15)?,
+-        user_ticks: field(14)?,
+         majflt: field(12)?,
+         wchan: String::new(),
+     })
+@@ -346,10 +317,8 @@ pub fn probe_line(
+     for t in now {
+         let prev = before.iter().find(|b| b.tid == t.tid);
+         let cpu = prev.map_or(0, |p| t.ticks.saturating_sub(p.ticks)) * per_tick;
+-        let user = prev.map_or(0, |p| t.user_ticks.saturating_sub(p.user_ticks)) * per_tick;
+         let faults = prev.map_or(0, |p| t.majflt.saturating_sub(p.majflt));
+-        // OpenP2000: the lanes (`livi_base::lane`) are shown like the workers
+-        let worker = t.name.starts_with("tokio-rt") || t.name.starts_with("lane-");
++        let worker = t.name.starts_with("tokio-rt");
+         if !worker && cpu == 0 && faults == 0 && t.state == 'S' {
+             continue;
+         }
+@@ -358,14 +327,8 @@ pub fn probe_line(
+         } else {
+             format!(" in {}", t.wchan)
+         };
+-        // OpenP2000: user and system time apart (kernel work charged to the thread shows as sys)
+-        let split = if cpu > 0 {
+-            format!(" (usr {user} sys {})", cpu.saturating_sub(user))
+-        } else {
+-            String::new()
+-        };
+         parts.push(format!(
+-            "{}/{} {} cpu+{cpu} ms{split} majflt+{faults}{wchan}",
++            "{}/{} {} cpu+{cpu} ms majflt+{faults}{wchan}",
+             t.name, t.tid, t.state
+         ));
+     }
+@@ -382,50 +345,6 @@ pub fn probe_line(
+     )
+ }
+ 
+-/// How many spawn sites the probe line names.
+-const BUSIEST: usize = 5;
+-
+-/// The probe line's task part: the spawn sites whose tasks ran most since `before` (at least
+-/// 1 ms; with their poll count and longest single poll), then what each thread is polling now.
+-pub fn tasks_part(
+-    before: &[livi_base::poll_probe::SiteStats],
+-    now: &[livi_base::poll_probe::SiteStats],
+-    polling: &[livi_base::poll_probe::Polling],
+-) -> String {
+-    let mut ran: Vec<(u64, u64, u64, &str)> = now
+-        .iter()
+-        .map(|s| {
+-            let prev = before.iter().find(|b| b.name == s.name);
+-            let busy = s.busy_us.saturating_sub(prev.map_or(0, |p| p.busy_us)) / 1000;
+-            let polls = s.polls.saturating_sub(prev.map_or(0, |p| p.polls));
+-            (busy, polls, s.longest_us / 1000, s.name.as_str())
+-        })
+-        .filter(|(busy, ..)| *busy > 0)
+-        .collect();
+-    ran.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.3.cmp(b.3)));
+-    let busiest = if ran.is_empty() {
+-        "none".to_string()
+-    } else {
+-        ran.iter()
+-            .take(BUSIEST)
+-            .map(|(busy, polls, longest, name)| {
+-                format!("{name} {busy} ms in {polls} polls (longest {longest} ms)")
+-            })
+-            .collect::<Vec<_>>()
+-            .join(", ")
+-    };
+-    let mut part = format!("; tasks ran: {busiest}");
+-    if !polling.is_empty() {
+-        let now = polling
+-            .iter()
+-            .map(|p| format!("{} in {} for {} ms", p.tid, p.name, p.for_ms))
+-            .collect::<Vec<_>>()
+-            .join(", ");
+-        let _ = write!(part, "; polling now: {now}");
+-    }
+-    part
+-}
+-
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+@@ -492,8 +411,8 @@ mod tests {
+         let stat = "698 (tokio-rt-worker) D 645 640 640 0 -1 4194624 1499 0 48 0 120 108 0 0 20 0 9 0 939 1 2 3";
+         let t = parse_stat(698, stat).unwrap();
+         assert_eq!(
+-            (t.name.as_str(), t.state, t.ticks, t.user_ticks, t.majflt),
+-            ("tokio-rt-worker", 'D', 228, 120, 48)
++            (t.name.as_str(), t.state, t.ticks, t.majflt),
++            ("tokio-rt-worker", 'D', 228, 48)
+         );
+         let odd = "7 (a) b (c)) S 1 1 1 0 -1 0 0 0 5 0 3 4 0 0";
+         let t = parse_stat(7, odd).unwrap();
+@@ -511,7 +430,6 @@ mod tests {
+             name: name.into(),
+             state,
+             ticks,
+-            user_ticks: ticks / 4,
+             majflt,
+             wchan: wchan.into(),
+         };
+@@ -520,7 +438,6 @@ mod tests {
+             t(699, "tokio-rt-worker", 'S', 50, 3, ""),
+             t(700, "radio", 'S', 5, 0, ""),
+             t(701, "log-fd1", 'S', 5, 0, ""),
+-            t(702, "lane-cp", 'S', 8, 0, ""),
+         ];
+         let now = [
+             t(
+@@ -534,7 +451,6 @@ mod tests {
+             t(699, "tokio-rt-worker", 'R', 90, 3, "0"),
+             t(700, "radio", 'S', 5, 0, "do_select"),
+             t(701, "log-fd1", 'S', 6, 0, "pipe_read"),
+-            t(702, "lane-cp", 'S', 8, 0, "do_epoll_wait"),
+         ];
+         let ms = tick_ms();
+         let line = probe_line(
+@@ -550,13 +466,9 @@ mod tests {
+             format!(
+                 "[core] stall probe: runtime quiet 612 ms, the probe thread woke 3 ms late; over the last 412 ms: \
+                  tokio-rt-worker/698 D cpu+0 ms majflt+4 in folio_wait_bit_common, \
+-                 tokio-rt-worker/699 R cpu+{} ms (usr {} sys {}) majflt+0, \
+-                 log-fd1/701 S cpu+{ms} ms (usr 0 sys {ms}) majflt+0 in pipe_read, \
+-                 lane-cp/702 S cpu+0 ms majflt+0 in do_epoll_wait; \
++                 tokio-rt-worker/699 R cpu+{} ms majflt+0, log-fd1/701 S cpu+{ms} ms majflt+0 in pipe_read; \
+                  system: running 6, blocked 2",
+-                40 * ms,
+-                10 * ms,
+-                30 * ms
++                40 * ms
+             )
+         );
+     }
+@@ -577,55 +489,6 @@ mod tests {
+         assert!(!watch::system().contains('?'));
+     }
+ 
+-    #[test]
+-    fn the_task_part_names_the_busiest_sites_and_the_polls_in_progress() {
+-        use livi_base::poll_probe::{Polling, SiteStats};
+-        let s = |name: &str, busy_ms: u64, polls, longest_ms: u64| SiteStats {
+-            name: name.into(),
+-            busy_us: busy_ms * 1000,
+-            polls,
+-            longest_us: longest_ms * 1000,
+-        };
+-        let before = [
+-            s("livi-cp/stack.rs:368", 100, 10, 0),
+-            s("livi-core/hub.rs:9", 5, 3, 0),
+-        ];
+-        let now = [
+-            s("livi-cp/stack.rs:368", 920, 52, 310),
+-            s("livi-core/hub.rs:9", 5, 3, 0),
+-            s("livi-core/media.rs:40", 40, 400, 2),
+-        ];
+-        let polling = [Polling {
+-            tid: 745,
+-            name: "livi-cp/stack.rs:368".into(),
+-            for_ms: 1830,
+-        }];
+-        assert_eq!(
+-            tasks_part(&before, &now, &polling),
+-            "; tasks ran: livi-cp/stack.rs:368 820 ms in 42 polls (longest 310 ms), \
+-             livi-core/media.rs:40 40 ms in 400 polls (longest 2 ms); \
+-             polling now: 745 in livi-cp/stack.rs:368 for 1830 ms"
+-        );
+-        assert_eq!(tasks_part(&now, &now, &[]), "; tasks ran: none");
+-    }
+-
+-    #[test]
+-    fn a_spawned_task_runs_and_is_counted_for_its_site() {
+-        livi_base::poll_probe::enable();
+-        let rt = tokio::runtime::Builder::new_current_thread()
+-            .build()
+-            .unwrap();
+-        let line = line!() + 1;
+-        let got = rt.block_on(async { spawn(async { 41 + 1 }).await.unwrap() });
+-        assert_eq!(got, 42);
+-        let name = format!("livi-core/stall_probe.rs:{line}");
+-        let site = livi_base::poll_probe::sites()
+-            .into_iter()
+-            .find(|s| s.name == name)
+-            .unwrap_or_else(|| panic!("{name} not among the sites"));
+-        assert_eq!(site.polls, 1);
+-    }
+-
+     #[test]
+     fn the_system_counts_come_from_proc_stat() {
+         let stat = "cpu  1 2 3\nctxt 5\nprocs_running 7\nprocs_blocked 2\n";
+diff --git a/native/crates/livi-core/src/system/host_setup.rs b/native/crates/livi-core/src/system/host_setup.rs
+index 3738c0a3..d6321a0d 100644
+--- a/native/crates/livi-core/src/system/host_setup.rs
++++ b/native/crates/livi-core/src/system/host_setup.rs
+@@ -48,7 +48,7 @@ pub fn prepare() {
+         Ok(false) => {}
+         Ok(true) => {
+             println!("[setup] {} written, restarting wireplumber", file.display());
+-            crate::spawn(async {
++            tokio::spawn(async {
+                 let restart = privileged::quietly(
+                     &privileged::systemctl(),
+                     &["--user", "restart", "wireplumber"],
+diff --git a/native/crates/livi-core/src/ui.rs b/native/crates/livi-core/src/ui.rs
+index 276a42a3..3f0de240 100644
+--- a/native/crates/livi-core/src/ui.rs
++++ b/native/crates/livi-core/src/ui.rs
+@@ -40,7 +40,7 @@ impl UiSupervisor {
+         restart_delay: Duration,
+     ) -> Self {
+         let (stop, stop_rx) = watch::channel(false);
+-        let task = crate::spawn(run(cmd, core_socket, display, quit, restart_delay, stop_rx));
++        let task = tokio::spawn(run(cmd, core_socket, display, quit, restart_delay, stop_rx));
+         Self { stop, task }
+     }
+ 
+diff --git a/native/crates/livi-core/src/update.rs b/native/crates/livi-core/src/update.rs
+index 428cf18b..c585033f 100644
+--- a/native/crates/livi-core/src/update.rs
++++ b/native/crates/livi-core/src/update.rs
+@@ -405,7 +405,7 @@ pub async fn run(
+                     let (stop, stopped) = oneshot::channel::<()>();
+                     let (client, progress, done, path) =
+                         (client.clone(), progress_tx.clone(), done_tx.clone(), target.clone());
+-                    crate::spawn(async move {
++                    tokio::spawn(async move {
+                         let result = tokio::select! {
+                             r = download(client, url, path, progress) => r,
+                             _ = stopped => return,
+diff --git a/native/crates/livi-core/src/vehicle/cp_telemetry.rs b/native/crates/livi-core/src/vehicle/cp_telemetry.rs
+index d2f79d3a..4e59db9e 100644
+--- a/native/crates/livi-core/src/vehicle/cp_telemetry.rs
++++ b/native/crates/livi-core/src/vehicle/cp_telemetry.rs
+@@ -126,7 +126,7 @@ impl CpTelemetry {
+             if !status.is_empty() {
+                 let helper = self.helper.clone();
+                 let status = Value::Object(status);
+-                crate::spawn(async move { helper.send_vehicle_status(&status).await });
++                tokio::spawn(async move { helper.send_vehicle_status(&status).await });
+             }
+         }
+         let gauges: Map<String, Value> = GAUGE_KEYS
+@@ -151,7 +151,7 @@ impl CpTelemetry {
+                 accuracy_m: num(gps, "accuracyM"),
+             });
+             let helper = self.helper.clone();
+-            crate::spawn(async move { helper.send_location(&nmea).await });
++            tokio::spawn(async move { helper.send_location(&nmea).await });
+         }
+         if changed(prev, next, NOTIFICATION) {
+             let note = next.get(NOTIFICATION).and_then(Value::as_object);
+@@ -220,7 +220,7 @@ mod tests {
+         let path = dir.0.join("cp-bt.sock");
+         let listener = UnixListener::bind(&path).unwrap();
+         let (tx, rx) = mpsc::unbounded_channel();
+-        crate::spawn(async move {
++        tokio::spawn(async move {
+             while let Ok((stream, _)) = listener.accept().await {
+                 let (rd, mut wr) = stream.into_split();
+                 let mut line = String::new();
+diff --git a/native/crates/livi-core/src/vehicle/telemetry.rs b/native/crates/livi-core/src/vehicle/telemetry.rs
+index 9b666e36..812a3fb4 100644
+--- a/native/crates/livi-core/src/vehicle/telemetry.rs
++++ b/native/crates/livi-core/src/vehicle/telemetry.rs
+@@ -547,7 +547,7 @@ impl Telemetry {
+ 
+ pub async fn run(core: Arc<Core>, mut inside: mpsc::UnboundedReceiver<Value>, saved: Saved) {
+     let (app, io, mut pushed) = socket(core.hub.watch());
+-    crate::spawn(async move {
++    tokio::spawn(async move {
+         let Some(listener) = listen().await else {
+             return;
+         };
+@@ -1116,7 +1116,7 @@ mod tests {
+         let (app, _io, mut pushed) = socket(rx);
+         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+         let to = listener.local_addr().unwrap().to_string();
+-        crate::spawn(async move { axum::serve(listener, app).await });
++        tokio::spawn(async move { axum::serve(listener, app).await });
+         let shell = |args: &'static str, to: &str| {
+             let mut words: Vec<String> = args.split_whitespace().map(str::to_string).collect();
+             words.extend(["--to".into(), to.to_string()]);
+@@ -1146,7 +1146,7 @@ mod tests {
+         let (app, io, mut pushed) = socket(rx);
+         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+         let addr = listener.local_addr().unwrap();
+-        crate::spawn(async move { axum::serve(listener, app).await });
++        tokio::spawn(async move { axum::serve(listener, app).await });
+ 
+         let open = poll(addr, "GET", "", "").await;
+         let sid = open
+diff --git a/native/crates/livi-cp/src/airplay.rs b/native/crates/livi-cp/src/airplay.rs
+index f59ddd18..4518e2dd 100644
+--- a/native/crates/livi-cp/src/airplay.rs
++++ b/native/crates/livi-cp/src/airplay.rs
+@@ -255,7 +255,7 @@ pub async fn serve(listener: TcpListener, ctx: Arc<AirplayCtx>) {
+     loop {
+         match listener.accept().await {
+             Ok((stream, peer)) => {
+-                crate::spawn(connection(stream, peer, ctx.clone()));
++                tokio::spawn(connection(stream, peer, ctx.clone()));
+             }
+             Err(e) => {
+                 println!("{TAG} accept failed: {e}");
+@@ -892,7 +892,7 @@ fn event_port(
+         }
+     };
+     let port = net::local_port(listener.local_addr());
+-    crate::spawn(async move {
++    tokio::spawn(async move {
+         let Ok(Ok((stream, _))) = tokio::time::timeout(CONNECT_WITHIN, listener.accept()).await
+         else {
+             return;
+@@ -1019,7 +1019,7 @@ fn screen_proxy(key: [u8; 32], media: Arc<dyn AirplayMedia>) -> u16 {
+         }
+     };
+     let port = net::local_port(listener.local_addr());
+-    crate::spawn(async move {
++    tokio::spawn(async move {
+         let Ok(Ok((mut phone, _))) = tokio::time::timeout(CONNECT_WITHIN, listener.accept()).await
+         else {
+             println!("{TAG} screen: the phone did not connect");
+diff --git a/native/crates/livi-cp/src/airplay/buffered.rs b/native/crates/livi-cp/src/airplay/buffered.rs
+index b6d67324..cbbc323d 100644
+--- a/native/crates/livi-cp/src/airplay/buffered.rs
++++ b/native/crates/livi-cp/src/airplay/buffered.rs
+@@ -83,7 +83,7 @@ impl Buffered {
+         let listener = net::tcp_listener()?;
+         let port = net::local_port(listener.local_addr());
+         let (control, seen) = watch::channel(Control::default());
+-        let task = crate::spawn(async move {
++        let task = tokio::spawn(async move {
+             let Ok(Ok((stream, _))) = tokio::time::timeout(CONNECT_WITHIN, listener.accept()).await
+             else {
+                 return;
+diff --git a/native/crates/livi-cp/src/airplay/ptp.rs b/native/crates/livi-cp/src/airplay/ptp.rs
+index b54ac6a8..d440192d 100644
+--- a/native/crates/livi-cp/src/airplay/ptp.rs
++++ b/native/crates/livi-cp/src/airplay/ptp.rs
+@@ -156,8 +156,8 @@ impl Ptp {
+             clocks: clocks.clone(),
+             base,
+             tasks: [
+-                crate::spawn(drain(event)),
+-                crate::spawn(follow(general, clocks, base)),
++                tokio::spawn(drain(event)),
++                tokio::spawn(follow(general, clocks, base)),
+             ],
+         });
+         *shared = Arc::downgrade(&listener);
+diff --git a/native/crates/livi-cp/src/helper_sock.rs b/native/crates/livi-cp/src/helper_sock.rs
+index da45a74e..97764e76 100644
+--- a/native/crates/livi-cp/src/helper_sock.rs
++++ b/native/crates/livi-cp/src/helper_sock.rs
+@@ -220,11 +220,11 @@ pub(crate) mod tests {
+         let listener = UnixListener::bind(path).unwrap();
+         let reply = Arc::new(reply);
+         let log = seen.clone();
+-        crate::spawn(async move {
++        tokio::spawn(async move {
+             while let Ok((sock, _)) = listener.accept().await {
+                 let reply = reply.clone();
+                 let log = log.clone();
+-                crate::spawn(async move {
++                tokio::spawn(async move {
+                     let (rd, mut wr) = sock.into_split();
+                     let mut lines = BufReader::new(rd).lines();
+                     if let Ok(Some(line)) = lines.next_line().await {
+diff --git a/native/crates/livi-cp/src/hls_gateway.rs b/native/crates/livi-cp/src/hls_gateway.rs
+index 377cd88e..4ae5c953 100644
+--- a/native/crates/livi-cp/src/hls_gateway.rs
++++ b/native/crates/livi-cp/src/hls_gateway.rs
+@@ -51,7 +51,7 @@ impl Gateway {
+             started_over,
+             next_parts: std::sync::Mutex::default(),
+         });
+-        let task = crate::spawn(async move {
++        let task = tokio::spawn(async move {
+             let mut served = JoinSet::new();
+             while let Ok((sock, _)) = listener.accept().await {
+                 served.spawn(serve(upstream.clone(), sock));
+@@ -693,12 +693,12 @@ mod tests {
+         let asked = Arc::new(StdMutex::new(Vec::new()));
+         let (list, count, drop) = (playlist.clone(), connections.clone(), dropped.clone());
+         let log = asked.clone();
+-        crate::spawn(async move {
++        tokio::spawn(async move {
+             loop {
+                 let (mut sock, _) = listener.accept().await.unwrap();
+                 *count.lock().unwrap() += 1;
+                 let (list, drop, log) = (list.clone(), drop.clone(), log.clone());
+-                crate::spawn(async move {
++                tokio::spawn(async move {
+                     let mut buf = Vec::new();
+                     while let Some(ask) = read_request(&mut sock, &mut buf).await {
+                         if std::mem::replace(&mut *drop.lock().unwrap(), 0) > 0 {
+@@ -941,12 +941,12 @@ mod tests {
+             "#EXTM3U\n#EXTINF:1,\n{}/live/seg_5.m4s\n#EXTINF:1,\nseg.ts\n",
+             plain.base
+         );
+-        crate::spawn(async move {
++        tokio::spawn(async move {
+             loop {
+                 let (tcp, _) = listener.accept().await.unwrap();
+                 let ssl = Ssl::new(acceptor.context()).unwrap();
+                 let list = list.clone();
+-                crate::spawn(async move {
++                tokio::spawn(async move {
+                     let mut tls = SslStream::new(ssl, tcp).unwrap();
+                     if Pin::new(&mut tls).accept().await.is_err() {
+                         return;
+diff --git a/native/crates/livi-cp/src/iap_tunnel.rs b/native/crates/livi-cp/src/iap_tunnel.rs
+index b611d375..4dcbcd5d 100644
+--- a/native/crates/livi-cp/src/iap_tunnel.rs
++++ b/native/crates/livi-cp/src/iap_tunnel.rs
+@@ -55,14 +55,14 @@ impl IapTunnel {
+         let key = session_keys::data_stream(shared, seed, session_keys::DATA_OUT);
+         let listener = net::tcp_listener()?;
+         let port = net::local_port(listener.local_addr());
+-        let task = crate::spawn(async move {
++        let task = tokio::spawn(async move {
+             let mut current: Option<JoinHandle<()>> = None;
+             while let Ok((sock, from)) = listener.accept().await {
+                 println!("[cpIapTunnel] {name} data connection from {from}");
+                 if let Some(old) = current.take() {
+                     old.abort();
+                 }
+-                current = Some(crate::spawn(read(name, log_skips, sock, key, out.clone())));
++                current = Some(tokio::spawn(read(name, log_skips, sock, key, out.clone())));
+             }
+         });
+         Ok(Self { port, task })
+@@ -82,7 +82,7 @@ impl IapTunnel {
+         let outgoing = Arc::new(Mutex::new(outgoing));
+         let listener = net::tcp_listener()?;
+         let port = net::local_port(listener.local_addr());
+-        let task = crate::spawn(async move {
++        let task = tokio::spawn(async move {
+             let mut current: Option<JoinHandle<()>> = None;
+             while let Ok((sock, from)) = listener.accept().await {
+                 println!("[cpIapTunnel] {name} data connection from {from}");
+@@ -90,7 +90,7 @@ impl IapTunnel {
+                     old.abort();
+                 }
+                 let (deliver, outgoing) = (deliver.clone(), outgoing.clone());
+-                current = Some(crate::spawn(async move {
++                current = Some(tokio::spawn(async move {
+                     let mut outgoing = outgoing.lock().await;
+                     duplex(name, sock, keys, &deliver, &mut outgoing).await;
+                 }));
+diff --git a/native/crates/livi-cp/src/keep_alive.rs b/native/crates/livi-cp/src/keep_alive.rs
+index 430f05f8..1b6b75a4 100644
+--- a/native/crates/livi-cp/src/keep_alive.rs
++++ b/native/crates/livi-cp/src/keep_alive.rs
+@@ -21,7 +21,7 @@ impl KeepAlive {
+         let sock = net::udp_socket()?;
+         let port = net::local_port(sock.local_addr());
+         let heard = Arc::new(Mutex::new(None));
+-        let task = crate::spawn(beacons(sock, heard.clone()));
++        let task = tokio::spawn(beacons(sock, heard.clone()));
+         Ok(Self { port, heard, task })
+     }
+ 
+diff --git a/native/crates/livi-cp/src/lib.rs b/native/crates/livi-cp/src/lib.rs
+index 43c9bb1d..e21f7151 100644
+--- a/native/crates/livi-cp/src/lib.rs
++++ b/native/crates/livi-cp/src/lib.rs
+@@ -35,20 +35,6 @@ pub mod vehicle_state;
+ pub(crate) mod video_playback;
+ pub(crate) mod video_proxy;
+ 
+-/// OpenP2000: `tokio::spawn` with the task named by its spawn site for core's stall probe
+-/// (`livi_base::poll_probe`; nothing is counted unless core turned the probe on).
+-#[track_caller]
+-pub(crate) fn spawn<F>(task: F) -> tokio::task::JoinHandle<F::Output>
+-where
+-    F: std::future::Future + Send + 'static,
+-    F::Output: Send + 'static,
+-{
+-    tokio::spawn(livi_base::poll_probe::traced(
+-        std::panic::Location::caller(),
+-        task,
+-    ))
+-}
+-
+ #[cfg(test)]
+ mod test_tls;
+ #[cfg(test)]
+diff --git a/native/crates/livi-cp/src/manager.rs b/native/crates/livi-cp/src/manager.rs
+index 759a8308..b07d99ed 100644
+--- a/native/crates/livi-cp/src/manager.rs
++++ b/native/crates/livi-cp/src/manager.rs
+@@ -257,7 +257,7 @@ pub fn start<M: Media>(
+     events: mpsc::UnboundedSender<CpEvent>,
+ ) -> CpHandle {
+     let (cmds, cmd_rx) = mpsc::unbounded_channel();
+-    crate::spawn(run(listener, ctx, cmd_rx, events));
++    tokio::spawn(run(listener, ctx, cmd_rx, events));
+     CpHandle { cmds }
+ }
+ 
+@@ -358,7 +358,7 @@ impl<M: Media> Manager<M> {
+         });
+         let (ev_tx, mut ev_rx) = mpsc::unbounded_channel();
+         let forward = self.stack_events.clone();
+-        crate::spawn(async move {
++        tokio::spawn(async move {
+             while let Some(ev) = ev_rx.recv().await {
+                 if forward.send((id, ev)).is_err() {
+                     return;
+@@ -515,7 +515,7 @@ impl<M: Media> Manager<M> {
+                     return;
+                 }
+                 let helper = self.ctx.helper.clone();
+-                crate::spawn(async move {
++                tokio::spawn(async move {
+                     match helper.disconnect_bt(&mac).await {
+                         Ok(()) => {
+                             println!("[CpSession] BT disconnected for {mac} — iAP2 moves to tunnel")
+@@ -562,7 +562,7 @@ impl<M: Media> Manager<M> {
+         } else {
+             RESTART_EVERY
+         };
+-        let timer = crate::spawn(async move {
++        let timer = tokio::spawn(async move {
+             tokio::time::sleep(delay).await;
+             let _ = ticks.send((key, attempt));
+         });
+@@ -576,7 +576,7 @@ impl<M: Media> Manager<M> {
+         println!("[CpManager] {udid} hears the start again ({attempt}/{RESTART_TRIES})");
+         let helper = self.ctx.helper.clone();
+         let target = udid.to_string();
+-        crate::spawn(async move {
++        tokio::spawn(async move {
+             let _ = helper.start_wired(&target).await;
+         });
+         if attempt < RESTART_TRIES {
+@@ -593,7 +593,7 @@ impl<M: Media> Manager<M> {
+         }
+         let stuck = self.stuck.clone();
+         let key = udid.to_string();
+-        let timer = crate::spawn(async move {
++        let timer = tokio::spawn(async move {
+             tokio::time::sleep(STUCK_AFTER).await;
+             let _ = stuck.send(key);
+         });
+@@ -608,7 +608,7 @@ impl<M: Media> Manager<M> {
+         println!("[CpManager] {udid} never opened carplay after the start, resetting its USB");
+         let helper = self.ctx.helper.clone();
+         let target = udid.to_string();
+-        crate::spawn(async move {
++        tokio::spawn(async move {
+             if let Err(e) = helper.reset_wired(&target).await {
+                 eprintln!("[CpManager] {target}: usb reset not done: {e}");
+             }
+@@ -1035,7 +1035,7 @@ impl<M: Media> Manager<M> {
+                     self.close(id);
+                 }
+                 let helper = self.ctx.helper.clone();
+-                crate::spawn(async move {
++                tokio::spawn(async move {
+                     let _ = helper.drop_iap2().await;
+                 });
+             }
+@@ -1080,7 +1080,6 @@ impl Notices {
+ /// OpenP2000: `stack::run` on the CarPlay lane (`livi_base::lane`, `LIVI_LANES=0` keeps it on
+ /// the caller's runtime). The socket was accepted on the caller's runtime; it moves to the lane
+ /// as a plain socket and is registered there.
+-#[track_caller]
+ fn run_stack<M: Media>(
+     sock: TcpStream,
+     ctx: Arc<StackCtx<M>>,
+@@ -1088,7 +1087,7 @@ fn run_stack<M: Media>(
+     events: mpsc::UnboundedSender<StackEvent>,
+ ) {
+     if livi_base::lane::handle(livi_base::lane::CP).is_none() {
+-        crate::spawn(stack::run(sock, ctx, cmds, events));
++        tokio::spawn(stack::run(sock, ctx, cmds, events));
+         return;
+     }
+     let plain = match sock.into_std() {
+@@ -1138,7 +1137,7 @@ mod tests {
+             let lines = Arc::new(Mutex::new(Vec::new()));
+             let subscriber = Arc::new(tokio::sync::Mutex::new(None));
+             let (log, sub) = (lines.clone(), subscriber.clone());
+-            crate::spawn(async move {
++            tokio::spawn(async move {
+                 while let Ok((sock, _)) = listener.accept().await {
+                     let (rd, mut wr) = sock.into_split();
+                     let mut reader = BufReader::new(rd);
+diff --git a/native/crates/livi-cp/src/stack/control.rs b/native/crates/livi-cp/src/stack/control.rs
+index fefcb104..5f631510 100644
+--- a/native/crates/livi-cp/src/stack/control.rs
++++ b/native/crates/livi-cp/src/stack/control.rs
+@@ -81,14 +81,9 @@ impl<M: Media> Conn<M> {
+             bound = true;
+             Ok(ours.to_vec())
+         };
+-        // OpenP2000: the step's time while core's stall probe is on
+-        let clock = livi_base::poll_probe::StepClock::start();
+         let result = session
+             .handle(&req.body, &self.ctx.helper, &mut check)
+             .await;
+-        if let Some(clock) = clock {
+-            println!("{}", clock.wall_line("[cp] MFi4 auth-setup"));
+-        }
+         if bound {
+             println!("[cpStack] MFi4: this pair-verify is bound to the mutual authentication");
+         }
+@@ -155,12 +150,9 @@ impl<M: Media> Conn<M> {
+             return octet(result, "MFi4 pair-setup");
+         }
+         if path.ends_with("/pair-setup") {
+-            // OpenP2000: the step's time and CPU while core's stall probe is on
+-            let clock = livi_base::poll_probe::StepClock::start();
+             let body = self
+                 .pair_setup
+                 .handle(&req.body, &self.ctx.identity, &self.ctx.pairings);
+-            step_line(clock, "pair-setup", &req.body, &body);
+             return Response {
+                 headers: vec![("Content-Type".into(), PAIRING.into())],
+                 body,
+@@ -168,12 +160,9 @@ impl<M: Media> Conn<M> {
+             };
+         }
+         if path.ends_with("/pair-verify") {
+-            // OpenP2000: the step's time and CPU while core's stall probe is on
+-            let clock = livi_base::poll_probe::StepClock::start();
+             let body = self
+                 .pair_verify
+                 .handle(&req.body, &self.ctx.identity, &self.ctx.pairings);
+-            step_line(clock, "pair-verify", &req.body, &body);
+             return Response {
+                 headers: vec![("Content-Type".into(), PAIRING.into())],
+                 body,
+@@ -186,14 +175,7 @@ impl<M: Media> Conn<M> {
+             return self.mfi4_auth_setup(req).await;
+         }
+         if path.ends_with("/auth-setup") {
+-            // OpenP2000: the step's time while core's stall probe is on (it waits for the
+-            // helper's MFi chip, so the thread's CPU is not what it cost)
+-            let clock = livi_base::poll_probe::StepClock::start();
+-            let answer = auth_setup::handle(&req.body, &self.ctx.helper).await;
+-            if let Some(clock) = clock {
+-                println!("{}", clock.wall_line("[cp] auth-setup"));
+-            }
+-            return match answer {
++            return match auth_setup::handle(&req.body, &self.ctx.helper).await {
+                 Ok(Some(body)) => Response {
+                     headers: vec![("Content-Type".into(), OCTET.into())],
+                     body,
+@@ -303,47 +285,3 @@ mod setup_sent_tests {
+         assert!(up == "?" || up.parse::<f64>().is_ok(), "{up}");
+     }
+ }
+-
+-/// OpenP2000: the state byte (TLV type 6) of a pairing message, 0 if it has none.
+-fn pairing_state(tlv: &[u8]) -> u8 {
+-    let mut rest = tlv;
+-    while let [kind, len, tail @ ..] = rest {
+-        let len = usize::from(*len);
+-        if *kind == 6 && len == 1 {
+-            return tail.first().copied().unwrap_or(0);
+-        }
+-        rest = tail.get(len..).unwrap_or(&[]);
+-    }
+-    0
+-}
+-
+-/// OpenP2000: `[cp] pair-verify M1->M2 took N ms (thread cpu M ms)` for a pairing step that
+-/// ran on this thread, while core's stall probe is on.
+-fn step_line(
+-    clock: Option<livi_base::poll_probe::StepClock>,
+-    what: &str,
+-    ask: &[u8],
+-    answer: &[u8],
+-) {
+-    if let Some(clock) = clock {
+-        let step = format!(
+-            "[cp] {what} M{}->M{}",
+-            pairing_state(ask),
+-            pairing_state(answer)
+-        );
+-        println!("{}", clock.line(&step));
+-    }
+-}
+-
+-#[cfg(test)]
+-mod step_tests {
+-    use super::pairing_state;
+-
+-    #[test]
+-    fn the_pairing_state_is_read_from_its_tlv() {
+-        assert_eq!(pairing_state(&[3, 2, 9, 9, 6, 1, 3, 5, 0]), 3);
+-        assert_eq!(pairing_state(&[6, 1, 2]), 2);
+-        assert_eq!(pairing_state(&[1, 40, 0]), 0);
+-        assert_eq!(pairing_state(&[]), 0);
+-    }
+-}
+diff --git a/native/crates/livi-cp/src/stack/video.rs b/native/crates/livi-cp/src/stack/video.rs
+index 9fae4e96..666214c0 100644
+--- a/native/crates/livi-cp/src/stack/video.rs
++++ b/native/crates/livi-cp/src/stack/video.rs
+@@ -228,7 +228,7 @@ impl<M: Media> Conn<M> {
+         if start > 0.0 {
+             media.seek_video(start);
+         }
+-        let restarts = crate::spawn(reopen_video(
++        let restarts = tokio::spawn(reopen_video(
+             media.clone(),
+             gateway.url().into(),
+             device,
+diff --git a/native/crates/livi-cp/src/timing_sync.rs b/native/crates/livi-cp/src/timing_sync.rs
+index 313f4bd6..1fdba937 100644
+--- a/native/crates/livi-cp/src/timing_sync.rs
++++ b/native/crates/livi-cp/src/timing_sync.rs
+@@ -52,7 +52,7 @@ impl TimingSync {
+         let port = net::local_port(sock.local_addr());
+         let clock = Arc::new(Mutex::new(TimingClock::new()));
+         let heard = Arc::new(Mutex::new(None));
+-        let answering = crate::spawn(answer(sock.clone(), clock.clone(), heard.clone()));
++        let answering = tokio::spawn(answer(sock.clone(), clock.clone(), heard.clone()));
+         Ok(Self {
+             clock,
+             sock,
+@@ -71,7 +71,7 @@ impl TimingSync {
+         println!("[cpTiming] driving clock sync to {peer} (fast first requests: {fast})");
+         let peer = net::v6(peer);
+         let (sock, clock) = (self.sock.clone(), self.clock.clone());
+-        self.tasks.push(crate::spawn(async move {
++        self.tasks.push(tokio::spawn(async move {
+             let mut sent = 0u32;
+             loop {
+                 let pkt = lock(&clock).request();
+diff --git a/native/crates/livi-cp/src/video_proxy/tunnel.rs b/native/crates/livi-cp/src/video_proxy/tunnel.rs
+index 142cd050..5cbe30fe 100644
+--- a/native/crates/livi-cp/src/video_proxy/tunnel.rs
++++ b/native/crates/livi-cp/src/video_proxy/tunnel.rs
+@@ -216,11 +216,11 @@ mod tests {
+         let SocketAddr::V6(at) = listener.local_addr().unwrap() else {
+             unreachable!()
+         };
+-        crate::spawn(async move {
++        tokio::spawn(async move {
+             loop {
+                 let (tcp, _) = listener.accept().await.unwrap();
+                 let cdn = cdn.clone();
+-                crate::spawn(async move {
++                tokio::spawn(async move {
+                     let mut ctx = SslContext::builder(SslMethod::tls_server()).unwrap();
+                     ctx.set_min_proto_version(Some(SslVersion::TLS1_3)).unwrap();
+                     ctx.set_ciphersuites(SUITE).unwrap();

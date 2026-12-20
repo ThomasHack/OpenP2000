@@ -69,7 +69,10 @@ allhash() { echo "$(others) $(statehash)"; }
 tool() { p2000-statefs "$@" > /tmp/tool.out 2>&1; rc=$?; sed 's/^/  t: /' /tmp/tool.out; return $rc; }
 stop_sync() {
 	i=0
-	while pgrep -f "p2000-state flash-sync" > /dev/null && [ $i -lt 50 ]; do pkill -f "p2000-state flash-sync"; usleep 100000; i=$((i + 1)); done
+	# (the guest's BusyBox may have no pgrep/pkill: ps and kill)
+	while p=$(ps | grep '[p]2000-state flash-sync' | awk '{print $1}') && [ -n "$p" ] && [ $i -lt 50 ]; do
+		kill $p 2>/dev/null; usleep 100000; i=$((i + 1))
+	done
 }
 reboot_state() {	# what a restart does to the flash state: everything unmounted, UBI detached
 	stop_sync
@@ -167,6 +170,15 @@ grep -q Key=00112233 $B/info && [ -f /newroot/var/lib/lockdown/00008030-001A.pli
 	ok "after the restart: Bluetooth bond, lockdown pair record, WirePlumber state, LIVI's phones back; no config.json" || bad "state lost after restart"
 [ -f /newroot/var/lib/bluetooth/00:1A:7D:DA:71:13/cache/AA:BB:CC:DD:EE:FF ] && [ ! -e /newroot/var/lib/bluetooth/00:1A:7D:DA:71:13/cache/12:34:56:78:9A:BC ] &&
 	ok "BlueZ cache: the bonded phone's entry kept, a device only seen dropped at the start (bounded growth)" || bad "cache prune"
+# a file that cannot be copied in (in the root, its place and the place inside it are
+# directories, so cp fails for it however it is called): only that file is missing, the rest
+# of its directory comes file by file (the copy runs one cp per directory)
+reboot_state; newroot enable; mkdir -p /newroot/root/.config/LIVI/cp/pairings.json/pairings.json
+state_flash_up > /tmp/up.out 2>&1; rc=$?
+[ $rc = 0 ] && grep -q "4 files copied in" /tmp/up.out && cmp -s /newroot/root/.config/LIVI/cp/identity.json /r/state/root/root/.config/LIVI/cp/identity.json &&
+	cmp -s /newroot/root/.config/LIVI/cp/accessory-id /r/state/root/root/.config/LIVI/cp/accessory-id && [ "$(stat -c %a /newroot/root/.config/LIVI/cp/identity.json)" = 600 ] &&
+	cmp -s /newroot/root/.config/LIVI/devices.json /r/state/root/root/.config/LIVI/devices.json &&
+	ok "copy-in: a file that cannot be copied costs only itself (its directory then file by file)" || bad "copy fallback: $(cat /tmp/up.out)"
 dir=/mnt; state_restore > /tmp/rs.out 2>&1
 grep -q "not restored (the flash state is in use" /tmp/rs.out && ok "the stick's p2000-state.tar is NOT restored over a flash state in use" || bad "restore over flash: $(cat /tmp/rs.out)"
 rm -f /newroot/root/.config/LIVI/devices.json; NEWROOT=/newroot P2000_STATE_SEEN=root/.config/LIVI/devices.json p2000-state flash-sync-once
@@ -218,6 +230,46 @@ tool check p2000-state; rc=$?
 tool up p2000-state 2 p2000-state; rc=$?
 [ $rc = 0 ] && grep -q "state: empty" /tmp/tool.out && grep -q "(new)" /tmp/tool.out && ok "up: the header-only block erased, empty again, formatted, volume created" || bad "up rc $rc"
 mount -t ubifs -o sync ubi2:p2000-state /s && echo x > /s/x && umount /s && ok "UBIFS created and writable" || bad "ubifs"
+others_same
+unload
+
+# an erase-counter header with data behind it and no layout volume: foreign, never erased
+# (the whole-block read that decides it runs after the scan since 2026-12-18)
+SC=blankdata
+load
+dd if=/img/ec-only.page of=/dev/$(mt inject) bs=2048 seek=$((3 * 64)) count=1 2>/dev/null
+dd if=/img/foreign.page of=/dev/$(mt inject) bs=2048 seek=$((3 * 64 + 40)) count=1 2>/dev/null
+h1=$(statehash); w1=$(wear)
+tool check p2000-state; rc=$?
+[ $rc = 5 ] && grep -q "24 erased, 1 UBI, 0 UBI header only" /tmp/tool.out && ! grep -q "not read whole" /tmp/tool.out &&
+	ok "check: an EC header with data behind it (page 40), no layout volume: foreign, the block read whole" || bad "check rc $rc"
+tool up p2000-state 2 p2000-state; rc=$?
+[ $rc = 5 ] && [ ! -e /sys/class/ubi/ubi2 ] && [ "$(statehash)" = "$h1" ] && [ "$(wear)" = "$w1" ] &&
+	ok "up: refused, nothing attached, written or erased" || bad "up rc $rc"
+others_same
+unload
+
+# our flash state: the verdict comes from the layout volume; the free PEBs (EC header only)
+# are not read whole, and data behind one does not change the verdict (it did not before either)
+SC=oursfree
+load
+tool up p2000-state 2 p2000-state > /dev/null && p2000-statefs detach 2 > /dev/null
+tool check p2000-state; rc=$?
+n=$(sed -n 's/.* \([0-9]*\) UBI header only.*/\1/p' /tmp/tool.out)
+[ $rc = 0 ] && [ -n "$n" ] && [ "$n" -gt 0 ] && grep -q "; $n of the header-only blocks not read whole (the layout volume decides)" /tmp/tool.out &&
+	ok "check: ours, $n free PEBs not read whole" || bad "check rc $rc"
+fb=
+b=0; while [ $b -lt 25 ]; do
+	m=$(dd if=/dev/$(mt p2000-state)ro bs=2048 skip=$((b * 64)) count=1 2>/dev/null | head -c 4)
+	v=$(dd if=/dev/$(mt p2000-state)ro bs=2048 skip=$((b * 64 + 1)) count=1 2>/dev/null | tr -d '\377' | wc -c)
+	[ "$m" = "UBI#" ] && [ "$v" = 0 ] && { fb=$b; break; }
+	b=$((b + 1))
+done
+[ -n "$fb" ] && dd if=/img/foreign.page of=/dev/$(mt inject) bs=2048 seek=$((fb * 64 + 40)) count=1 2>/dev/null
+h1=$(statehash)
+tool check p2000-state; rc=$?
+[ -n "$fb" ] && [ $rc = 0 ] && grep -q "volumes \[p2000-state\]" /tmp/tool.out && [ "$(statehash)" = "$h1" ] &&
+	ok "check: data behind free PEB $fb's EC header: still ours (as before: the layout volume decides), nothing written" || bad "check rc $rc fb $fb"
 others_same
 unload
 

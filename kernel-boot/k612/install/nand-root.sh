@@ -362,14 +362,31 @@ state_flash_up() {
 		mkdir -p "/newroot/$p"
 		if mount -o bind "$D/root/$p" "/newroot/$p"; then nb=$((nb + 1)); else say "state: binding $p FAILED (it stays in RAM)"; fi
 	done
-	nc=0
+	# the files, one mkdir and one cp per directory (each process costs some ms on the unit;
+	# 2026-12-18); a directory whose cp fails is copied again file by file, as before
+	nc=0 st_dirs=
 	for f in $NAND_STATE_COPY; do
 		[ -f "$D/root/$f" ] || continue
+		case " $st_dirs " in *" ${f%/*} "*) ;; *) st_dirs="$st_dirs ${f%/*}" ;; esac
+	done
+	for st_d in $st_dirs; do
+		set --
+		for f in $NAND_STATE_COPY; do
+			[ "${f%/*}" = "$st_d" ] && [ -f "$D/root/$f" ] && set -- "$@" "$D/root/$f"
+		done
 		# new directories 0700 (LIVI's cp/ holds the accessory's private key); files keep their mode
-		(umask 077; mkdir -p "/newroot/${f%/*}") && cp -p "$D/root/$f" "/newroot/$f" && nc=$((nc + 1))
+		(umask 077; mkdir -p "/newroot/$st_d") || continue
+		if cp -p "$@" "/newroot/$st_d/"; then
+			nc=$((nc + $#))
+		else
+			for f in $NAND_STATE_COPY; do
+				[ "${f%/*}" = "$st_d" ] && [ -f "$D/root/$f" ] && cp -p "$D/root/$f" "/newroot/$f" && nc=$((nc + 1))
+			done
+		fi
 	done
 	state_src=flash
-	say "state: flash ubi$NAND_STATE_FLASH_UBI:$NAND_STATE_FLASH_VOL on $m${state_new:+ (new)}: $nb directories bound, $nc files copied in, $(df -k "$D" | sed -n 2p | tr -s ' ' | cut -d' ' -f4) KiB free"
+	set -- $(df -k "$D" 2>/dev/null | sed -n 2p)
+	say "state: flash ubi$NAND_STATE_FLASH_UBI:$NAND_STATE_FLASH_VOL on $m${state_new:+ (new)}: $nb directories bound, $nc files copied in, ${4:-?} KiB free"
 	# the copied files go back to the flash when they change
 	p2000-state flash-sync > /dev/null 2>&1 &
 	return 0

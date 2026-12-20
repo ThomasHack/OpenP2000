@@ -56,7 +56,8 @@ jobs:
           fail=0
           for t in "install/init-test.sh $K" "install/bootlog-test.sh $K" "install/wifi-test.sh $K" \
                    "install/nand-test.sh $K" "install/wifi-country-test.sh $K" "install/wifi-country-apply-test.sh $K" "install/autostart-test.sh $K" "initramfs/autostart-test.sh $K/initramfs" \
-                   rootfs/test-webui-service.sh rootfs/test-carplay-config.sh rootfs/test-webui-outside.sh; do
+                   rootfs/test-webui-service.sh rootfs/test-carplay-config.sh rootfs/test-webui-outside.sh rootfs/test-services-ready.sh \
+                   rootfs/test-services-start.sh rootfs/test-carplay-start.sh; do
             set -- $t
             echo "::group::$1"
             # A suite that fails is run once more; a pass on the second try is a timing flake,
@@ -68,6 +69,10 @@ jobs:
           done
           echo "::group::call-aec settings"
           sh audio/aec3-spa/call-aec/test-settings.sh || fail=1
+          echo "::endgroup::"
+          echo "::group::GStreamer registry input (the committed unit-made file, its time, the release defaults)"
+          sh release/gst-registry-input-test.sh || fail=1
+          sh kernel-boot/k612/rootfs-nand/gst-registry-mtime-test.sh || fail=1
           echo "::endgroup::"
           exit $fail
 

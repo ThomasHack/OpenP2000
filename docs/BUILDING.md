@@ -69,11 +69,13 @@ against its pin) and the slim FFmpeg; a first Debian root; the LIVI fork
 `kernel-boot/k612/research/patches-proposed/README.md` plus the
 `openp2000-*.patch` series, applied with `git am`) against that root; the root
 again with the LIVI binaries; the NAND root (`rootfs-nand/build.sh`) with
-`MCU_READY=1 STATE_FLASH=1 DSP_EQ=1`, no access point passphrase, no GStreamer
-registry and wired CarPlay on (`release/check-wired.sh`); then the install-root gates of `make-stick.sh`
+`MCU_READY=1 STATE_FLASH=1 DSP_EQ=1`, no access point passphrase, the root's own GStreamer
+registry (`GST_REGISTRY=auto`: the unit-made file committed as `rootfs-nand/gst-registry-unit.dat` when the build's check
+proves it matches the root, otherwise, with a warning, the one made in the build; `GST_REGISTRY=image` forces that one; BUILDINFO says which) and wired CarPlay on (`release/check-wired.sh`); then the install-root gates of `make-stick.sh`
 (`release/check-payload.py`: kernel size and id, `check-ubi.py --max-pebs
 688`, the `update` file). Any failed check stops the build; nothing is weakened
-to get an image out. Per-step times are in `release/work/times.txt`, logs in
+to get an image out. livi-core is built without the url-video feature (no OpenSSL) unless
+`OPENP2000_CORE_URL_VIDEO=1` is set in the environment of `release/build-release.sh`; BUILDINFO says which. Per-step times are in `release/work/times.txt`, logs in
 `release/work/logs/`.
 
 `release/cache/` keeps downloads only (source archives, the Rust toolchain and

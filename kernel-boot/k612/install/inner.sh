@@ -66,6 +66,36 @@ grep -q 'coldboot\.o' "$S/arch/arm/mach-arkmicro/Makefile" ||
 grep -q 'p2000,tx-gate' "$S/drivers/tty/serial/amba-pl011.c" ||
   (cd "$S" && patch -s -p1 < /k612/patches/install-mcu-tx-gate.patch) || die "install-mcu-tx-gate.patch does not apply"
 grep -q 'p2000,tx-gate' "$S/drivers/tty/serial/amba-pl011.c" || die "tx gate missing"
+# Start-up time (research/boot-kernel-next-20261218.md), in every install build,
+# applied once like the gate: 0017 runs the Jitter RNG's power-up health test at
+# its first use instead of at boot.
+grep -q 'jent_powerup_test' "$S/crypto/jitterentropy-kcapi.c" ||
+  (cd "$S" && patch -s -p1 < /k612/patches/0017-crypto-jitterentropy-power-up-test-at-first-use.patch) ||
+  die "0017-crypto-jitterentropy-power-up-test-at-first-use.patch does not apply"
+grep -q 'jent_powerup_test' "$S/crypto/jitterentropy-kcapi.c" || die "0017 missing"
+# Wi-Fi self-healing (research/wifi-selfheal-20261218.md), in every install
+# build, applied once like 0017: 0018 gives the MUSB glue a sysfs attribute
+# vbus_off_ms (default 10 = unchanged) that the Wi-Fi watcher raises for its
+# usb1 re-bind only. src/musb_ark.c (part of the pinned spike image) stays as is.
+grep -q 'vbus_off_ms' "$S/drivers/usb/musb/musb_ark.c" ||
+  (cd "$S" && patch -s -p1 < /k612/patches/0018-usb-musb-ark-long-vbus-off-on-request.patch) ||
+  die "0018-usb-musb-ark-long-vbus-off-on-request.patch does not apply"
+grep -q 'vbus_off_ms' "$S/drivers/usb/musb/musb_ark.c" || die "0018 missing"
+# Wi-Fi chip lock-up at power-on (research/wifi-chip-lockup-20261218.md), in
+# every install build, applied once like 0018, on top of the spike's rtw88
+# patches 0008, 0013 and 0016: 0019 keeps a USB chip powered while its
+# interface is idle (no IPS power-off and power-on; rtw88_core.ips_usb=1
+# restores upstream), 0020 submits the receive URBs only while the chip is
+# powered (rtw88_usb.rx_powered_only=0 restores upstream).
+R=drivers/net/wireless/realtek/rtw88
+grep -q 'rtw_ips_allowed' "$S/$R/ps.c" ||
+  (cd "$S" && patch -s -p1 < /k612/patches/0019-wifi-rtw88-keep-usb-chip-powered-while-idle.patch) ||
+  die "0019-wifi-rtw88-keep-usb-chip-powered-while-idle.patch does not apply"
+grep -q 'rtw_ips_allowed' "$S/$R/ps.c" && grep -q 'rtw_ips_allowed' "$S/$R/mac80211.c" && grep -q 'rtw_ips_allowed' "$S/$R/main.c" || die "0019 missing"
+grep -q 'rx_powered_only' "$S/$R/usb.c" ||
+  (cd "$S" && patch -s -p1 < /k612/patches/0020-wifi-rtw88-usb-rx-urbs-only-while-powered.patch) ||
+  die "0020-wifi-rtw88-usb-rx-urbs-only-while-powered.patch does not apply"
+grep -q 'rx_powered_only' "$S/$R/usb.c" && grep -q 'rx_started' "$S/$R/usb.h" || die "0020 missing"
 # The install device trees (the second includes the first, which includes the spike's).
 cp /k612/ark1668-p2000-spike.dts /k612/ark1668-p2000-install.dts /k612/install/ark1668-p2000-install-mcutx.dts "$S/$D/"
 # The OpenP2000 boot splash the install device tree includes with /incbin/
@@ -257,7 +287,9 @@ diff $OUTD/config-spike "$O/.config" > $OUTD/config.diff || true
 # access point, which a U-Boot boot does not have); the install autostart as
 # /bin/p2000-autostart and the shared one as its library; /init is the shared
 # init with install/init.patch (banner, carry from the stick, hygiene, diag
-# file, restart handler); the hygiene rule as a library for both.
+# file, restart handler, the masking of the files it writes to the stick);
+# the hygiene rule and diag.sh (the RAM diagnostic record, its dump and the
+# masking) as libraries for both.
 mkdir -p "$O/p2000-initramfs"
 patch -s -o "$O/p2000-initramfs/init-install" /k612/initramfs/init /k612/install/init.patch > /dev/null ||
   die "install/init.patch does not apply to initramfs/init"
@@ -265,7 +297,7 @@ patch -s -o "$O/p2000-initramfs/init-install" /k612/initramfs/init /k612/install
 sed -e '/^dir \/lib\/firmware\/rtl_bt /d' -e '/^file \/lib\/firmware\/rtl_bt\//d' \
     -e 's#^file /bin/p2000-autostart /k612/initramfs/p2000-autostart #file /bin/p2000-autostart /k612/install/p2000-autostart #' \
     -e 's#^file /bin/hostapd [^ ]* 0755 0 0$#file /bin/hostapd /k612/install/hostapd-wait 0755 0 0#' \
-    -e 's#^dir /lib/p2000 0755 0 0$#&\nfile /lib/p2000/p2000-autostart.sh /k612/initramfs/p2000-autostart 0644 0 0\nfile /lib/p2000/stick-hygiene.sh /k612/install/stick-hygiene.sh 0644 0 0#' \
+    -e 's#^dir /lib/p2000 0755 0 0$#&\nfile /lib/p2000/p2000-autostart.sh /k612/initramfs/p2000-autostart 0644 0 0\nfile /lib/p2000/stick-hygiene.sh /k612/install/stick-hygiene.sh 0644 0 0\nfile /lib/p2000/diag.sh /k612/install/diag.sh 0644 0 0#' \
     -e "s#^file /init /k612/initramfs/init 0755 0 0\$#file /init $O/p2000-initramfs/init-install 0755 0 0#" \
     -e 's#/out/dl/#/spike/dl/#' \
     "$O/initramfs-base.list" > "$O/initramfs-install-base.list"
@@ -273,20 +305,20 @@ grep -q '^file /bin/p2000-autostart /k612/install/p2000-autostart ' "$O/initramf
   grep -q '^file /lib/p2000/p2000-autostart.sh /k612/initramfs/p2000-autostart ' "$O/initramfs-install-base.list" &&
   grep -q '^file /bin/hostapd /k612/install/hostapd-wait 0755 0 0$' "$O/initramfs-install-base.list" &&
   grep -q '^file /lib/p2000/stick-hygiene.sh ' "$O/initramfs-install-base.list" &&
+  grep -q '^file /lib/p2000/diag.sh /k612/install/diag.sh 0644 0 0$' "$O/initramfs-install-base.list" &&
   grep -q "^file /init $O/p2000-initramfs/init-install 0755 0 0\$" "$O/initramfs-install-base.list" &&
   ! grep -q 'rtl_bt\|/out/' "$O/initramfs-install-base.list" || die "rewriting the initramfs list failed"
 # NAND variant: /init gets install/init-nand.patch on top (NAND root first,
 # stick root as fallback; the cold-start carry from the flash); /bin/p2000-autostart
 # is install/p2000-autostart-nand with the install autostart as its library;
-# nand-root.sh, flash-carry.sh, diag.sh (the RAM diagnostic record and its
-# hot-plug dump), bootlog.sh (the boot history and failed boots' records in the
+# nand-root.sh, flash-carry.sh, bootlog.sh (the boot history and failed boots' records in the
 # flash state), wifi-watch.sh (the access point's watcher) and p2000-state.
 if [ "$VARIANT" = nand ]; then
   patch -s -o "$O/p2000-initramfs/init-nand" "$O/p2000-initramfs/init-install" /k612/install/init-nand.patch > /dev/null ||
     die "install/init-nand.patch does not apply to the install init"
   sed -i -e "s#^file /init $O/p2000-initramfs/init-install 0755 0 0\$#file /init $O/p2000-initramfs/init-nand 0755 0 0#" \
       -e 's#^file /bin/p2000-autostart /k612/install/p2000-autostart #file /bin/p2000-autostart /k612/install/p2000-autostart-nand #' \
-      -e 's#^file /lib/p2000/stick-hygiene.sh .*$#&\nfile /lib/p2000/p2000-autostart-install.sh /k612/install/p2000-autostart 0644 0 0\nfile /lib/p2000/nand-root.sh /k612/install/nand-root.sh 0644 0 0\nfile /lib/p2000/flash-carry.sh /k612/install/flash-carry.sh 0644 0 0\nfile /lib/p2000/diag.sh /k612/install/diag.sh 0644 0 0\nfile /lib/p2000/wifi-watch.sh /k612/install/wifi-watch.sh 0644 0 0\nfile /lib/p2000/bootlog.sh /k612/install/bootlog.sh 0644 0 0\nfile /lib/p2000/wifi-country.tab /k612/install/wifi-country.tab 0644 0 0#' \
+      -e 's#^file /lib/p2000/stick-hygiene.sh .*$#&\nfile /lib/p2000/p2000-autostart-install.sh /k612/install/p2000-autostart 0644 0 0\nfile /lib/p2000/nand-root.sh /k612/install/nand-root.sh 0644 0 0\nfile /lib/p2000/flash-carry.sh /k612/install/flash-carry.sh 0644 0 0\nfile /lib/p2000/wifi-watch.sh /k612/install/wifi-watch.sh 0644 0 0\nfile /lib/p2000/bootlog.sh /k612/install/bootlog.sh 0644 0 0\nfile /lib/p2000/wifi-country.tab /k612/install/wifi-country.tab 0644 0 0#' \
       "$O/initramfs-install-base.list"
   echo "file /bin/p2000-state /k612/install/p2000-state 0755 0 0" >> "$O/initramfs-install-base.list"
   # The boot history and the records of failed boots in the flash state (bootlog.sh,
@@ -405,6 +437,14 @@ make -s -C "$S" O="$O" -j1 W=1 drivers/tty/serial/amba-pl011.o > $OUTD/w1-pl011.
 make -s -C "$S" O="$O" -j1 drivers/tty/serial/amba-pl011.o > /tmp/pl011.log 2>&1 ||
   { cat /tmp/pl011.log >&2; die "amba-pl011.c does not build"; }
 grep -c 'p2000_tx_gate' "$S/drivers/tty/serial/amba-pl011.c" > $OUTD/pl011-gate-count.txt
+# The start-up patches, the same way (verify: empty logs).
+for f in crypto/jitterentropy-kcapi drivers/usb/musb/musb_ark drivers/net/wireless/realtek/rtw88/ps \
+         drivers/net/wireless/realtek/rtw88/mac80211 drivers/net/wireless/realtek/rtw88/usb; do
+  n=${f##*/}
+  make -s -C "$S" O="$O" -j1 W=1 $f.o > $OUTD/w1-$n.log 2>&1 || { cat $OUTD/w1-$n.log >&2; die "$f.c does not build"; }
+  [ ! -s $OUTD/w1-$n.log ] || { cat $OUTD/w1-$n.log >&2; die "$f.c: W=1 warnings"; }
+  make -s -C "$S" O="$O" -j1 $f.o > /tmp/$n.log 2>&1 || { cat /tmp/$n.log >&2; die "$f.c does not build"; }
+done
 NANDDTB=
 if [ "$VARIANT" = nand ]; then
   # The NAND driver alone with W=1 (and -Werror), as coldboot.c; the log must stay empty.

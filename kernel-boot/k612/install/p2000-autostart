@@ -40,7 +40,10 @@
 #              Its status line ("mcu-ready sent ..." or "failed ...") is written
 #              when it has finished, at the latest before "done".
 #
-# The shared steps then load each group from load-order.txt in this initramfs,
+# The shared steps then run in the order of main() below (the shared steps, with
+# Bluetooth's groups and services in the background from the start and LIVI's
+# configuration and keys while they start; research/boot-wave3-scripts-20261218.md).
+# They load each group from load-order.txt in this initramfs,
 # with the .ko files read from /run/p2000-modules (insmod_ko below). Nothing is
 # deleted from the stick; the shared end-of-run cleanup finds no .ko here.
 #
@@ -94,7 +97,8 @@ mcu_ready_send() {
 # The shared load_group passes $MODS/<group>/<module>; the file is on the stick.
 insmod_ko() { kmod_insmod "$KMOD_DIR/${1#"$MODS"/}"; }
 lcd_driver_start() { echo 1 > /sys/module/ark1668_lcdfb/parameters/start; }
-splash_state() { cat "$SPLASH" 2>/dev/null; }
+# (the shell's read, not cat: one program less, twice per start)
+splash_state() { s_=; { read -r s_ < "$SPLASH"; } 2>/dev/null; echo "$s_"; }
 splash_write() { { echo "$1" > "$SPLASH"; } 2>/dev/null; }
 # kernel messages off the console; its screen cleared, cursor off
 console_quiet() { { dmesg -n 1; printf '\033[H\033[2J\033[3J\033[?25l' > /dev/tty0; } 2>/dev/null; }
@@ -102,7 +106,8 @@ console_quiet() { { dmesg -n 1; printf '\033[H\033[2J\033[3J\033[?25l' > /dev/tt
 console_bind() {
 	for v in /sys/class/vtconsole/vtcon*; do
 		[ -e "$v/name" ] || continue
-		case "$(cat "$v/name")" in *"frame buffer"*) { echo "$1" > "$v/bind"; } 2>/dev/null ;; esac
+		n_=; { read -r n_ < "$v/name"; } 2>/dev/null
+		case $n_ in *"frame buffer"*) { echo "$1" > "$v/bind"; } 2>/dev/null ;; esac
 	done
 }
 console_say() { { printf '\033[?25h\n%s\n' "$*" > /dev/tty0; } 2>/dev/null; }
@@ -123,7 +128,7 @@ splash_lcd_start() {
 		return 0
 	fi
 	console_bind 0
-	mkdir -p "${FB_MARK%/*}" && : > "$FB_MARK"
+	{ [ -d "${FB_MARK%/*}" ] || mkdir -p "${FB_MARK%/*}"; } && : > "$FB_MARK"
 	if splash_write redraw; then
 		splash_kept=1
 		say "splash: kept on the LCD's first page until the UI's first frame"
@@ -218,6 +223,233 @@ mcu_ready_collect() {
 }
 # the shared main's hook right before "done"
 before_done() { mcu_ready_collect; }
+
+# the uptime with the shell's own read (the shared now() runs cut: one program start per mark
+# and per poll of the background waits). Here and not in the shared script, which is also in
+# the spike kernel whose hash install/build.sh pins (BASE).
+now() { read -r u_ _ < /proc/uptime; echo "$u_"; }
+
+# ---- fewer programs on the serial start (research/boot-wave3-scripts-20261218.md) -------------
+# The shared settings() with one line changed: the carriage returns are taken out with the shell's
+# own pattern removal, not with `$(printf | tr -d '\r')` (a subshell, a pipe and a tr program for
+# every line of the file, comments too: 23 lines on the car, between "mcu-ready" and the LCD's
+# start). Every CR in the line goes, as with tr -d; a line without one is left as it is.
+CR_=$(printf '\r')
+settings() {
+	f=${1:-$SETTINGS}
+	[ -f "$f" ] || { say "settings: no $f, defaults"; return 0; }
+	n=0
+	while IFS= read -r line || [ -n "$line" ]; do
+		n=$((n + 1))
+		while case $line in *"$CR_"*) ;; *) false ;; esac; do line=${line%%"$CR_"*}${line#*"$CR_"}; done
+		case $line in '' | '#'*) continue ;; esac
+		key=${line%%=*} val=${line#*=}
+		[ "$key" != "$line" ] || { say "settings line $n: not KEY=value, ignored"; continue; }
+		good=1
+		case $key in
+		CP_HAND) case $val in lhd | rhd) ;; *) good=0 ;; esac ;;
+		CP_DOCK) case $val in side | bottom | auto) ;; *) good=0 ;; esac ;;
+		CP_DPI) case $val in '' | *[!0-9]*) good=0 ;; *) [ ${#val} -le 3 ] || good=0 ;; esac ;;
+		CP_SAFE | CP_VIEW) four_ok "$val" || good=0 ;;
+		CP_INPUT) case $val in knob | touch) ;; *) good=0 ;; esac ;;
+		CP_UI) case $val in 0 | 1) ;; *) good=0 ;; esac ;;
+		*) say "settings line $n: unknown key $key, ignored"; continue ;;
+		esac
+		if [ "$good" = 1 ]; then
+			eval "$key=\$val"	# key is one of the names matched above
+		else
+			say "settings line $n: bad value for $key, default kept"
+		fi
+	done < "$f"
+	say "settings from $f"
+}
+# The framebuffer's name with the shell's read (the shared one runs cat in a subshell).
+FB0_NAME=/sys/class/graphics/fb0/name
+fb_is_lcd() { n_=; { read -r n_ < "$FB0_NAME"; } 2>/dev/null; case $n_ in *lcd*) return 0 ;; esac; return 1; }
+
+# The audio wait (the shared audio_start with one line changed: its trigger). The shared one
+# waits for '\[helperd\] adapter .* up' or 'published _airplay\._tcp'. Core's log has the
+# helper's line as "[helper] [helper] adapter <address> up (RFCOMM ch 3)" (core's prefix, then
+# the helper's own), so the first pattern never matched and PipeWire's start (2.2-3.9 s, about
+# 3.6 s of CPU) began at the Bonjour line, 1.3-2.0 s before the adapter was up, in the middle of
+# its profile registration and power-up (car logs 2026-12-17/18, run5: published 17.08, audio
+# start 17.91, adapter up 18.69, audio up 21.84). Here: the adapter up, or, should that line be
+# missing, the phone's Bluetooth connect or a session (wired too). The caps stay: livi + 8 s and
+# 20 s after services-bt, so audio always starts. Core's log is read (a grep of the whole,
+# growing file each 0.3 s) only once LIVI's start is recorded: before, none of these lines can be
+# there (core's log is new from its start on), and the shared wait read it 15-25 times for
+# nothing while core and the UI started. research/boot-btwait-20261218.md.
+AUDIO_TRIGGER='\] adapter [^ ]+ up \(RFCOMM|\] phone connected |\] active session'
+audio_start() {
+	rm -f "$AUDIO_RC"
+	( t0=$(clock_ds)
+	  arc=0; load_group "$AUDIO_GROUP" || arc=1
+	  wn=0 why=
+	  while :; do
+		  l=$(livi_state) t=$(clock_ds)
+		  if [ "$l" = no ]; then why="no livi"
+		  elif [ -n "$l" ] && core_log_has "$AUDIO_TRIGGER"; then why="adapter up"
+		  elif [ $((t - t0)) -ge "$AUDIO_CAP" ]; then why="cap $(ds_fmt "$AUDIO_CAP") s"
+		  elif [ -n "$l" ] && [ $((t - l)) -ge "$AUDIO_AFTER_LIVI" ]; then why="livi + $(ds_fmt "$AUDIO_AFTER_LIVI") s"
+		  elif [ "$wn" -ge 100 ]; then why="poll limit"
+		  fi
+		  [ -z "$why" ] || break
+		  poll_pause; wn=$((wn + 1))
+	  done
+	  mark audio-wait "$why after $(ds_fmt $(($(clock_ds) - t0))) s"
+	  in_root openp2000-services start audio > /dev/null 2>&1; echo "$arc $?" > "$AUDIO_RC" ) &
+	audio_pid=$!
+}
+
+# ---- Bluetooth's part from the start, beside the picture (research/boot-wave3-scripts-20261218.md) ----
+# On the car (speedtest4) the shared main started "services bt" only after the LCD, the UI and the
+# Bluetooth and MFi groups (5.72 s, autostart 3.02 s), and then wrote LIVI's configuration and the
+# key plumbing between "services bt up" (9.13 s) and core's start (10.11 s). Here the same steps run
+# in another order; what each step needs is unchanged:
+#   - the Bluetooth and MFi groups (load_group, in their order) and then `openp2000-services start
+#     bt` run in the background from right after the settings' link, beside the settings, the LCD,
+#     the prep and the UI. Its result is collected (wait, no poll) before LIVI's start, which is the
+#     step that needs it; the "services-bt" status line is marked there, as before, and the groups'
+#     failures are added to the count. Core still starts only after Bluetooth's services are up.
+#   - when the network part LIVI needs is there already (the carry and wlan0, or init's network
+#     start finished), the configuration and the keys run before that wait, while bluetoothd loads;
+#     if the carry comes while bluetoothd still loads, they run then and wlan0 is waited for after
+#     services-bt (CONFIG_DURING_BT below); otherwise the shared order: services-bt, audio, then
+#     the wait for the network, config, keys.
+#   - the LCD's wait polls every 0.05 s instead of 0.2 s, 10 s at most as before.
+# The step names, their results, the timeouts and the "done <failed>" count are the shared ones.
+BT_RC=/run/p2000-autostart.bt-rc
+LCD_POLL=0.05 LCD_POLLS=200
+bt_pid=
+# CONFIG_DURING_BT=1 (research/boot-btfirst-scripts-20261219.md): when the network part is not
+# there yet at the UI, LIVI's configuration and the keys still run while Bluetooth's part starts,
+# as soon as the carry (the access point's configuration, all the configuration needs) is there;
+# wlan0 (core reads its address) is then waited for after services-bt, before LIVI's start.
+# On the car (speedtest9 run17) the carry was there by 6.3 s, wlan0 at 7.4 s and services-bt at
+# 8.2 s, and the configuration (0.8 s) and keys (0.14 s) ran only after it: LIVI started at 9.26 s.
+# 0: the shared order (services-bt, then the wait for the network, config, keys).
+CONFIG_DURING_BT=${CONFIG_DURING_BT:-1}
+BT_NET_POLL=0.1 BT_NET_POLLS=300
+# bt_running: Bluetooth's background part has not written its result yet
+bt_running() { [ -n "$bt_pid" ] && [ ! -e "$BT_RC" ]; }
+# config_early: while Bluetooth's part runs, wait (0.1 s polls, 30 s at most) for the carry or
+# init's network start to finish; true when one of them came before Bluetooth's part ended
+config_early() {
+	i=0
+	while bt_running && ! have_passphrase_source && ! net_settled && [ "$i" -lt "$BT_NET_POLLS" ]; do pause "$BT_NET_POLL"; i=$((i + 1)); done
+	bt_running || return 1
+	have_passphrase_source || net_settled
+}
+# bt_bg_start: the groups, then the services, in the background; "<failed marks> <services' exit>" in BT_RC
+bt_bg_start() {
+	rm -f "$BT_RC"
+	{ echo "$(now) autostart services-bt starting in the background" >> "${TIMES:-$ROOT/run/p2000-boot-times}"; } 2>/dev/null
+	( f0=$failed
+	  for g in $EARLY_GROUPS; do load_group "$g"; done
+	  in_root openp2000-services start bt > /dev/null 2>&1; rc_=$?
+	  echo "$((failed - f0)) $rc_" > "$BT_RC" ) &
+	bt_pid=$!
+}
+# bt_join: the background part's result as the shared main's step 5 marks it, then audio (5b)
+bt_join() {
+	if [ -n "$bt_pid" ]; then
+		wait "$bt_pid"; bt_pid=
+		bf_= brc_=; { read -r bf_ brc_ < "$BT_RC"; } 2>/dev/null; rm -f "$BT_RC"
+		case $bf_ in '' | *[!0-9]*) bf_=0 ;; esac
+		failed=$((failed + bf_))
+		if [ "${brc_:-1}" = 0 ]; then mark services-bt ok; else mark services-bt failed; fi
+	fi
+	rm -f "$LIVI_T"
+	audio_start
+}
+# net_wait: the shared step 6's wait (the carry and wlan0, or init's network start finished)
+net_wait() {
+	i=0
+	while ! livi_net_ready && ! net_settled && [ "$i" -lt 150 ]; do pause 0.2; i=$((i + 1)); done
+}
+# net_config [now]: the shared step 6 (net_wait, then LIVI's configuration); "now" leaves the
+# wait out (config_early has seen the carry or the network start finished)
+net_config() {
+	[ "${1:-}" = now ] || net_wait
+	livi=go
+	if livi_running && config_present; then mark config "kept (livi-core running)"
+	elif ! have_passphrase_source; then mark config "skipped (no access point configuration: no carry archive)"; livi=no
+	elif write_config > /dev/null 2>&1; then mark config written
+	else mark config failed; livi=no; fi
+}
+
+main() {
+	mkdir "$LOCK" 2>/dev/null || { say "already running or done (remove $LOCK to run again)"; return 0; }
+	: > "$STATUS"
+	mark start "$(uname -r 2>/dev/null)"
+	[ -f "$ROOT/etc/p2000-root" ] || { mark root "failed (no stick root at $ROOT)"; before_done; mark done "$failed"; return 1; }
+	ln -sf "${TIMES:-$ROOT/run/p2000-boot-times}" "$TIMES_LINK" 2>/dev/null
+	# 4-5 in the background: Bluetooth and MFi groups, then D-Bus, bluetoothd and Avahi.
+	bt_bg_start
+	settings
+	say "$(settings_show)"
+	settings_show > /run/p2000-openmmi.conf
+
+	# 1-3: picture first. The UI needs only fb0 and the key FIFO; core can come later.
+	lcd=ok
+	if fb_is_lcd; then mark lcd "already started"
+	else
+		lcd_start 2>/dev/null
+		i=0
+		while ! fb_is_lcd && [ "$i" -lt "$LCD_POLLS" ]; do pause "$LCD_POLL"; i=$((i + 1)); done
+		if fb_is_lcd; then mark lcd started; else mark lcd "failed (fb0 is not the LCD driver)"; lcd=no; fi
+	fi
+	if [ "$lcd" = ok ]; then
+		outer prep > /dev/null 2>&1 && mark prep ok || mark prep failed
+		if [ "$CP_UI" != 1 ]; then mark ui "off (CP_UI=0)"
+		elif ui_running; then mark ui "already running"
+		elif ui_start; then mark ui started
+		else mark ui "failed (no $UI_BIN?)"; fi
+	fi
+
+	# 6-7: LIVI's configuration and the key plumbing; while Bluetooth's part still runs when the
+	# network part is there already, else after it (the shared order).
+	if livi_net_ready || net_settled; then
+		net_config
+		outer keys > /dev/null 2>&1 && mark keys ok || mark keys failed
+		bt_join
+	elif [ "$CONFIG_DURING_BT" = 1 ] && config_early; then
+		# the carry (or the network start's end) came while Bluetooth's part still runs
+		{ echo "$(now) autostart config while Bluetooth starts" >> "${TIMES:-$ROOT/run/p2000-boot-times}"; } 2>/dev/null
+		net_config now
+		outer keys > /dev/null 2>&1 && mark keys ok || mark keys failed
+		bt_join
+		# wlan0 for core, as net_config would have waited for it
+		[ "$livi" != go ] || net_wait
+	else
+		bt_join
+		net_config
+		outer keys > /dev/null 2>&1 && mark keys ok || mark keys failed
+	fi
+
+	# 8: LIVI, only after Bluetooth's services (bt_join above).
+	if [ "$livi" = go ]; then
+		if in_root openp2000-carplay start > /dev/null 2>&1; then mark livi started; echo "$(clock_ds)" > "$LIVI_T"
+		else mark livi failed; echo no > "$LIVI_T"; fi
+	else
+		mark livi "not started"; echo no > "$LIVI_T"
+	fi
+
+	# 9-10: the decoder after the phone's Bluetooth connect; both background starts' results.
+	media_start
+	media_wait
+	audio_wait
+	rm -f "$LIVI_T"
+
+	# The embedded modules are loaded; their files would only hold RAM (about
+	# 1.6 MiB). load-order.txt and SHA256SUMS stay; unit.sh uploads a module if
+	# one is ever needed again.
+	if [ "$failed" = 0 ]; then
+		for g in $EARLY_GROUPS $AUDIO_GROUP $LATE_GROUPS; do rm -f "$MODS/$g/"*.ko; done
+	fi
+	before_done
+	mark done "$failed"
+}
 
 # The shared main() runs these right after its "start" line (status file
 # fresh, lock taken); the shared mark() with that one hook added.

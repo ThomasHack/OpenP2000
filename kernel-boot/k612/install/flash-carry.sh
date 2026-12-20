@@ -119,6 +119,28 @@ FC_STARTED=${FC_STARTED:-/run/p2000-carry.started}
 FC_NETSTATUS=${FC_NETSTATUS:-/run/p2000-net.status}
 # why the flash carry failed (one line, file names only), for the watcher and the record
 FC_WHY=${FC_WHY:-/run/p2000-carry.why}
+# The userdata memo (2026-12-18, research/boot-kernel-next-20261218.md): the
+# read-only UBIFS mount of userdata costs about 0.4 s of CPU at every start,
+# and on most units it finds none of the three files. That result is kept in
+# the flash state (outside root/, never bound or copied into the Debian root)
+# with a fingerprint of userdata; while the fingerprint is the same, the mount
+# is skipped. The fingerprint (fc_ud_fp) is a SHA-256 over: the memo's
+# version and the files it stands for (FC_MEMO_V: a change of what step 1
+# takes invalidates it), the UBI device's and volume's sysfs numbers (PEB
+# count, bad PEBs, max and mean erase counter, reserved LEBs, data bytes),
+# the first 4 KiB of LEB 0 (the UBIFS superblock: its UUID changes with any
+# new file system) and the whole of LEB 1 (the first copy of the master
+# node). Every read-write mount of UBIFS writes a new master node with a new
+# sequence number before anything else can change (fs/ubifs/super.c
+# mount_ubifs, the same in the stock 3.4 kernel), so a stock system that
+# changed a file has changed LEB 1. Read through the read-only UBI volume
+# device, about 64 page reads; nothing is mounted and nothing is written to
+# userdata. Only "nothing found" is kept, never anything found; a memo that
+# does not match (a power cut while it was written included) means the
+# full read, which then writes it again.
+FC_DEVDIR=${FC_DEVDIR:-/dev}
+FC_MEMO=${FC_MEMO:-$FC_STATE/carry/userdata.none}
+FC_MEMO_V="p2000-carry-userdata-none 1 p2000-ssh/dropbear_ed25519_host_key:16384 p2000-ssh/owner.credential:4096 p2000-ssh/owner-keys/authorized_keys:65536"
 # ---------------------------------------------------------------------------------
 
 fc_cat() { c=; read -r c 2>/dev/null < "$1"; echo "$c"; }
@@ -147,7 +169,61 @@ fc_ubi() {
 	done
 	[ -n "$v" ] || { fc_why="no UBI volume $2 on $1"; return 1; }
 	[ "$(fc_cat "$v/type")" = dynamic ] || { fc_why="volume $2 on $1 is $(fc_cat "$v/type"), not a UBIFS volume"; return 1; }
-	fc_dev=${u##*/}:$2
+	fc_dev=${u##*/}:$2 fc_u=$u fc_v=$v
+}
+
+# fc_ud_fp: fc_fp = the userdata fingerprint (see FC_MEMO) of the volume
+# fc_ubi found last ($fc_u, $fc_v), or empty and 1. Reads only.
+fc_ud_fp() {
+	fc_fp=
+	n=${fc_v##*/} leb=$(fc_cat "$fc_v/usable_eb_size")
+	case $leb in '' | *[!0-9]*) return 1 ;; esac
+	[ "$leb" -ge 4096 ] && [ $((leb % 2048)) = 0 ] || return 1
+	f=$FC_DEVDIR/$n
+	[ -e "$f" ] && [ ! -L "$f" ] && [ ! -d "$f" ] || return 1
+	dd if="$f" of="$FC_WORK/fp.0" bs=2048 count=2 2>/dev/null &&
+		dd if="$f" of="$FC_WORK/fp.1" bs="$leb" skip=1 count=1 2>/dev/null || { rm -f "$FC_WORK"/fp.*; return 1; }
+	a=$(wc -c < "$FC_WORK/fp.0") b=$(wc -c < "$FC_WORK/fp.1")
+	if [ "$((a))" = 4096 ] && [ "$((b))" = "$leb" ]; then
+		fc_fp=$({ echo "$FC_MEMO_V"
+			for k in total_eraseblocks bad_peb_count max_ec mean_ec; do echo "$k=$(fc_cat "$fc_u/$k")"; done
+			for k in reserved_ebs data_bytes usable_eb_size; do echo "$k=$(fc_cat "$fc_v/$k")"; done
+			cat "$FC_WORK/fp.0" "$FC_WORK/fp.1"; } | sha256sum | cut -c1-64)
+	fi
+	rm -f "$FC_WORK"/fp.*
+	case $fc_fp in [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) return 0 ;; esac
+	fc_fp=; return 1
+}
+
+# fc_state_rw: the flash state is mounted read-write (UBIFS).
+fc_state_rw() { grep -q " $FC_STATE ubifs rw" "$FC_MOUNTS" 2>/dev/null && [ -d "$FC_STATE" ] && [ ! -L "$FC_STATE" ]; }
+
+# fc_memo_hit: the memo says userdata had nothing and its fingerprint is
+# today's. Sets fc_fp (also for fc_memo_save after a full read).
+fc_memo_hit() {
+	fc_fp=
+	fc_state_rw && fc_ud_fp || return 1
+	[ -f "$FC_MEMO" ] && [ ! -L "$FC_MEMO" ] && [ ! -L "${FC_MEMO%/*}" ] || return 1
+	[ "$(fc_cat "$FC_MEMO")" = "$FC_MEMO_V $fc_fp" ]
+}
+
+# fc_memo_save: keep "nothing in userdata" for fingerprint fc_fp (power-cut
+# safe: a new file, synced, renamed, synced; the flash state is mounted -o sync).
+fc_memo_save() {
+	[ -n "$fc_fp" ] && fc_state_rw || return 0
+	d=${FC_MEMO%/*}
+	if [ ! -L "$d" ] && { [ -d "$d" ] || mkdir -m 700 "$d"; } && chmod 700 "$d" &&
+		echo "$FC_MEMO_V $fc_fp" > "$FC_MEMO.new" && chmod 600 "$FC_MEMO.new" && sync && mv -f "$FC_MEMO.new" "$FC_MEMO" && sync; then
+		return 0
+	fi
+	rm -f "$FC_MEMO.new"
+	say "flash carry: keeping the userdata memo in the flash state FAILED (the next start reads userdata again)"
+}
+
+# fc_memo_drop: userdata had something: a memo from before goes.
+fc_memo_drop() {
+	{ [ -e "$FC_MEMO" ] || [ -L "$FC_MEMO" ]; } && fc_state_rw || return 0
+	rm -f "$FC_MEMO" "$FC_MEMO.new" && sync
 }
 
 # fc_mount DEV: UBIFS read-only at $FC_MNT/v; fc_umount undoes it.
@@ -270,16 +346,25 @@ fc_build() {
 	# Settings page (/bin/p2000-ssh, research/ssh-access.md): without it the
 	# access point still comes up, SSH stays off until the user turns it on
 	# (the host key is then made on the unit and kept in the flash state).
+	# A memo in the flash state skips the mount while userdata is unchanged (FC_MEMO).
 	s=p2000-ssh ud=
 	if ! fc_ubi "$FC_UD_MTD" "$FC_UD_VOL"; then
 		ud="userdata: $fc_why"
+	elif fc_memo_hit; then
+		ud="userdata: unchanged since it was last read, nothing of $s in it (remembered in the flash state)"
 	elif ! fc_mount "$fc_dev"; then
 		fc_umount; ud="userdata: read-only UBIFS mount of $fc_dev FAILED (nothing was written)"
 	else
+		# (FC_MEMO_V names exactly these three files and limits)
 		fc_copy $s/dropbear_ed25519_host_key hostkey 16384 || ud="userdata: no $s/dropbear_ed25519_host_key"
 		fc_copy $s/owner.credential owner.credential 4096
 		fc_copy $s/owner-keys/authorized_keys ak.owner 65536
 		fc_umount
+		if [ -f "$FC_WORK/hostkey" ] || [ -f "$FC_WORK/owner.credential" ] || [ -f "$FC_WORK/ak.owner" ]; then
+			fc_memo_drop
+		else
+			fc_memo_save
+		fi
 	fi
 	[ -z "$ud" ] || say "flash carry: no SSH identity from userdata ($ud): access point only; SSH as Settings > SSH access says"
 	# 2. Dropbear, the access point template, DHCP: the stock root in mtd6 if it

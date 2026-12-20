@@ -17,11 +17,19 @@ Nothing yet.
 
 ## 0.6.0 (2026-12-20)
 
-- Faster wireless CarPlay start: the phone's pairing check no longer waits 2 s or more for random numbers, and the kernel starts about 0.4 s sooner. *On the car (one logged start).*
-- Faster first CarPlay picture: the media plugin list is made at build time, flash reads wait less, and the screen's start-up code is read in one piece. *Offline.*
-- CarPlay recovers when the Bluetooth service starts late or restarts. *Offline.*
-- The diagnostic dump records video smoothness and the time of the first picture. *Offline.*
-- The diagnostic dump records CPU time and memory faults per process. *On the car.*
+- Faster start: wireless CarPlay's first picture comes about 22-24 s after power-on, instead of about 28 s (best starts about 22 s; it varies by a second or two with the phone's own Bluetooth and Wi-Fi timing). *On the car.*
+- The picture shows as soon as it is ready, and the first seconds of video are smoother. *On the car.*
+- The unit stays responsive while the session starts: the phone's requests are answered promptly. *On the car.*
+- Snappier list scrolling with the knob. *On the car.*
+- The phone used last is called first; other phones are left alone during a session. *Offline.*
+- Music plays through PipeWire directly. *On the car (release candidate).*
+- Wi-Fi access point lock-ups seen before 0.6.0 have not been seen since the driver fixes. The automatic recovery itself is unproven. *Offline.*
+
+Known issues:
+
+- Music starts a few seconds after the picture, by design.
+- The connecting spinner is not perfectly steady.
+- Siri and navigation prompts can sound rough at first.
 
 ## 0.5.0 (2026-12-17)
 

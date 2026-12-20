@@ -16,6 +16,19 @@
 > new `branding/bootlogo.jpg` is 10,611 bytes (`3b721bee…`); the next NAND root moves a flash
 > state's `var/lib/openmmi/*.conf` to `var/lib/openp2000/` once (`install/nand-root.sh` state_migrate).
 
+## OpenP2000 0.6.0-alpha first release candidate (built 2026-12-20; flashed and driven on the car, log check pending)
+
+**Built from** `4fb2eca` (branch `release/0.6.0-rc`) by `release/build-release.sh`, VERSION 0.6.0, `release/STAGE` `alpha`.
+Flashed from a stick and driven by the owner; the logs were being checked when this was written. What it changes against
+speedtest15: `research/boot-wave3-20261218.md`, section "Release candidate". Only the commits after `4fb2eca` (merge of
+`origin/main`, documentation, changelog) are not in the image; the image inputs are unchanged.
+
+- zImage `6a4be3e8ef74c335c5be9a26d3508303af956f3d45f12b67564c09e4f59c779d`
+- rootfs.img `2db81c62b06fcd9ff9b5e7e3b7c29b3a5ee957832e41d84848cfe89495046a60` (631 of 688 PEBs)
+
+CI builds the release again from the pushed commit; its `rootfs.img` differs from a local build (machine id, ldconfig
+cache), see `docs/BUILDING.md`.
+
 ## OpenP2000 0.5.0-alpha.speedtest1, speed test build (built 2026-12-18; works on the car)
 
 **On the car (2026-12-18, flashed from a stick).** The owner reports that it works. One logged

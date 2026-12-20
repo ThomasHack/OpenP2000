@@ -13,7 +13,7 @@ To release, add bullets under "Unreleased" and run
 
 ## Unreleased
 
-Nothing yet.
+- Diagnostics for Bluetooth pairing faults (test build): the stick dump now masks phone names, stamps every bluetoothd line with the uptime, adds the adapter state, the known phones and a key-free HCI trace. bluetoothd debug and the HCI trace are on in `/etc/openp2000/bt-diag.conf`; set both to 0 for a release. *Offline; not yet on the car.*
 
 ## 0.6.1 (2026-12-21)
 

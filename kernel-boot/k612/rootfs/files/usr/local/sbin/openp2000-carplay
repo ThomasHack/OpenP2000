@@ -263,7 +263,27 @@ start() {
 			{ tail -n 5 "$KLOG" | mask; say "warning: openp2000-keys exited right after start (log $KLOG)"; }
 	fi
 	web_late
+	btlog_late
 	say "up. A paired phone reconnects by itself; a new one: pair with the car name in config (OpenP2000)."
+}
+
+# btlog_late: the HCI trace ring (/etc/openp2000/bt-diag.conf, BT_BTMON=1, a test aid) starts after
+# the autostart's "done" plus 10 s, niced, so it costs the start nothing. Off: no waiter at all.
+btlog_late() {
+	btm_=
+	{ while IFS='=' read -r k_ v_ || [ -n "$k_" ]; do [ "$k_" = BT_BTMON ] && btm_=$v_; done < "${OPENP2000_BTDIAG_CONF:-/etc/openp2000/bt-diag.conf}"; } 2>/dev/null
+	[ "${BT_BTMON:-$btm_}" = 1 ] || return 0
+	stamp "btmon scheduled"
+	(
+		cd /
+		setsid nice -n 10 sh -c '
+			i=0
+			while [ "$i" -lt 300 ] && grep -q " autostart start " "$1" 2> /dev/null && ! grep -q " autostart done " "$1" 2> /dev/null; do
+				sleep 1; i=$((i + 1))
+			done
+			sleep 10
+			exec $2 start btlog --if-enabled' sh "$TIMES" "$SERVICES" > /tmp/openp2000-btlog-start.log 2>&1 < /dev/null 9>&- &
+	)
 }
 
 # web_late: the web page starts last, niced, only when enabled (see the top). The waiter runs

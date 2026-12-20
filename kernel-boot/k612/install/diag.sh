@@ -18,7 +18,8 @@
 #            autostart status and log, the start's timing record
 #            /run/p2000-boot-times as boot-times.txt, net.log, hostapd/Dropbear logs, the
 #            Wi-Fi driver's state, USB devices, the LIVI core/key/UI log
-#            tails, the media host's output.log and its [vstats] video lines as
+#            tails, bluetoothd's log (bluetoothd.log; there and in livi-core.log a Bluetooth
+#            address is a numbered pseudonym, bt:A, bt:B, the same in both), the media host's output.log and its [vstats] video lines as
 #            video-stats.txt, and the media host's GStreamer plugin registry as gst-registry.bin, a binary copy
 #            that is not masked) into DIR (p2000-diag/runN/ on the stick), done.txt last.
 #            init calls it when a stick is plugged in after the root is in
@@ -128,21 +129,75 @@ diag_secrets() {
 		printf '%s\n' "$dg_v" | sed 's/\./\\./g' > "$DIAG_DIR/.ssid" ;; esac ;; esac
 	dg_v=
 }
-diag_secrets_drop() { rm -f "$DIAG_DIR/.secrets" "$DIAG_DIR/.secrets.n" "$DIAG_DIR/.ssid"; }
+diag_secrets_drop() { rm -f "$DIAG_DIR/.secrets" "$DIAG_DIR/.secrets.n" "$DIAG_DIR/.ssid" "$DIAG_DIR/.btmap"; }
 
-# diag_mask [livi]: stdin to stdout, secrets dropped, addresses masked.
+# diag_btmask: stdin to stdout, every Bluetooth address (aa:bb:cc:dd:ee:ff, or BlueZ's
+# dev_AA_BB_CC_DD_EE_FF) replaced by a pseudonym: the first address seen in this dump is
+# bt:A, the next bt:B, and so on (AA after Z). The same address gets the same token in every
+# file of one dump (the table is $DIAG_DIR/.btmap, in RAM, 0600, removed with the secrets), so
+# the lines of the Bluetooth daemon and of LIVI's core log can be tied to one phone. The token
+# is its number in the order of appearance: no part of the address is kept, and a later dump
+# starts afresh. Only for the files that need it (diag_put NAME "" bt); it runs before the
+# general rules, and what it does not take (7 groups, IPv6) is masked as <addr> as before.
+diag_btmask() {
+	[ -d "$DIAG_DIR" ] || diag_init
+	(umask 077; awk -v map="$DIAG_DIR/.btmap" '
+	function tok(n,  s, r) {
+		s = ""
+		while (n > 0) { r = (n - 1) % 26; s = sprintf("%c", 65 + r) s; n = int((n - 1) / 26) }
+		return "bt:" s
+	}
+	# before the match: a letter or digit, or the end of a longer chain of address groups (a group
+	# "xx:" that does not belong to a word, as "mac:" does) is no start of an address; after it: a
+	# letter or digit, or ":" and a hex digit. Such strings are left to the <addr> rule.
+	function bad_before(o,  n, c) {
+		n = length(o); if (n == 0) return 0
+		c = substr(o, n, 1)
+		if (c ~ /[0-9A-Za-z]/) return 1
+		if (c == ":") {
+			if (n >= 2 && substr(o, n - 1, 1) == ":") return 1
+			if (n >= 3 && substr(o, n - 2, 2) ~ /^[0-9A-Fa-f][0-9A-Fa-f]$/ && (n == 3 || substr(o, n - 3, 1) !~ /[0-9A-Za-z]/)) return 1
+		}
+		return 0
+	}
+	function bad_after(p,  c) {
+		c = substr(p, 1, 1)
+		if (c ~ /[0-9A-Za-z]/) return 1
+		return (c == ":" && substr(p, 2, 1) ~ /[0-9A-Fa-f]/)
+	}
+	# (no {5}: the awk of the unit or of the build image may lack interval expressions)
+	BEGIN { hx = "[0-9A-Fa-f][0-9A-Fa-f]"; while ((getline l < map) > 0) seen[l] = ++cnt; close(map) }
+	{
+		out = ""; line = $0
+		while (match(line, hx "[:_]" hx "[:_]" hx "[:_]" hx "[:_]" hx "[:_]" hx)) {
+			pre = substr(line, 1, RSTART - 1); m = substr(line, RSTART, RLENGTH); post = substr(line, RSTART + RLENGTH)
+			out = out pre
+			if (bad_before(out) || bad_after(post)) {
+				out = out substr(m, 1, 1); line = substr(m, 2) post; continue
+			}
+			key = toupper(m); gsub(/_/, ":", key)
+			if (!(key in seen)) { seen[key] = ++cnt; print key >> map; close(map) }
+			out = out tok(seen[key]); line = post
+		}
+		print out line
+	}')
+}
+
+# diag_mask [livi] [bt]: stdin to stdout, secrets dropped, addresses masked (with bt: Bluetooth
+# addresses are pseudonyms first, diag_btmask).
 diag_mask() {
 	dg_re=$DIAG_DROP_KV_RE
 	[ "${1:-}" = livi ] && dg_re=$DIAG_DROP_RE
+	dg_bt=cat; [ "${2:-}" = bt ] && dg_bt=diag_btmask
 	dg_sec=$DIAG_DIR/.secrets
 	dg_ss=; [ -s "$DIAG_DIR/.ssid" ] && read -r dg_ss < "$DIAG_DIR/.ssid"
 	if [ -s "$dg_sec" ]; then grep -a -v -F -f "$dg_sec"; else cat; fi |
-		grep -a -v -i -E "$dg_re" | sed -E "$DIAG_ID_RE; ${dg_ss:+s/$dg_ss/<ssid>/g; }$DIAG_ADDR_RE"
+		grep -a -v -i -E "$dg_re" | $dg_bt | sed -E "$DIAG_ID_RE; ${dg_ss:+s/$dg_ss/<ssid>/g; }$DIAG_ADDR_RE"
 }
 
 # ---- the dump -------------------------------------------------------------------------
-# diag_put NAME [livi] < text: one masked file in the RAM staging directory.
-diag_put() { diag_mask "${2:-}" > "$DIAG_DIR/out/$1"; }
+# diag_put NAME [livi] [bt] < text: one masked file in the RAM staging directory.
+diag_put() { diag_mask "${2:-}" "${3:-}" > "$DIAG_DIR/out/$1"; }
 diag_tail() { [ -f "$1" ] && tail -n "$2" "$1" 2>/dev/null; }
 # diag_times: the start's timing record (in the root's /run; /run/p2000-boot-times links it)
 diag_times() { diag_tail "$DIAG_ROOT/run/p2000-boot-times" 400 || diag_tail "$DIAG_RUN/p2000-boot-times" 400; }
@@ -330,6 +385,7 @@ diag_save() {
 	[ -d "$DIAG_DIR" ] || diag_init
 	rm -rf "$DIAG_DIR/out"; mkdir -m 700 "$DIAG_DIR/out" || return 1
 	diag_secrets
+	: > "$DIAG_DIR/.btmap"	# a new dump numbers the Bluetooth addresses afresh
 	dg_o=$DIAG_DIR/out
 	diag_state 2>&1 | diag_put summary.txt
 	{ cat "$DIAG_DIR/events.log.1" "$DIAG_DIR/events.log"; } 2>/dev/null | diag_put events.log
@@ -344,7 +400,11 @@ diag_save() {
 	diag_flash 2>&1 | diag_put flash-reads.txt
 	diag_tail "$DIAG_LOGS/mcu.log" 200 | diag_put mcu.log
 	diag_tail "$DIAG_TMPROOT/openp2000-ui/log" 400 | diag_put ui.log livi
-	{ diag_tail "$DIAG_ROOT/tmp/livi-core.log.1" 300; diag_tail "$DIAG_ROOT/tmp/livi-core.log" 1000; } | diag_put livi-core.log livi
+	{ diag_tail "$DIAG_ROOT/tmp/livi-core.log.1" 300; diag_tail "$DIAG_ROOT/tmp/livi-core.log" 1000; } | diag_put livi-core.log livi bt
+	# bluetoothd's own output (openp2000-services start bt: bluetoothd -n, stdout and stderr into
+	# /tmp/bluetoothd.log in the root's RAM; without a debug flag it holds its start line and its
+	# warnings and errors). Addresses are pseudonyms (bt:A ...), the same as in livi-core.log.
+	diag_tail "$DIAG_ROOT/tmp/bluetoothd.log" 400 | tail -c 65536 | diag_put bluetoothd.log "" bt
 	diag_tail "$DIAG_ROOT/tmp/openp2000-keys.log" 200 | diag_put openp2000-keys.log livi
 	# the media host's own log (livi-gst-host; LIVI makes it new at each host start): [arkfb] lines, and
 	# the [vstats] video smoothness lines (a first-picture line per start with the uptime, a summary

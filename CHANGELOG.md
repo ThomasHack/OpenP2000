@@ -15,6 +15,12 @@ To release, add bullets under "Unreleased" and run
 
 Nothing yet.
 
+## 0.6.1 (2026-12-21)
+
+- Re-pairing after "Forget this car" on the phone: the unit no longer cuts the new pairing short, stops paging a phone that has forgotten it and drops its dead bond. *Offline; not yet on the car.*
+- Settings > Phones lists the phones and forgets one, or all of them, on the unit's own screen. *Offline; not yet on the car.*
+- Diagnostic dumps on a USB stick include the Bluetooth daemon's log, with Bluetooth addresses shown as numbered stand-ins (bt:A, bt:B). *Offline; not yet on the car.*
+
 ## 0.6.0 (2026-12-21)
 
 - Faster start: wireless CarPlay's first picture comes about 22-24 s after power-on, instead of about 28 s (best starts about 21-22 s; it varies by a second or two with the phone's own Bluetooth and Wi-Fi timing). *On the car.*

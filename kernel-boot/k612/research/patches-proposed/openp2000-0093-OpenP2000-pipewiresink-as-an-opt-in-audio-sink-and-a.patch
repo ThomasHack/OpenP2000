@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 11:08:18 +1100
-Subject: [PATCH 093/104] OpenP2000: pipewiresink as an opt-in audio sink, and
+Subject: [PATCH 093/110] OpenP2000: pipewiresink as an opt-in audio sink, and
  a core build without OpenSSL
 
 LIVI_AUDIO_SINK=pipewiresink-music plays music and media streams through

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Sat, 19 Dec 2026 21:17:46 +1100
-Subject: [PATCH 083/104] OpenP2000: page the last session's phone first, and
+Subject: [PATCH 083/110] OpenP2000: page the last session's phone first, and
  no other device during a session
 
 The reconnect loop paged the paired devices round-robin. The phone of the last

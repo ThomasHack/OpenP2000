@@ -1,9 +1,9 @@
 # The OpenP2000 fork of LIVI as patches
 
-`openp2000-0001` to `openp2000-0104` are the whole OpenP2000 fork of LIVI
+`openp2000-0001` to `openp2000-0110` are the whole OpenP2000 fork of LIVI
 (https://github.com/f-io/LIVI, by Lasse Heitgres and the LIVI authors, GPL-3.0-or-later)
-as one hundred and four topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
-`git format-patch --zero-commit --no-signature 6f08c8c8` from the fork branch `openp2000/rc`; do not edit
+as one hundred and ten topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
+`git format-patch --zero-commit --no-signature 6f08c8c8` from the fork branch `openp2000/fix1` (`openp2000/rc` plus patches 0105 to 0110); do not edit
 them by hand.
 
 ```bash
@@ -117,6 +117,12 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0102 | Music through `pipewiresink` by default in the P2000 build |
 | 0103 | The P2000 build makes core without url-video (no OpenSSL) by default; `OPENP2000_CORE_URL_VIDEO=1` builds it with |
 | 0104 | Core asks bluetoothd for the adapter address once, not per refresh |
+| 0105 | Re-pairing after "Forget this car" on the phone (`../repair-after-forget-20261221.md`): a phone that asks to pair is protected for a grace period (90 s from the request and again from its acceptance; `LIVI_BT_PAIR_GRACE_MS`, 0 = off): the reconnect loop neither drops its link for want of a CarPlay session nor pages any phone meanwhile. Ends early with the phone's session. Tested offline; not yet on the car |
+| 0106 | A phone that answers a page with "key missing" (it forgot the unit) is not paged again this boot and its dead bond is removed (`RemoveDevice`), so it pairs like a new phone; two authentication failures in a row stop the pages, the bond kept. Tested offline; not yet on the car |
+| 0107 | A phone that pairs again starts afresh in the reconnect loop (page backoff, strikes and the "not paged" mark reset). Tested offline; not yet on the car |
+| 0108 | Core: `forgetAllDevices` forgets every phone (list, paging, session) and removes every phone bond BlueZ has. Tested offline with a stand-in helper |
+| 0109 | Settings > Phones: each phone with Forget, then Forget all phones, both asking first (Cancel focused); a touch on a settings row opens its page as the knob does. Tested in the simulator (unit tests and the `--check` scenario); not yet on the car |
+| 0110 | Interaction of 0106 and 0108: forgetting a phone whose bond the self-heal already removed works (BlueZ's "does not exist" counts as removed; no error), and a forgotten phone's pairing grace is dropped. Tested offline |
 
 Patches 0001 through 0016 correspond to the fork branch `openp2000/main-pr` (2026-12-16): the branches named above with the author address of 0009 and 0010 set to the GitHub noreply address; same tree (`c5396452`).
 

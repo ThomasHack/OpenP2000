@@ -908,3 +908,22 @@ embeds `install/diag.sh`, which changed. **Built, not on the car, not on a stick
 - zImage `64d9d50f67f6303d1649910af14679c74ef0967b5ae24116d5663bf039540e41`
 - rootfs.img `738adf39f4ffa91e69521f1cc4f09c85c1c024d55acb4ee48f29265fce09e7f6`
 - update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`
+
+## 0.5.0-alpha.speedtest15 (2026-12-20, test build, not a release)
+
+speedtest14 plus: read counters at each boot milestone (`flash-marks.txt`), a page census at dump time
+(`page-census.txt`, the `openp2000-pagecensus` tool in the modules image) and re-read counters in
+`flash-reads.txt`; the NAND driver copies a page's words without a barrier per word (`read_burst`, on) and
+has a stats line and run-time switches (read timing stays 5,4; 4,3 is not enabled); LIVI patch 0093; the
+PipeWire profiler module off. **Test settings in this image:** `LIVI_AUDIO_SINK=pipewiresink-music` (music
+through `pipewiresink`, set in `openp2000-carplay`) and livi-core built with
+`OPENP2000_CORE_URL_VIDEO=0` (without the url-video feature, so without OpenSSL: the binary has no
+libssl/libcrypto dependency; passed as an environment variable to `release/build-release.sh`, not recorded
+in BUILDINFO). Built from d958178 (branch `perf/wave2`, local) with the unit-made GStreamer registry
+(speedtest11 dump, same SHA-256 as speedtest14): exit 0, all gates, 633 of 688 PEBs (55 spare, 1 more than
+speedtest14 for the census tool), check-ubi 50 ok, 1335 s; the spike kernel passed its pin. **Built, not on
+the car, not on a stick.**
+
+- zImage `16a89a8c7f9ec4f246d21ed399c0e9dde0fff98f1a6bcaff7dc2c7bb193908f5`
+- rootfs.img `763c245b7a8ea13b64efd2598a5a1d12b7ed034555b6d9d2d035ae958efa0323`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`

@@ -1339,11 +1339,12 @@ MODULE_PARM_DESC(read_delay,
 
 /*
  * read_burst: inside a fast ECC page read (and only there), copy the data
- * with readsl instead of readl per word (see ark_read_words_burst). On by
- * default built in, off as a module, as read_timing. It is part of what the
- * read timing's self-check compares, and ends with the fast timing.
+ * with readsl instead of readl per word (see ark_read_words_burst). Off by
+ * default: on the car it gained nothing measurable. Switched on by the
+ * parameter at boot, it is part of what the read timing's self-check
+ * compares, and ends with the fast timing.
  */
-static bool rt_burst = IS_BUILTIN(CONFIG_MTD_NAND_ARK_RO);
+static bool rt_burst;
 
 static int ark_read_burst_set(const char *val, const struct kernel_param *kp)
 {
@@ -1363,7 +1364,7 @@ static const struct kernel_param_ops ark_read_burst_ops = {
 	.get = param_get_bool,
 };
 module_param_cb(read_burst, &ark_read_burst_ops, &rt_burst, 0644);
-MODULE_PARM_DESC(read_burst, "copy fast ECC page reads with readsl (no barrier per word); default on built in, off as a module; only with the fast read timing, after its self-check. Writable by root at run time: off at once, on only if a self-check passed with it this boot");
+MODULE_PARM_DESC(read_burst, "copy fast ECC page reads with readsl (no barrier per word); default off; only with the fast read timing, after its self-check. Writable by root at run time: off at once, on only if a self-check passed with it this boot");
 
 struct ark_nfc_stats {
 	u64 pages_read;		/* pages read with ECC */

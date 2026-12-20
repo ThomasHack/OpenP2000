@@ -676,7 +676,13 @@ memochg() {
 		bad "memo $name: $(grep 'flash carry\|ubi1' "$T/out" | tr '\n' '|')"
 	fi
 }
-flip() { printf '\001' | dd of="$R/dev/ubi1_0" bs=1 seek="$1" conv=notrunc 2>/dev/null; }
+# flip OFFSET: change one byte of the userdata image to its complement (XOR 0xff), so the byte always differs
+# from what the random data had there (a fixed 0x01 changed nothing 1 time in 256)
+flip() {
+	fo=$(dd if="$R/dev/ubi1_0" bs=1 skip="$1" count=1 2>/dev/null | od -An -tu1 | tr -d ' ')
+	fn=$(( ${fo:-0} ^ 255 ))
+	printf "$(printf '\\%03o' "$fn")" | dd of="$R/dev/ubi1_0" bs=1 seek="$1" conv=notrunc 2>/dev/null
+}
 memochg "a new master node (one byte of LEB 1)" flip 8192
 memochg "the last byte of LEB 1" flip 16383
 memochg "the superblock (one byte of LEB 0's first 4 KiB)" flip 100

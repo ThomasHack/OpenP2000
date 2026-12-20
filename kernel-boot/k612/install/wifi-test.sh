@@ -610,7 +610,7 @@ echo "845 (livi-core) S 1 1 1 0 -1 4194560 5101 0 9 0 550 150 25 5 20 0 3 0 100 
 mkdir -p "$R/proc/1/task/1"; echo "1 (init) S 0 1 1 0 -1 4194560 10 0 0 0 30 20 300 200 20 0 1 0 1 1000 100" > "$R/proc/1/stat"
 cp "$R/proc/1/stat" "$R/proc/1/task/1/stat"
 printf 'cpu  1000 0 500 3000 20 5 40 0 0 0\n' > "$R/proc/stat"
-printf 'pgfault 12345\npgmajfault 77\npgpgin 4200\npgpgout 90\nworkingset_refault_file 0\nnr_free_pages 9\n' > "$R/proc/vmstat"
+printf 'pgfault 12345\npgmajfault 77\npgpgin 4200\npgpgout 90\nworkingset_refault_file 321\npgsteal_kswapd 4000\npgscan_kswapd 4500\npgscan_direct 7\nnr_free_pages 9\n' > "$R/proc/vmstat"
 # flash reads (diag_flash): disk counters of the mtd/ubi devices, the MTD and UBI statistics, no other disk
 printf '   8       0 sda 1 0 2 3 4 0 5 6\n  31       6 mtdblock6 120 0 9600 40 0 0 0 0\n 252       0 ubiblock0_0 33 0 2640 12 0 0 0 0\n' > "$R/proc/diskstats"
 mkdir -p "$S/class/mtd/mtd6" "$S/class/ubi/ubi0" "$S/class/ubi/ubi0_0"
@@ -618,9 +618,25 @@ echo 4096 > "$S/class/mtd/mtd6/erasesize"; echo 670 > "$S/class/ubi/ubi0/total_e
 echo "31:6" > "$S/class/mtd/mtd6/dev"
 mkdir -p "$S/module/ark_nand_ro/parameters"
 echo "reads=22153 read_us=5160000 us_per_read=232 pages=22153 fast_pages=22153 short_pages=22153 burst_pages=22153 corrected_bits=0 failed_steps=0 timeouts=0 fallbacks=0 timing=fast(5,4) delay_us=35 burst=on" > "$S/module/ark_nand_ro/parameters/stats"
+# the re-read evidence and tunables (diag_flash_summary), the marks (diag_flashmarks) and the census (diag_census)
+printf 'MemTotal: 174000 kB\nMemFree: 20000 kB\nCached: 61000 kB\nMapped: 30000 kB\nActive(file): 40000 kB\nInactive(file): 18000 kB\nSwapTotal: 0 kB\n' > "$R/proc/meminfo"
+mkdir -p "$S/module/squashfs/parameters" "$S/block/ubiblock0_0/queue" "$S/block/sda/queue" "$S/class/bdi/252:0" "$R/proc/sys/vm"
+echo 8 > "$S/module/squashfs/parameters/fake_param"; echo 128 > "$S/block/ubiblock0_0/queue/read_ahead_kb"; echo 99 > "$S/block/sda/queue/read_ahead_kb"; echo 128 > "$S/class/bdi/252:0/read_ahead_kb"
+echo 100 > "$R/proc/sys/vm/vfs_cache_pressure"
+printf '/dev/ubiblock0_1 /r/ro squashfs ro,relatime 0 0\ntmpfs /run tmpfs rw 0 0\n' > "$R/proc/mounts"
+{ echo "3.10 autostart-start 100 50 400 10 20 5 7"; echo "21.50 first-picture 90000 4000 52000 800 900 300 -"; echo "12.00 core-running 40000 2000 21000 300 500 100 40"; } > "$R/newroot/run/flash-marks.txt"
+mkdir -p "$R/kmod/bin" "$R/ro/usr"
+cat > "$R/kmod/bin/openp2000-pagecensus" <<EOT
+#!/bin/sh
+echo "census called with \$*"
+echo "resident 8192 size 8192 100% /usr/lib/libx.so"
+echo "resident 4 size 4 100% /etc/planted passphrase=$PASS 192.168.43.1"
+echo "total files 3 with-pages 1 resident 8192 size-of-those 8192 size-of-all 99999 unreadable 0"
+EOT
+chmod 755 "$R/kmod/bin/openp2000-pagecensus"
 cat > "$T/d.sh" <<EOF
 R=$R S=$S
-DIAG_PROC=$R/proc
+DIAG_PROC=$R/proc DIAG_KMOD=$R/kmod DIAG_RO=$R/ro
 DIAG_DIR=$R/diag DIAG_RUN=$R/run DIAG_CARRY=$R/carry DIAG_LOGS=$R/logs DIAG_TMPROOT=$R/tmp DIAG_SYS=$S DIAG_ROOT=$R/newroot DIAG_MNT=$R/mnt DIAG_MAX=2000 DIAG_SNAPS=3
 BL_STATE=$R/state BL_MOUNTS=$R/mounts BL_RUN=$R/run BL_STICK=$R/mnt
 . "$K/install/diag.sh"
@@ -689,9 +705,37 @@ grep -q '^== uptime 77.5 s$' "$f" && grep -q '^ *31 *6 mtdblock6 120 0 9600 40' 
 	sed -n '/^== processes by major faults/,$p' "$f" | grep -q '^1 init 0 30 20$' &&
 	ok "diag: flash-reads.txt has the NAND disk counters, the NAND driver's stats line, paging counters, MTD and UBI statistics and the processes by major faults; no other disk, nothing identifying" ||
 	bad "diag: flash-reads.txt: $(head -30 "$f" 2>&1)"
+# the summary of reads: MiB from sectors (2640 sectors = 1.2 MiB), reclaim and refault counters, the page cache, the tunables of squashfs and the
+# ubiblock device only (not sda), the bdi and VM settings, the squashfs mount
+grep -q '^== summary (computed at dump time, uptime 77.5 s)$' "$f" && grep -q '^ubiblock read: 33 requests, 2640 sectors of 512 bytes = 1.2 MiB, 12 ms in the driver$' "$f" &&
+	grep -q '^pgpgin: 4200 KiB = 4.1 MiB read from all block devices' "$f" && grep -q '^workingset_refault_file 321$' "$f" && grep -q '^pgsteal_kswapd 4000$' "$f" &&
+	grep -q '^pgscan_direct 7$' "$f" && grep -q '^Cached: *61000 kB$' "$f" && grep -q '^Mapped: *30000 kB$' "$f" &&
+	grep -q '^Active(file): *40000 kB$' "$f" && grep -q '^Inactive(file): *18000 kB$' "$f" && ! grep -q 'SwapTotal' "$f" &&
+	grep -q '^squashfs fake_param 8$' "$f" && grep -q '^ubiblock0_0 queue/read_ahead_kb 128$' "$f" && ! grep -q '^sda ' "$f" && grep -q '^bdi 252:0 read_ahead_kb 128$' "$f" &&
+	grep -q '^vm.vfs_cache_pressure 100$' "$f" && grep -q '^mount: /dev/ubiblock0_1 /r/ro squashfs ro,relatime' "$f" && ! grep -q 'tmpfs' "$f" &&
+	ok "diag: flash-reads.txt has the re-read summary: MiB read, pgpgin, reclaim and refault counters, page cache sizes and the squashfs/ubiblock/VM tunables, only what exists" ||
+	bad "diag: flash-reads.txt summary: $(sed -n '/^== summary/,/^== processes/p' "$f" 2>&1 | head -40)"
+# the marks: copied, with the step between consecutive marks (sorted by uptime), "-" where a counter was not there
+m=$O/flash-marks.txt
+[ "$(grep -c "^[0-9]" "$m")" = 5 ] && sed -n '/^== marks/,/^== steps/p' "$m" | sed -n '2,4p' | tr '\n' '|' | grep -q '^3.10 autostart-start .*|12.00 core-running .*|21.50 first-picture .*|$' &&
+	grep -q '^3.10 -> 12.00 core-running: 19.5 MiB, 1950 ms, pgpgin 20600 KiB, majflt 290, sys 480, iowait 95, kthreads 33$' "$m" &&
+	grep -q '^12.00 -> 21.50 first-picture: 24.4 MiB, 2000 ms, pgpgin 31000 KiB, majflt 500, sys 400, iowait 200, kthreads -$' "$m" &&
+	ok "diag: flash-marks.txt has the marks in uptime order and the step between them (MiB, ms, KiB, faults, ticks; - for a counter that was missing)" || bad "diag: flash-marks.txt: $(cat "$m" 2>&1 | head -12)"
+# the census: the tool of the modules image, run on the root's squashfs (not the overlay), limited to 4000 lines, its lines in the dump
+c=$O/page-census.txt
+grep -q '^== page census at uptime 77.5 s of .*/ro: ' "$c" && grep -q "^census called with -n 4000 $R/ro\$" "$c" && grep -q '^resident 8192 size 8192 100% /usr/lib/libx.so$' "$c" &&
+	grep -q '^total files 3 with-pages 1 resident 8192 ' "$c" && grep -q '^== exit 0$' "$c" && ! grep -q "$PASS" "$c" && ! grep -q '192\.168\.43\.1' "$c" &&
+	ok "diag: page-census.txt has the census of the root's squashfs (the tool from the modules image, -n 4000), its totals and its exit status" || bad "diag: page-census.txt: $(cat "$c" 2>&1 | head)"
 RG=$R/newroot/root/.cache/gstreamer-1.0/registry.armv8l.bin
 cmp -s "$RG" "$O/gst-registry.bin" && grep -q "^gst-registry.bin: .*registry.armv8l.bin), $(wc -c < "$RG" | tr -d ' ') bytes, sha256 $(sha256sum < "$RG" | cut -c1-64);" "$O/README.txt" &&
 	ok "diag: the media host's GStreamer registry is in the dump as gst-registry.bin, byte for byte (not masked), with its size and SHA-256 in README.txt" || bad "diag: gst-registry.bin $(ls -l "$O/gst-registry.bin" 2>&1) $(tail -1 "$O/README.txt")"
+# without the census tool, marks, tunables: the files say so and the dump completes
+rm -f "$R/kmod/bin/openp2000-pagecensus" "$R/newroot/run/flash-marks.txt"; rm -rf "$S/module/squashfs" "$S/block/ubiblock0_0"
+sed 's#p2000-diag/run1#p2000-diag/run3#' "$T/d.sh" > "$T/d3.sh"; sh "$T/d3.sh" > "$T/dout3" 2>&1
+O3=$R/mnt/p2000-diag/run3
+grep -q '^no openp2000-pagecensus' "$O3/page-census.txt" && grep -q '^(no marks: none was written)$' "$O3/flash-marks.txt" && ! grep -q '^squashfs ' "$O3/flash-reads.txt" && ! grep -q '^ubiblock0_0 queue' "$O3/flash-reads.txt" &&
+	grep -q '^ubiblock read: ' "$O3/flash-reads.txt" && grep -q '^SAVED ' "$T/dout3" &&
+	ok "diag: without the census tool, marks and tunables the files say so, leave the lines out, and the dump completes" || bad "diag: missing inputs: $(cat "$O3/page-census.txt" "$O3/flash-marks.txt" 2>&1 | head -5)"
 # without a registry: no file, no README line, and the dump is complete all the same
 rm -f "$RG"; sed 's#p2000-diag/run1#p2000-diag/run2#' "$T/d.sh" > "$T/d2.sh"; sh "$T/d2.sh" > "$T/dout2" 2>&1
 [ ! -e "$R/mnt/p2000-diag/run2/gst-registry.bin" ] && ! grep -q 'gst-registry' "$R/mnt/p2000-diag/run2/README.txt" && grep -q "^saved at 77.5 s, " "$R/mnt/p2000-diag/run2/done.txt" && grep -q "^SAVED " "$T/dout2" &&

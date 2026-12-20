@@ -8,7 +8,7 @@ quickest way to tell them apart.
 
 | Case | Unit | OpenP2000 status |
 | --- | --- | --- |
-| **Grey** plastic | P2000, the latest revision: built-in DSP and a connection for the car's own (OEM) microphone. Sold by Mr12Volt, among others. | **Tested.** The only unit OpenP2000 has run on, in one right-hand-drive BMW with CIC. |
+| **Grey** plastic | P2000, the latest revision: built-in DSP and a connection for the car's own (OEM) microphone. Made by Mr12Volt. | **Tested.** The only unit OpenP2000 has run on, in one right-hand-drive BMW with CIC. |
 | **Blue** plastic | P2000, the revision before the grey one: built-in DSP, but no connection for the car's own microphone (it uses the supplied external microphone) | **Untested.** It has the same DSP and takes the same vendor updates as the grey unit, so it will probably work, but nobody has tried it. Calls use the external microphone, so the call audio path differs from the tested unit. |
 | **Black** plastic, or **blue metal** | P2000, early revisions (as owners describe the order: blue metal, black plastic, blue plastic, grey plastic) | **Untested and unknown.** I have no information on whether these take the same updates. |
 | **Green** | **P3000**, the successor | **Do not install.** Different hardware. OpenP2000 is built for the P2000 only; installing it on a P3000 would very likely leave the unit unable to start. |
@@ -17,8 +17,8 @@ If you are not sure which unit you have, **do not install**. Ask in an
 issue first, with a photo of the case and the model name on its label (leave
 out the serial number).
 
-OpenP2000 has no connection to Mr12Volt, to any other seller or to the maker
-of the unit; the names only identify the unit. None of them supports
+OpenP2000 has no connection to Mr12Volt, the unit's maker, or to any other
+seller; the names only identify the unit. None of them supports
 OpenP2000.
 
 ## Car platforms

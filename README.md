@@ -72,12 +72,12 @@ only, and keep the original vendor update package before you start.
 ## Independent project
 
 OpenP2000 is my own project. It is not affiliated with, sponsored by or
-endorsed by BMW, Apple, Google, the maker or any seller of the unit,
-ArkMicro, or the LIVI project. None of them supports it, so do not ask them
-for help with a unit that runs it. I use their names only to say what the
-software runs on and works with. "P2000" is the vendor's model name for the
-hardware; "OpenP2000" means an open system for that hardware, not a product
-of its maker.
+endorsed by BMW, Apple, Google, Mr12Volt (the unit's maker), any other
+seller of the unit, ArkMicro, or the LIVI project. None of them supports
+it, so do not ask them for help with a unit that runs it. I use their names
+only to say what the software runs on and works with. "P2000" is Mr12Volt's
+model name for the hardware; "OpenP2000" means an open system for that
+hardware, not a product of Mr12Volt.
 
 BMW and iDrive are trademarks of BMW AG. Apple, CarPlay, iPhone and Siri are
 trademarks of Apple Inc., registered in the U.S. and other countries and

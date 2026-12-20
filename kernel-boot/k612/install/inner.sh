@@ -475,12 +475,6 @@ arm-linux-gnueabihf-strip /tmp/openp2000-dsp
 gcc -O2 -Wall -Wextra -Werror -o /tmp/openp2000-dsp-host /k612/tools/openp2000-dsp.c
 python3 -I /k612/tools/openp2000-dsp-test.py /tmp/openp2000-dsp-host > $OUTD/dsp-test.txt 2>&1 ||
   { cat $OUTD/dsp-test.txt >&2; die "openp2000-dsp host test failed"; }
-# The page census (research/flash-census-20261220.md): static ARM next to the others in bin/ (the
-# diagnostic dump runs it on the root's squashfs), and its host test on a temporary tree.
-arm-linux-gnueabihf-gcc -static -O2 -Wall -Wextra -Werror -o /tmp/openp2000-pagecensus /k612/tools/openp2000-pagecensus.c
-arm-linux-gnueabihf-strip /tmp/openp2000-pagecensus
-sh /k612/tools/pagecensus-test.sh /k612 > $OUTD/pagecensus-test.txt 2>&1 ||
-  { cat $OUTD/pagecensus-test.txt >&2; die "openp2000-pagecensus host test failed"; }
 # Out-of-tree modules already in the copied tree (as perf/inner.sh): the test
 # module, the decoder pair, the latency probe; rebuilt against this kernel.
 for m in hello p2000mod p2000lat; do make -s -C "$S" O="$O" M="$O/$m" clean; done
@@ -552,24 +546,23 @@ fi
 
 # ---- the stick's modules image and the kernel id ------------------------------------
 # p2000-kernel-id: this configuration, every group's SHA256SUMS, the
-# Bluetooth firmware, hostapd, the MCU ready tool, the equalizer sender and the page census. The initramfs and p2000-modules.sqsh carry the same file;
+# Bluetooth firmware, hostapd, the MCU ready tool and the equalizer sender. The initramfs and p2000-modules.sqsh carry the same file;
 # the autostart refuses an image whose id differs.
 { sha256sum "$O/.config" | cut -c1-64; for g in $GROUPS; do echo "$g"; cat "$OUTD/modules/$g/SHA256SUMS"; done
-  sha256sum "$BTFW" "$BTCFG" "$O/p2000-initramfs/hostapd" /tmp/p2000-mcu-ready /tmp/openp2000-dsp /tmp/openp2000-pagecensus | cut -c1-64; } | sha256sum | cut -c1-64 > $OUTD/p2000-kernel-id
+  sha256sum "$BTFW" "$BTCFG" "$O/p2000-initramfs/hostapd" /tmp/p2000-mcu-ready /tmp/openp2000-dsp | cut -c1-64; } | sha256sum | cut -c1-64 > $OUTD/p2000-kernel-id
 K=/tmp/kmod
 rm -rf "$K" && mkdir -p "$K/firmware/rtl_bt" "$K/bin"
 cp $OUTD/p2000-kernel-id "$K/"
 cp "$O/p2000-initramfs/hostapd" "$K/bin/hostapd"
 cp /tmp/p2000-mcu-ready "$K/bin/p2000-mcu-ready"
 cp /tmp/openp2000-dsp "$K/bin/openp2000-dsp"
-cp /tmp/openp2000-pagecensus "$K/bin/openp2000-pagecensus"
 for g in $GROUPS; do
   mkdir "$K/$g" && cp "$OUTD/modules/$g/load-order.txt" "$OUTD/modules/$g/SHA256SUMS" "$K/$g/"
   for m in $(cat "$OUTD/modules/$g/load-order.txt"); do cp "$OUTD/modules/$g/$m" "$K/$g/"; done
 done
 cp "$BTFW" "$K/firmware/rtl_bt/rtl8761b_fw.bin"
 cp "$BTCFG" "$K/firmware/rtl_bt/rtl8761b_config.bin"
-find "$K" -type d -exec chmod 0755 {} + && find "$K" -type f -exec chmod 0644 {} + && chmod 0755 "$K/bin/hostapd" "$K/bin/p2000-mcu-ready" "$K/bin/openp2000-dsp" "$K/bin/openp2000-pagecensus"
+find "$K" -type d -exec chmod 0755 {} + && find "$K" -type f -exec chmod 0644 {} + && chmod 0755 "$K/bin/hostapd" "$K/bin/p2000-mcu-ready" "$K/bin/openp2000-dsp"
 # LZ4 with 64 KiB blocks, as the stick root (research/squashfs-refault-cpu.md);
 # fixed times so that the same inputs give the same file.
 rm -f $OUTD/$MODIMG

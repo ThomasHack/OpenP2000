@@ -93,7 +93,6 @@ KLOG=/tmp/openp2000-keys.log
 # what `livi-gst-host --probe` would answer on the P2000 (one JSON word: no spaces)
 GST_CODECS='{"h264":{"hw":true,"sw":true},"h265":{"hw":false,"sw":false},"vp9":{"hw":false,"sw":false},"av1":{"hw":false,"sw":false}}'
 TIMES=${OPENP2000_BOOT_TIMES:-/run/p2000-boot-times}
-FM=${OPENP2000_FLASH_MARKS:-${TIMES%/*}/flash-marks.txt}
 WEBCONF=${OPENP2000_WEBUI_CONF:-/var/lib/openp2000/webui.conf}
 WEB_DELAY=${OPENP2000_WEB_DELAY:-20}
 SERVICES=${OPENP2000_SERVICES_CMD:-openp2000-services}
@@ -121,53 +120,8 @@ die() { echo "openp2000-carplay: $*" >&2; stamp "failed: $*"; exit 1; }
 # stamp WHAT: one timing line (uptime, then what happened; names only)
 stamp() {
 	u=; { read -r u _ < /proc/uptime; } 2>/dev/null
-	echo "$u carplay $*" >> "$TIMES" 2>/dev/null
-	case $* in start) fm_note carplay-start ;; "core running"*) fm_note core-running ;; esac
-	return 0
+	echo "$u carplay $*" >> "$TIMES" 2>/dev/null; return 0
 }
-# ---- flash marks begin (the same text in openp2000-services, openp2000-carplay and the install autostart;
-# install/flash-census-test.sh checks that). fm_note WHAT appends one line to $FM (RAM, the root's /run/flash-marks.txt;
-# the diagnostic dump copies it as flash-marks.txt): uptime, WHAT, sectors read and ms spent reading on the ubiblock
-# device (/proc/diskstats), pgpgin (KiB read from block devices), pgmajfault, the system and iowait ticks of
-# /proc/stat, and the ticks (utime + stime) of the kernel threads that do the reading (kworker/u*, ubi*, mtd*,
-# kswapd*; their pids are listed once in the first call and again at "livi-started"). Shell reads only, no program
-# is started; a missing file leaves a "-". research/flash-census-20261220.md.
-fm_scan() {
-	fm_list=
-	for fm_d in /proc/[0-9]*; do
-		{ read -r fm_l < "$fm_d/stat"; } 2>/dev/null || continue
-		fm_c=${fm_l#*\(}; fm_c=${fm_c%\)*}; fm_l=${fm_l##*) }
-		set -- $fm_l
-		[ "${2:-}" = 2 ] || continue
-		case $fm_c in kworker/u* | ubi* | mtd* | kswapd*) fm_list="$fm_list ${fm_d#/proc/}" ;; esac
-	done
-	echo "$fm_list" > "$FMP"
-}
-fm_note() {
-	[ -n "${FM:-}" ] || return 0
-	fm_w=$1 FMP=${FM%.txt}.pids
-	{
-		fm_u=; fm_sec=-; fm_ms=-; fm_in=-; fm_mj=-; fm_sy=-; fm_io=-; fm_kt=-; fm_list=
-		read -r fm_u _ < /proc/uptime
-		while read -r _ _ fm_n _ _ fm_s fm_m _; do case $fm_n in ubiblock*) fm_sec=$fm_s fm_ms=$fm_m; break ;; esac; done < /proc/diskstats
-		read -r _ _ _ fm_sy _ fm_io _ < /proc/stat
-		while read -r fm_k fm_v; do case $fm_k in pgpgin) fm_in=$fm_v ;; pgmajfault) fm_mj=$fm_v; break ;; esac; done < /proc/vmstat
-		if [ ! -s "$FMP" ] || [ "$fm_w" = livi-started ]; then fm_scan; fi
-		read -r fm_list < "$FMP"
-		if [ -n "$fm_list" ]; then
-			fm_t=0
-			for fm_p in $fm_list; do
-				{ read -r fm_l < "/proc/$fm_p/stat"; } 2>/dev/null || continue
-				fm_l=${fm_l##*) }; set -- $fm_l
-				fm_t=$((fm_t + ${12:-0} + ${13:-0}))
-			done
-			fm_kt=$fm_t
-		fi
-		echo "$fm_u $fm_w $fm_sec $fm_ms $fm_in $fm_mj $fm_sy $fm_io $fm_kt" >> "$FM"
-	} 2>/dev/null
-	return 0
-}
-# ---- flash marks end
 # euid: the effective uid from /proc/self/status (the shell's own; `id -u` without /proc)
 euid() {
 	if [ -r /proc/self/status ]; then

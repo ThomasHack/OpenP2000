@@ -89,8 +89,6 @@ grep -qx "0 failed" "$OUT/mcu-ready-test.txt" 2>/dev/null && [ "$(grep -c '^ok' 
   ok "p2000-mcu-ready host test: $(grep -c '^ok' "$OUT/mcu-ready-test.txt") checks pass" || bad "p2000-mcu-ready host test failed or missing"
 grep -qx "0 failed" "$OUT/dsp-test.txt" 2>/dev/null && [ "$(grep -c '^ok' "$OUT/dsp-test.txt")" -ge 120 ] &&
   ok "openp2000-dsp host test: $(grep -c '^ok' "$OUT/dsp-test.txt") checks pass" || bad "openp2000-dsp host test failed or missing"
-grep -qx "0 failed" "$OUT/pagecensus-test.txt" 2>/dev/null && [ "$(grep -c '^ok' "$OUT/pagecensus-test.txt")" -ge 18 ] && ! grep -q '^FAIL' "$OUT/pagecensus-test.txt" &&
-  ok "openp2000-pagecensus host test: $(grep -c '^ok' "$OUT/pagecensus-test.txt") checks pass" || bad "openp2000-pagecensus host test failed or missing"
 OFF_MTD=MTD
 [ "$VARIANT" = nand ] && OFF_MTD=
 for s in SMP SWAP $OFF_MTD MMC THUMB2_KERNEL USB_GADGET MODVERSIONS MODULE_SIG MODULE_FORCE_LOAD FW_LOADER_USER_HELPER MUSB_PIO_ONLY \
@@ -504,7 +502,7 @@ info = subprocess.run(["unsquashfs", "-s", sq], capture_output=True, text=True).
 say("Compression lz4" in info and "Block size 65536" in info, "p2000-modules.sqsh: lz4, 64 KiB blocks")
 x = os.path.join(tmp, "x")
 have = sorted(os.path.relpath(os.path.join(a, f), x) for a, _, fs in os.walk(x) for f in fs)
-want = ["p2000-kernel-id", "firmware/rtl_bt/rtl8761b_config.bin", "firmware/rtl_bt/rtl8761b_fw.bin", "bin/hostapd", "bin/p2000-mcu-ready", "bin/openp2000-dsp", "bin/openp2000-pagecensus"]
+want = ["p2000-kernel-id", "firmware/rtl_bt/rtl8761b_config.bin", "firmware/rtl_bt/rtl8761b_fw.bin", "bin/hostapd", "bin/p2000-mcu-ready", "bin/openp2000-dsp"]
 order = []
 for g in groups:
     names = rd(os.path.join(out, "modules", g, "load-order.txt")).decode().split()
@@ -530,10 +528,7 @@ say(os.path.exists(mp) and os.access(mp, os.X_OK) and static_arm(rd(mp)),
 dp = os.path.join(x, "bin/openp2000-dsp")
 say(os.path.exists(dp) and os.access(dp, os.X_OK) and static_arm(rd(dp)),
     "p2000-modules.sqsh bin/openp2000-dsp: static ARM, executable (%d bytes)" % (len(rd(dp)) if os.path.exists(dp) else 0))
-cp_ = os.path.join(x, "bin/openp2000-pagecensus")
-say(os.path.exists(cp_) and os.access(cp_, os.X_OK) and static_arm(rd(cp_)),
-    "p2000-modules.sqsh bin/openp2000-pagecensus: static ARM, executable (%d bytes)" % (len(rd(cp_)) if os.path.exists(cp_) else 0))
-say(sorted(want) == have, "p2000-modules.sqsh holds exactly the four groups, the Bluetooth firmware, hostapd, p2000-mcu-ready, openp2000-dsp, openp2000-pagecensus and the id%s"
+say(sorted(want) == have, "p2000-modules.sqsh holds exactly the four groups, the Bluetooth firmware, hostapd, p2000-mcu-ready, openp2000-dsp and the id%s"
     % ("" if sorted(want) == have else " (extra: %s; missing: %s)" % (sorted(set(have) - set(want)), sorted(set(want) - set(have)))))
 say(rd(os.path.join(x, "p2000-kernel-id")) == kid, "%s id = the initramfs id" % modimg)
 if nand:
@@ -546,8 +541,8 @@ if nand:
         okn = all(m.name == pre.rstrip("/") or m.name.startswith(pre) for m in mem) and all(m.isfile() or m.isdir() for m in mem)
         okm = all(m.uid == 0 and m.gid == 0 and m.mtime == 0 for m in mem)
         exe = {m.name[len(pre):] for m in mem if m.isfile() and m.mode & 0o111}
-    say(okn and okm and sorted(tf) == have and all(tf[f] == rd(os.path.join(x, f)) for f in have) and exe == {"bin/hostapd", "bin/p2000-mcu-ready", "bin/openp2000-dsp", "bin/openp2000-pagecensus"},
-        "nand: p2000-kmod-nand.tar = %s + exactly the files of %s (root:root, time 0, four executables)" % (pre, modimg))
+    say(okn and okm and sorted(tf) == have and all(tf[f] == rd(os.path.join(x, f)) for f in have) and exe == {"bin/hostapd", "bin/p2000-mcu-ready", "bin/openp2000-dsp"},
+        "nand: p2000-kmod-nand.tar = %s + exactly the files of %s (root:root, time 0, three executables)" % (pre, modimg))
 for f, h in (("rtl8761b_fw.bin", "4c50dac2714bad1a75944d1b770304fa3fbf84cd898942489c7eb2ef497ad53b"),
              ("rtl8761b_config.bin", "6ddeb15f23588053e00cb08d25588bd7cf98d60fa93d9478efcef4ae8064a7ac")):
     say(hashlib.sha256(rd(os.path.join(x, "firmware/rtl_bt", f))).hexdigest() == h, "Bluetooth firmware %s (pinned hash) at firmware/rtl_bt/" % f)
@@ -607,10 +602,6 @@ if [ "$VARIANT" = nand ]; then
   [ "$rc" = 0 ] && printf '%s\n' "$t" | grep -q "^ok: bootlog: a healthy boot" && printf '%s\n' "$t" | grep -q "^ok: bootlog: no planted secret" &&
     ok "nand: boot history and failed-boot records (bootlog.sh, p2000-bootlog) offline checks pass" ||
     bad "nand: boot history and record offline checks: $rc failed"
-  t=$(sh "$K612/install/flash-census-test.sh" "$K612" 2>&1); rc=$?
-  printf '%s\n' "$t" | grep '^ok: \|^FAIL: '
-  [ "$rc" = 0 ] && printf '%s\n' "$t" | grep -q "^ok: flash marks: one line" && printf '%s\n' "$t" | grep -q "^ok: flash marks: the fm_note block is the same text" &&
-    ok "nand: flash marks (fm_note, the first-picture watcher) offline checks pass" || bad "nand: flash marks offline checks: $rc failed"
   t=$(sh "$K612/install/ssh-access-test.sh" "$K612" 2>&1); rc=$?
   printf '%s\n' "$t" | grep '^ok: \|^FAIL: '
   [ "$rc" = 0 ] && printf '%s\n' "$t" | grep -q "^ok: ssh: a new unit: SSH off by default" && printf '%s\n' "$t" | grep -q "^ok: ssh: no password, hash or private key" &&

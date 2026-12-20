@@ -55,8 +55,6 @@ DIAG_SYS=${DIAG_SYS:-/sys}
 DIAG_MNT=${DIAG_MNT:-/mnt}
 DIAG_DEV=${DIAG_DEV:-/dev}
 DIAG_PROC=${DIAG_PROC:-/proc}
-DIAG_KMOD=${DIAG_KMOD:-/run/p2000-modules}	# the modules image (bin/openp2000-pagecensus)
-DIAG_RO=${DIAG_RO:-/r/ro}			# the root's read-only squashfs, under the RAM overlay
 DIAG_TOP=${DIAG_TOP:-30}		# processes and threads listed by diag_cpu
 # ---------------------------------------------------------------------------------
 
@@ -326,47 +324,6 @@ diag_flash_summary() {
 	return 0
 }
 
-# diag_flashmarks: flash-marks.txt, the counters at the start's milestones (p2000-autostart, openp2000-services and
-# openp2000-carplay append one line each to the root's /run/flash-marks.txt; the first picture and 10 s after it come
-# from the autostart's watcher), and the step between consecutive marks.
-diag_flashmarks() {
-	dm_f=$DIAG_ROOT/run/flash-marks.txt
-	[ -f "$dm_f" ] || dm_f=$DIAG_RUN/flash-marks.txt
-	echo "== marks: uptime what ubiblock-sectors ubiblock-read-ms pgpgin-KiB pgmajfault cpu-system-ticks cpu-iowait-ticks kernel-thread-ticks (ticks of 10 ms; - = not available; kernel threads: kworker/u*, ubi*, mtd*, kswapd*)"
-	[ -f "$dm_f" ] || { echo "(no marks: none was written)"; return 0; }
-	sort -n "$dm_f" 2>/dev/null
-	echo "== steps: from the previous mark to this one (MiB read from the NAND block device, ms in its driver, KiB paged in, major faults, system, iowait and kernel-thread ticks)"
-	sort -n "$dm_f" 2>/dev/null | awk '
-	function d(a, b) { return (a == "-" || b == "-") ? "-" : a - b }
-	NF >= 9 {
-		if (n++) {
-			sec = d($3, p[3]); mib = (sec == "-") ? "-" : sprintf("%.1f", sec / 2048)
-			printf "%s -> %s %s: %s MiB, %s ms, pgpgin %s KiB, majflt %s, sys %s, iowait %s, kthreads %s\n", pu, $1, $2, mib, d($4, p[4]), d($5, p[5]), d($6, p[6]), d($7, p[7]), d($8, p[8]), d($9, p[9])
-		}
-		for (i = 1; i <= 9; i++) p[i] = $i
-		pu = $1
-	}' 2>/dev/null
-}
-
-# diag_census: page-census.txt, the files of the root with pages in the page cache and how much of each
-# (openp2000-pagecensus from the modules image; mincore, no data read). It runs on the root's own squashfs,
-# not on the RAM overlay, after flash-reads.txt was taken (walking the tree reads inodes and directories from
-# flash, which the counters above must not include). At most 60 s.
-diag_census() {
-	dc_bin=$DIAG_KMOD/bin/openp2000-pagecensus
-	if [ ! -x "$dc_bin" ]; then
-		for dc_b in "$DIAG_ROOT"/usr/lib/p2000-kmod/*/bin/openp2000-pagecensus; do [ -x "$dc_b" ] && { dc_bin=$dc_b; break; }; done
-	fi
-	[ -x "$dc_bin" ] || { echo "no openp2000-pagecensus (not in the modules image)"; return 0; }
-	dc_dir=
-	for dc_d in "$DIAG_RO" "$DIAG_ROOT"; do [ -d "$dc_d/usr" ] && { dc_dir=$dc_d; break; }; done
-	[ -n "$dc_dir" ] || { echo "no root directory to look at"; return 0; }
-	echo "== page census at uptime $(diag_up) s of $dc_dir: resident bytes, file size, share, path (the biggest resident part first); totals; sums per first two path components"
-	dc_t=; command -v timeout > /dev/null 2>&1 && dc_t="timeout 60"
-	$dc_t "$dc_bin" -n 4000 "$dc_dir" 2>&1
-	echo "== exit $?"
-}
-
 # diag_save DIR: everything into DIR (made here), done.txt last. Sets diag_files.
 diag_save() {
 	dg_d=$1
@@ -385,11 +342,9 @@ diag_save() {
 	diag_tail "$DIAG_LOGS/p2000-autostart.log" 400 | diag_put autostart.log
 	diag_times | diag_put boot-times.txt
 	diag_flash 2>&1 | diag_put flash-reads.txt
-	diag_flashmarks 2>&1 | diag_put flash-marks.txt
-	diag_census 2>&1 | diag_put page-census.txt
 	diag_tail "$DIAG_LOGS/mcu.log" 200 | diag_put mcu.log
-	diag_tail "$DIAG_TMPROOT/openp2000-ui/log" 4000 | diag_put ui.log livi
-	{ diag_tail "$DIAG_ROOT/tmp/livi-core.log.1" 1000; diag_tail "$DIAG_ROOT/tmp/livi-core.log" 5000; } | diag_put livi-core.log livi
+	diag_tail "$DIAG_TMPROOT/openp2000-ui/log" 400 | diag_put ui.log livi
+	{ diag_tail "$DIAG_ROOT/tmp/livi-core.log.1" 300; diag_tail "$DIAG_ROOT/tmp/livi-core.log" 1000; } | diag_put livi-core.log livi
 	diag_tail "$DIAG_ROOT/tmp/openp2000-keys.log" 200 | diag_put openp2000-keys.log livi
 	# the media host's own log (livi-gst-host; LIVI makes it new at each host start): [arkfb] lines, and
 	# the [vstats] video smoothness lines (a first-picture line per start with the uptime, a summary

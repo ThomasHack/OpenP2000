@@ -55,6 +55,8 @@ DIAG_SYS=${DIAG_SYS:-/sys}
 DIAG_MNT=${DIAG_MNT:-/mnt}
 DIAG_DEV=${DIAG_DEV:-/dev}
 DIAG_PROC=${DIAG_PROC:-/proc}
+DIAG_KMOD=${DIAG_KMOD:-/run/p2000-modules}	# the modules image (bin/openp2000-pagecensus)
+DIAG_RO=${DIAG_RO:-/r/ro}			# the root's read-only squashfs, under the RAM overlay
 DIAG_TOP=${DIAG_TOP:-30}		# processes and threads listed by diag_cpu
 # ---------------------------------------------------------------------------------
 
@@ -262,6 +264,7 @@ diag_flash() {
 			read -r df_v 2>/dev/null < "$df_f" && echo "${df_f##*/} $df_v"
 		done
 	done
+	diag_flash_summary
 	echo "== processes by major faults (pid, name, majflt, utime, stime in ticks of 10 ms), top 25"
 	for df_f in "$DIAG_PROC"/[0-9]*/stat; do
 		read -r df_l 2>/dev/null < "$df_f" || continue
@@ -276,6 +279,92 @@ diag_flash() {
 		if (nf < 12) next
 		printf "%09d %s %s %d %d %d\n", r[9], pid, comm, r[9], r[11], r[12]
 	}' 2>/dev/null | sort -r | sed -n '1,25s/^[0-9]* //p'
+}
+
+# diag_flash_summary: the re-read evidence in flash-reads.txt (research/flash-census-20261220.md): how
+# much the NAND block device delivered, how much page cache there is, and whether pages were dropped and
+# read again (workingset_refault_file counts a file page read back that had been evicted: the squashfs
+# blocks are the same ones read twice), then the tunables of squashfs, the block device and the VM.
+# Counters and sizes only; every read is guarded.
+diag_flash_summary() {
+	fs_sec=0 fs_ms=0 fs_rq=0
+	if [ -r "$DIAG_PROC/diskstats" ]; then
+		while read -r _ _ fs_n fs_r _ fs_s fs_m _; do
+			case $fs_n in ubiblock*) fs_rq=$((fs_rq + fs_r)); fs_sec=$((fs_sec + fs_s)); fs_ms=$((fs_ms + fs_m)) ;; esac
+		done < "$DIAG_PROC/diskstats"
+	fi
+	echo "== summary (computed at dump time, uptime $(diag_up) s)"
+	echo "ubiblock read: $fs_rq requests, $fs_sec sectors of 512 bytes = $((fs_sec / 2048)).$((fs_sec % 2048 * 10 / 2048)) MiB, $fs_ms ms in the driver"
+	fs_in=
+	if [ -r "$DIAG_PROC/vmstat" ]; then
+		while read -r fs_k fs_v; do
+			case $fs_k in pgpgin) fs_in=$fs_v ;; esac
+		done < "$DIAG_PROC/vmstat"
+		[ -z "$fs_in" ] || echo "pgpgin: $fs_in KiB = $((fs_in / 1024)).$((fs_in % 1024 * 10 / 1024)) MiB read from all block devices since the boot"
+		echo "== reclaim and re-read (vmstat: pgsteal and pgscan = pages taken back and looked at by reclaim; workingset_refault_file = file pages read again after they were evicted)"
+		grep -E '^(pgsteal_[a-z]+|pgscan_[a-z]+|workingset_(refault|activate|restore)_file|workingset_nodereclaim|allocstall_[a-z]+|pgpgin|pgmajfault|pgrotated|pgactivate|pgdeactivate|pgrefill) ' "$DIAG_PROC/vmstat" 2>/dev/null
+	fi
+	echo "== page cache (meminfo, kB)"
+	grep -E '^(MemTotal|MemFree|MemAvailable|Buffers|Cached|Mapped|Shmem|Active\(file\)|Inactive\(file\)|Active\(anon\)|Inactive\(anon\)):' "$DIAG_PROC/meminfo" 2>/dev/null
+	echo "== tunables (read only)"
+	for fs_f in "$DIAG_SYS"/module/squashfs/parameters/*; do
+		[ -f "$fs_f" ] && [ -r "$fs_f" ] && { read -r fs_v < "$fs_f"; echo "squashfs ${fs_f##*/} ${fs_v:-}"; }
+	done 2>/dev/null
+	for fs_d in "$DIAG_SYS"/block/ubiblock*; do
+		[ -d "$fs_d" ] || continue
+		for fs_q in read_ahead_kb max_sectors_kb max_hw_sectors_kb nr_requests scheduler rotational logical_block_size physical_block_size; do
+			[ -r "$fs_d/queue/$fs_q" ] && { read -r fs_v < "$fs_d/queue/$fs_q"; echo "${fs_d##*/} queue/$fs_q ${fs_v:-}"; }
+		done
+	done 2>/dev/null
+	for fs_d in "$DIAG_SYS"/class/bdi/*; do
+		[ -r "$fs_d/read_ahead_kb" ] && { read -r fs_v < "$fs_d/read_ahead_kb"; echo "bdi ${fs_d##*/} read_ahead_kb ${fs_v:-}"; }
+	done 2>/dev/null
+	for fs_q in vfs_cache_pressure swappiness page-cluster min_free_kbytes; do
+		[ -r "$DIAG_PROC/sys/vm/$fs_q" ] && { read -r fs_v < "$DIAG_PROC/sys/vm/$fs_q"; echo "vm.$fs_q ${fs_v:-}"; }
+	done 2>/dev/null
+	grep -E ' squashfs ' "$DIAG_PROC/mounts" 2>/dev/null | sed 's/^/mount: /'
+	return 0
+}
+
+# diag_flashmarks: flash-marks.txt, the counters at the start's milestones (p2000-autostart, openp2000-services and
+# openp2000-carplay append one line each to the root's /run/flash-marks.txt; the first picture and 10 s after it come
+# from the autostart's watcher), and the step between consecutive marks.
+diag_flashmarks() {
+	dm_f=$DIAG_ROOT/run/flash-marks.txt
+	[ -f "$dm_f" ] || dm_f=$DIAG_RUN/flash-marks.txt
+	echo "== marks: uptime what ubiblock-sectors ubiblock-read-ms pgpgin-KiB pgmajfault cpu-system-ticks cpu-iowait-ticks kernel-thread-ticks (ticks of 10 ms; - = not available; kernel threads: kworker/u*, ubi*, mtd*, kswapd*)"
+	[ -f "$dm_f" ] || { echo "(no marks: none was written)"; return 0; }
+	sort -n "$dm_f" 2>/dev/null
+	echo "== steps: from the previous mark to this one (MiB read from the NAND block device, ms in its driver, KiB paged in, major faults, system, iowait and kernel-thread ticks)"
+	sort -n "$dm_f" 2>/dev/null | awk '
+	function d(a, b) { return (a == "-" || b == "-") ? "-" : a - b }
+	NF >= 9 {
+		if (n++) {
+			sec = d($3, p[3]); mib = (sec == "-") ? "-" : sprintf("%.1f", sec / 2048)
+			printf "%s -> %s %s: %s MiB, %s ms, pgpgin %s KiB, majflt %s, sys %s, iowait %s, kthreads %s\n", pu, $1, $2, mib, d($4, p[4]), d($5, p[5]), d($6, p[6]), d($7, p[7]), d($8, p[8]), d($9, p[9])
+		}
+		for (i = 1; i <= 9; i++) p[i] = $i
+		pu = $1
+	}' 2>/dev/null
+}
+
+# diag_census: page-census.txt, the files of the root with pages in the page cache and how much of each
+# (openp2000-pagecensus from the modules image; mincore, no data read). It runs on the root's own squashfs,
+# not on the RAM overlay, after flash-reads.txt was taken (walking the tree reads inodes and directories from
+# flash, which the counters above must not include). At most 60 s.
+diag_census() {
+	dc_bin=$DIAG_KMOD/bin/openp2000-pagecensus
+	if [ ! -x "$dc_bin" ]; then
+		for dc_b in "$DIAG_ROOT"/usr/lib/p2000-kmod/*/bin/openp2000-pagecensus; do [ -x "$dc_b" ] && { dc_bin=$dc_b; break; }; done
+	fi
+	[ -x "$dc_bin" ] || { echo "no openp2000-pagecensus (not in the modules image)"; return 0; }
+	dc_dir=
+	for dc_d in "$DIAG_RO" "$DIAG_ROOT"; do [ -d "$dc_d/usr" ] && { dc_dir=$dc_d; break; }; done
+	[ -n "$dc_dir" ] || { echo "no root directory to look at"; return 0; }
+	echo "== page census at uptime $(diag_up) s of $dc_dir: resident bytes, file size, share, path (the biggest resident part first); totals; sums per first two path components"
+	dc_t=; command -v timeout > /dev/null 2>&1 && dc_t="timeout 60"
+	$dc_t "$dc_bin" -n 4000 "$dc_dir" 2>&1
+	echo "== exit $?"
 }
 
 # diag_save DIR: everything into DIR (made here), done.txt last. Sets diag_files.
@@ -296,6 +385,8 @@ diag_save() {
 	diag_tail "$DIAG_LOGS/p2000-autostart.log" 400 | diag_put autostart.log
 	diag_times | diag_put boot-times.txt
 	diag_flash 2>&1 | diag_put flash-reads.txt
+	diag_flashmarks 2>&1 | diag_put flash-marks.txt
+	diag_census 2>&1 | diag_put page-census.txt
 	diag_tail "$DIAG_LOGS/mcu.log" 200 | diag_put mcu.log
 	diag_tail "$DIAG_TMPROOT/openp2000-ui/log" 4000 | diag_put ui.log livi
 	{ diag_tail "$DIAG_ROOT/tmp/livi-core.log.1" 1000; diag_tail "$DIAG_ROOT/tmp/livi-core.log" 5000; } | diag_put livi-core.log livi

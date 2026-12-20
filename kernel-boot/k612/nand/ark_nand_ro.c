@@ -596,6 +596,10 @@ struct ark_rt {
 	unsigned int fallback_failed;	/* and its uncorrectable steps */
 	unsigned long long fast_pages;	/* ECC page reads at the fast timing */
 	unsigned int cr_writes;	/* writes to NAND_CR by this block */
+	/* the word copy (read_burst) */
+	bool burst;		/* asked for: fast reads copy with readsl */
+	bool burst_now;		/* in force: set and cleared with the fast read fields */
+	unsigned long long burst_pages;	/* ECC page reads copied with readsl */
 	/* the read delay */
 	int dstate;
 	int delay_mode;		/* ARK_RD_*, in force in the hardware */
@@ -746,6 +750,7 @@ static void ark_rt_set(struct ark_rt *rt, bool fast)
 	u32 v, w;
 
 	ark_rt_delay(rt, fast && rt->short_on ? ARK_RD_SHORT : ARK_RD_STOCK);
+	rt->burst_now = fast && rt->burst && ark_rt_may_write(rt);
 	if (!ark_rt_may_write(rt))
 		return;
 	v = ark_rt_hw_cr_read(rt);
@@ -968,6 +973,8 @@ static int ark_rt_read(struct ark_rt *rt, u8 *buf, u8 *oob, int page, struct ark
 	rt->fast_pages++;
 	if (rt->short_on)
 		rt->short_pages++;
+	if (rt->burst)
+		rt->burst_pages++;
 	erased = r->erased_steps;
 	failed = r->failed;
 	if (fast_ret >= 0 && !failed && !r->timeout && !r->not_ready) {
@@ -1040,6 +1047,40 @@ static void ark_read_words(const void __iomem *data, u8 *buf, int len)
 		for (i = 0; i < len; i++, w >>= 8)
 			buf[i] = w;
 	}
+}
+
+/*
+ * The word copy of a fast ECC page read (read_burst): the same register reads,
+ * in the same order and number, as ark_read_words, but through readsl
+ * (__raw_readsl), without the read barrier readl puts after every word. On
+ * this kernel (ARMv7, ARM_DMA_MEM_BUFFERABLE) that barrier is a DSB: 520 per
+ * page. Loads from one Device register keep their program order and count
+ * without it; the barrier exists to order device reads before later reads of
+ * DMA buffers in normal memory, and nothing here uses DMA. One barrier after
+ * the copy keeps readl's guarantee for what follows. In force only between
+ * ark_rt_set(rt, true) and ark_rt_set(rt, false), so the self-checks compare
+ * it with ark_read_words at the stock timing. Little-endian words, as
+ * ark_read_words; readsl takes any alignment of buf.
+ */
+static void ark_read_words_burst(const void __iomem *data, u8 *buf, int len)
+{
+	if (len >= 4) {
+		readsl(data, buf, (unsigned int)len / 4);
+		rmb();
+		buf += len & ~3;
+		len &= 3;
+	}
+	if (len > 0)
+		ark_read_words(data, buf, len);
+}
+
+/* The copy of an ECC page read: burst inside a fast read with read_burst, else word by word. */
+static void ark_rt_copy(const struct ark_rt *rt, const void __iomem *data, u8 *buf, int len)
+{
+	if (rt->burst_now)
+		ark_read_words_burst(data, buf, len);
+	else
+		ark_read_words(data, buf, len);
 }
 /* ARK-RTIMING-END */
 
@@ -1115,6 +1156,16 @@ static const struct kernel_param_ops ark_read_delay_ops = {
 module_param_cb(read_delay, &ark_read_delay_ops, NULL, 0444);
 MODULE_PARM_DESC(read_delay,
 		 "delay after the read command for ECC page reads at the fast read timing: onfi (the chip's ONFI tR + 10 us, only for READID 01 f1 80 1d with tR <= 25 us, after a self-check on pairs of different pages, with the ready bit checked after it) or stock (65 us); default onfi built in, stock as a module");
+
+/*
+ * read_burst: inside a fast ECC page read (and only there), copy the data
+ * with readsl instead of readl per word (see ark_read_words_burst). On by
+ * default built in, off as a module, as read_timing. It is part of what the
+ * read timing's self-check compares, and ends with the fast timing.
+ */
+static bool rt_burst = IS_BUILTIN(CONFIG_MTD_NAND_ARK_RO);
+module_param_named(read_burst, rt_burst, bool, 0444);
+MODULE_PARM_DESC(read_burst, "copy fast ECC page reads with readsl (no barrier per word); default on built in, off as a module; only with the fast read timing, after its self-check");
 
 struct ark_nfc_stats {
 	u64 pages_read;		/* pages read with ECC */
@@ -1613,13 +1664,13 @@ static int ark_read_page_ecc(struct ark_nfc *nfc, u8 *buf, u8 *oob, int page,
 
 	for (i = 0; i < chip->ecc.steps; i++, p += ARK_ECC_SIZE) {
 		ark_bch_decode_start(nfc);
-		ark_nfc_read_buf(chip, p, ARK_ECC_SIZE);
+		ark_rt_copy(&nfc->rt, nfc->regs + ARK_NAND_DATA, p, ARK_ECC_SIZE);
 
 		ret = nand_change_read_column_op(chip, mtd->writesize + ARK_ECC_OOB_OFFSET +
 						 i * ARK_ECC_BYTES, NULL, 0, false);
 		if (ret)
 			goto out;
-		ark_nfc_read_buf(chip, ecc, ARK_ECC_BYTES);
+		ark_rt_copy(&nfc->rt, nfc->regs + ARK_NAND_DATA, ecc, ARK_ECC_BYTES);
 
 		stat = ark_bch_correct(nfc, p, ecc, r);
 		if (stat == -ETIMEDOUT) {
@@ -1650,7 +1701,7 @@ static int ark_read_page_ecc(struct ark_nfc *nfc, u8 *buf, u8 *oob, int page,
 		ret = nand_change_read_column_op(chip, mtd->writesize, NULL, 0, false);
 		if (ret)
 			return ret;
-		ark_nfc_read_buf(chip, oob, mtd->oobsize);
+		ark_rt_copy(&nfc->rt, nfc->regs + ARK_NAND_DATA, oob, mtd->oobsize);
 	}
 	return r->max_bitflips;
 
@@ -1792,9 +1843,9 @@ static int ark_rt_describe(struct ark_nfc *nfc, char *b, size_t n)
 		return scnprintf(b, n, "stock 15,15: self-check inconclusive, %u of %u pages compared (%u blank, %u skipped)",
 				 rt->sc_compared, ARK_RT_CHECK_PAGES, rt->sc_blank, rt->sc_skipped);
 	case ARK_RT_FAST:
-		return scnprintf(b, n, "%u,%u for ECC page reads (self-check: %u pages equal, %u blank, %u skipped, %u us); stock 15,15 for everything else and after any failed read",
+		return scnprintf(b, n, "%u,%u for ECC page reads (self-check: %u pages equal, %u blank, %u skipped, %u us); stock 15,15 for everything else and after any failed read; word copy %s",
 				 rt->trp, rt->treh, rt->sc_compared, rt->sc_blank, rt->sc_skipped,
-				 nfc->rt_check_us);
+				 nfc->rt_check_us, rt->burst ? "burst" : "per word");
 	case ARK_RT_FELL_BACK:
 		return scnprintf(b, n, "stock 15,15 since page %d failed at %u,%u (ret %d, %u uncorrectable steps); stock until reboot",
 				 rt->fallback_page, rt->trp, rt->treh, rt->fallback_ret, rt->fallback_failed);
@@ -2295,6 +2346,8 @@ static int ark_nfc_status_show(struct seq_file *s, void *unused)
 		   nfc->rt.fallback_failed);
 	seq_printf(s, "read_timing_fast_pages=%llu\n", nfc->rt.fast_pages);
 	seq_printf(s, "read_timing_cr_writes=%u\n", nfc->rt.cr_writes);
+	seq_printf(s, "read_burst=asked %d in_force %d pages %llu\n", nfc->rt.burst,
+		   nfc->rt.fast && nfc->rt.burst, nfc->rt.burst_pages);
 	{
 		char line[240];
 
@@ -2867,6 +2920,7 @@ static int ark_nfc_probe(struct platform_device *pdev)
 	}
 	/* The read timing's view of NAND_CR (it writes nothing yet). */
 	ark_rt_init(&nfc->rt, readl(nfc->regs + ARK_NAND_CR), rt_trp, rt_treh);
+	nfc->rt.burst = rt_burst;
 
 	ark_nfc_read_id(nfc);
 	ark_nfc_report_id(nfc, NULL);

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 16:54:31 +1100
-Subject: [PATCH 34/93] OpenP2000: link-local address read with getifaddrs on
+Subject: [PATCH 034/104] OpenP2000: link-local address read with getifaddrs on
  Linux
 
 wlan_link_local started the ip program on Linux, before the first Bluetooth

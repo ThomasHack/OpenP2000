@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 20:39:08 +1100
-Subject: [PATCH 53/93] OpenP2000: a media audio stream is answered at once and
- holds 4 s
+Subject: [PATCH 053/104] OpenP2000: a media audio stream is answered at once
+ and holds 4 s
 
 On the car (run15) the phone asked for the media audio stream during the
 video start. Its answer waited 250 ms for the output on the media host's

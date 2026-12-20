@@ -37,16 +37,11 @@
 # LIVI_AUDIO_PREWARM_DELAY_MS=8000 (fork patch 0046; older cores ignore it): the microphone and
 # Opus prewarms start 8 s after the first media output, not beside the first seconds of video; Siri
 # or a call inside those 8 s builds its path cold (about 1 s).
-# LIVI_HELPER_START_NICE=0 (fork patch 0064; older cores ignore it): the helper's start priority
-# boost is off; it showed no gain on the one core. Its log lines stay.
-# LIVI_AUDIO_SETTLE_MAX_MS=1000 (fork patch 0074): a media output's build waits for the video start's queue to
-# drain for 1 s at most (the 2.5 s default cap was reached on the car and not needed).
-# LIVI_AUDIO_SINK=pipewiresink-music (fork patch 0093): music goes through pipewiresink
-# instead of pulsesink, which skips libpulse and its codec libraries at the start; the realtime
-# outputs keep theirs. Older cores ignore it.
-# LIVI_STALL_PROBE=0, LIVI_STALL_PROBE_CPU=0, LIVI_VIDEO_START_TRACE=0, LIVI_GST_START_TRACE=0 and
-# LIVI_GST_HOLD_TRACE=0 keep the fork's timing probes quiet (they run on the one core when on; a core
-# without them ignores the lines).
+# Defaults the P2000 build of the fork (patches 0094 to 0104) has in its code, so not set here: the
+# helper's start priority off, a 1000 ms audio settle cap, music through pipewiresink
+# (LIVI_AUDIO_SINK=pipewiresink-music; Siri, calls and navigation prompts keep pulsesink), and the
+# timing traces off (LIVI_VIDEO_START_TRACE, LIVI_GST_START_TRACE, LIVI_GST_HOLD_TRACE and
+# LIVI_START_STEPS are on only with =1; the runtime stall probe is gone).
 # LIVI_DONGLE=0: no CarPlay dongle watcher (the P2000 has its own radio and MFi chip).
 # LIVI_CAMERAS=0: no camera watch (fork patch 0019; older cores ignore it): the reverse camera has
 # its own kernel driver and view, so LIVI never finds one and would list the devices every 3 s.
@@ -226,7 +221,7 @@ start() {
 			env HOME=/root USER=root XDG_RUNTIME_DIR=$RT DBUS_SESSION_BUS_ADDRESS=unix:path=$RT/bus \
 				LIVI_HELPER_BIN="$APP/livi-helperd" LIVI_GST_HOST_BIN="$APP/livi-gst-host" \
 				LIVI_NO_COMPOSITOR=1 LIVI_NO_UI=1 LIVI_GST_SINK=arkfb LIVI_ARKFB_DEVICE=/dev/fb4 \
-				LIVI_AA_WIRELESS=0 LIVI_CP_WIRED=1 LIVI_AUDIO_PREWARM_DELAY_MS=8000 LIVI_HELPER_START_NICE=0 LIVI_AUDIO_SETTLE_MAX_MS=1000 LIVI_AUDIO_SINK=pipewiresink-music LIVI_STALL_PROBE=0 LIVI_STALL_PROBE_CPU=0 LIVI_VIDEO_START_TRACE=0 LIVI_GST_START_TRACE=0 LIVI_GST_HOLD_TRACE=0 LIVI_AA_USB=0 LIVI_DONGLE=0 LIVI_CAMERAS=0 LIVI_UPLINK_OPUS_ARGS=complexity=2 LIVI_AUDIO_PREWARM_OPUS_RATES=24000,16000 LIVI_AUDIO_REALTIME_SINK_ARGS=sync=false \
+				LIVI_AA_WIRELESS=0 LIVI_CP_WIRED=1 LIVI_AUDIO_PREWARM_DELAY_MS=8000 LIVI_AA_USB=0 LIVI_DONGLE=0 LIVI_CAMERAS=0 LIVI_UPLINK_OPUS_ARGS=complexity=2 LIVI_AUDIO_PREWARM_OPUS_RATES=24000,16000 LIVI_AUDIO_REALTIME_SINK_ARGS=sync=false \
 				LIVI_AUDIO_AAC_DECODER=avdec_aac LIVI_AUDIO_SINK_CAPS=audio/x-raw \
 				LIVI_CALL_MIC_HELPER=/usr/local/sbin/openp2000-call-aec LIVI_CALL_MIC_DEVICE=p2000_mic LIVI_CALL_MIC_WAIT_MS=4000 \
 				LIVI_AUDIO_REALTIME_MAX_DELAY_MS=120 LIVI_UPLINK_MAX_DELAY_MS=200 \

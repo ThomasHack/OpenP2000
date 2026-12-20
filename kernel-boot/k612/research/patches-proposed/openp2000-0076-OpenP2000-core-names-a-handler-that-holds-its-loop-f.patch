@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Sat, 19 Dec 2026 19:49:00 +1100
-Subject: [PATCH 76/93] OpenP2000: core names a handler that holds its loop for
- 200 ms or more
+Subject: [PATCH 076/104] OpenP2000: core names a handler that holds its loop
+ for 200 ms or more
 
 With the stall probe this says which message a stall came with:
 "[core] slow: <source> <message kind> took N ms". Covered: the

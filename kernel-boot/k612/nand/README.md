@@ -84,7 +84,13 @@ delay `read_delay` (the kernel log's line), `read_delay_asked`, `read_delay_stat
 `read_delay_ready_bit` (the timing self-check's look at the ready bit: reads, busy at 1 us, late,
 slowest ready in us), `read_delay_selfcheck` (pages compared, blank, skipped, pairs refused as
 too similar, the failing page and why, us), `read_delay_short_pages`, `read_delay_writes`).
-The page counters count only reads whose result is returned: a fast read
+Also, without debugfs, the read-only parameter `stats`
+(`/sys/module/ark_nand_ro/parameters/stats`): one line with the ECC page reads the MTD core asked
+for (`reads`), the time spent in them (`read_us`, fallback re-reads included, and `us_per_read`),
+`pages`, `fast_pages`, `short_pages`, `burst_pages`, `corrected_bits`, `failed_steps`, `timeouts`,
+`fallbacks` and what is in force (`timing=fast(5,4)` or `stock(...)`, `delay_us`, `burst`). The
+diagnostic dump records it in `flash-reads.txt` (`== ark_nand_ro ...`); debugfs `status` has
+`read_calls` and `read_us` too. The page counters count only reads whose result is returned: a fast read
 that was discarded and repeated at the stock timing is in none of them, nor in
 `mtd->ecc_stats`.
 

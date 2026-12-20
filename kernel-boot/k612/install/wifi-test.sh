@@ -616,6 +616,8 @@ printf '   8       0 sda 1 0 2 3 4 0 5 6\n  31       6 mtdblock6 120 0 9600 40 0
 mkdir -p "$S/class/mtd/mtd6" "$S/class/ubi/ubi0" "$S/class/ubi/ubi0_0"
 echo 4096 > "$S/class/mtd/mtd6/erasesize"; echo 670 > "$S/class/ubi/ubi0/total_eraseblocks"; echo 2 > "$S/class/ubi/ubi0/bad_peb_count"; echo 17 > "$S/class/ubi/ubi0/max_ec"; echo root > "$S/class/ubi/ubi0_0/name"
 echo "31:6" > "$S/class/mtd/mtd6/dev"
+mkdir -p "$S/module/ark_nand_ro/parameters"
+echo "reads=22153 read_us=5160000 us_per_read=232 pages=22153 fast_pages=22153 short_pages=22153 burst_pages=22153 corrected_bits=0 failed_steps=0 timeouts=0 fallbacks=0 timing=fast(5,4) delay_us=35 burst=on" > "$S/module/ark_nand_ro/parameters/stats"
 cat > "$T/d.sh" <<EOF
 R=$R S=$S
 DIAG_PROC=$R/proc
@@ -679,12 +681,13 @@ printf '%s\n' "$c" | grep -q '^1000 0 500 3000 20 5 40' && printf '%s\n' "$c" | 
 	ok "diag: the summary has the CPU budget (processes and threads by CPU ticks since boot, major faults, /proc/stat, vmstat), no scratch left" || bad "diag: CPU section: $c"
 # the flash reads: counters of the NAND devices only, the paging counters, MTD and UBI statistics, the processes by major faults
 f=$O/flash-reads.txt
-grep -q '^== uptime 77.5 s$' "$f" && grep -q '^ *31 *6 mtdblock6 120 0 9600 40' "$f" && grep -q 'ubiblock0_0 33 0 2640' "$f" && ! grep -q ' sda ' "$f" &&
+grep -q '^== uptime 77.5 s$' "$f" && grep -q '^ *31 *6 mtdblock6 120 0 9600 40' "$f" &&
+	grep -q '^== ark_nand_ro reads=22153 read_us=5160000 us_per_read=232 .* fallbacks=0 timing=fast(5,4) delay_us=35 burst=on$' "$f" && grep -q 'ubiblock0_0 33 0 2640' "$f" && ! grep -q ' sda ' "$f" &&
 	grep -q '^pgpgin 4200$' "$f" && grep -q '^pgmajfault 77$' "$f" && ! grep -q '^nr_free_pages' "$f" &&
 	grep -q '^erasesize 4096$' "$f" && grep -q '^bad_peb_count 2$' "$f" && grep -q '^max_ec 17$' "$f" && grep -q '^name root$' "$f" && ! grep -q '^dev ' "$f" &&
 	[ "$(sed -n '/^== processes by major faults/,$p' "$f" | sed -n 2p)" = "845 livi-core 9 550 150" ] &&
 	sed -n '/^== processes by major faults/,$p' "$f" | grep -q '^1 init 0 30 20$' &&
-	ok "diag: flash-reads.txt has the NAND disk counters, paging counters, MTD and UBI statistics and the processes by major faults; no other disk, nothing identifying" ||
+	ok "diag: flash-reads.txt has the NAND disk counters, the NAND driver's stats line, paging counters, MTD and UBI statistics and the processes by major faults; no other disk, nothing identifying" ||
 	bad "diag: flash-reads.txt: $(head -30 "$f" 2>&1)"
 RG=$R/newroot/root/.cache/gstreamer-1.0/registry.armv8l.bin
 cmp -s "$RG" "$O/gst-registry.bin" && grep -q "^gst-registry.bin: .*registry.armv8l.bin), $(wc -c < "$RG" | tr -d ' ') bytes, sha256 $(sha256sum < "$RG" | cut -c1-64);" "$O/README.txt" &&

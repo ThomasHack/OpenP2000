@@ -1175,6 +1175,8 @@ struct ark_nfc_stats {
 	u64 erased_steps;	/* steps accepted as erased */
 	u64 erased_bitflips;	/* zero bits found in such steps */
 	u64 dirty_pages;	/* pages with at least one non-clean step */
+	u64 read_calls;		/* ECC page reads asked for by the MTD core */
+	u64 read_ns;		/* time spent in them, fallback re-reads included */
 	u32 max_bitflips;	/* worst single step seen */
 	u32 timeouts;		/* waits that expired */
 	u32 blocked_cmds;	/* opcodes refused by the allow-list or the write guard */
@@ -1903,9 +1905,12 @@ static int ark_nand_read_page(struct nand_chip *chip, u8 *buf, int oob_required,
 	struct mtd_info *mtd = nand_to_mtd(chip);
 	struct ark_page_res r;
 	bool fell_back;
+	u64 t0 = ktime_get_ns();
 	int ret;
 
 	ret = ark_rt_read(&nfc->rt, buf, oob_required ? chip->oob_poi : NULL, page, &r, &fell_back);
+	nfc->st.read_calls++;
+	nfc->st.read_ns += ktime_get_ns() - t0;
 	if (fell_back)
 		dev_warn(nfc->dev,
 			 "read timing: page %d failed at %u,%u (ret %d, %u uncorrectable steps): stock 15,15 until reboot; read again at stock: ret %d, %u uncorrectable, %u bit flips\n",
@@ -2302,6 +2307,50 @@ static void ark_nfc_report_id(struct ark_nfc *nfc, struct seq_file *s)
 		dev_warn(nfc->dev, "ID decode differs from stock's 2048/64/131072\n");
 }
 
+/*
+ * stats (read-only, 0444): one line for the diagnostic dump (install/diag.sh,
+ * flash-reads.txt), also without debugfs. ECC page reads since boot: those
+ * asked for and the time spent in them (us, fallback re-reads included, so
+ * us_per_read is what the MTD core waited per page), pages returned, how many
+ * ran at the fast timing and with the short delay, corrected bits, failed
+ * steps, timeouts, fallbacks, and what is in force now. The counters are read
+ * without the core's lock: a value can be one read behind.
+ */
+static int ark_stats_get(char *buf, const struct kernel_param *kp)
+{
+	const struct ark_nfc_stats *st;
+	const struct ark_rt *rt;
+	struct ark_nfc *nfc;
+	u64 calls, us;
+	int n;
+
+	mutex_lock(&ark_state_lock);
+	nfc = ark_nfc_live;
+	if (!nfc) {
+		mutex_unlock(&ark_state_lock);
+		return sysfs_emit(buf, "none (no NAND registered)\n");
+	}
+	st = &nfc->st;
+	rt = &nfc->rt;
+	calls = st->read_calls;
+	us = div_u64(st->read_ns, 1000);
+	n = sysfs_emit(buf,
+		       "reads=%llu read_us=%llu us_per_read=%llu pages=%llu fast_pages=%llu short_pages=%llu burst_pages=%llu corrected_bits=%llu failed_steps=%llu timeouts=%u fallbacks=%u timing=%s(%u,%u) delay_us=%u burst=%s\n",
+		       calls, us, calls ? div64_u64(us, calls) : 0, st->pages_read, rt->fast_pages,
+		       rt->short_pages, rt->burst_pages, st->corrected_bits, st->failed_steps, st->timeouts,
+		       rt->fallbacks, rt->fast ? "fast" : "stock", rt->trp, rt->treh,
+		       rt->fast && rt->short_on ? rt->short_us : rt->stock_us,
+		       rt->fast && rt->burst ? "on" : "off");
+	mutex_unlock(&ark_state_lock);
+	return n;
+}
+
+static const struct kernel_param_ops ark_stats_ops = {
+	.get = ark_stats_get,
+};
+module_param_cb(stats, &ark_stats_ops, NULL, 0444);
+MODULE_PARM_DESC(stats, "read-only: one line of ECC page read counters (reads, time, fast/short pages, corrected bits, fallbacks) for the diagnostic dump");
+
 /* ---- debugfs ------------------------------------------------------------- */
 
 static int ark_nfc_status_show(struct seq_file *s, void *unused)
@@ -2367,6 +2416,8 @@ static int ark_nfc_status_show(struct seq_file *s, void *unused)
 	seq_printf(s, "read_delay_short_pages=%llu\n", nfc->rt.short_pages);
 	seq_printf(s, "read_delay_writes=%u\n", nfc->rt.delay_writes);
 	seq_printf(s, "pages_read=%llu\n", st->pages_read);
+	seq_printf(s, "read_calls=%llu\n", st->read_calls);
+	seq_printf(s, "read_us=%llu\n", div_u64(st->read_ns, 1000));
 	seq_printf(s, "dirty_pages=%llu\n", st->dirty_pages);
 	seq_printf(s, "corrected_bits=%llu\n", st->corrected_bits);
 	seq_printf(s, "ecc_area_flips=%llu\n", st->ecc_area_flips);

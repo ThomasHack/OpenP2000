@@ -242,12 +242,15 @@ diag_state() {
 # The unit's reads of NAND: the disk counters of the mtd, ubi and ubiblock devices (sectors of
 # 512 bytes), the paging counters (pgpgin is in KiB read from block devices), the MTD and UBI
 # statistics the kernel offers, and the processes with the most major faults (a major fault is a
-# page read from storage). Device names, counters and process names only; no addresses or secrets.
+# page read from storage), and the NAND driver's own line (ark_nand_ro's stats parameter: ECC page
+# reads, time spent, fast-timing pages, corrected bits, fallbacks). Device names, counters and
+# process names only; no addresses or secrets.
 # Every read is guarded: what the kernel lacks is left out.
 diag_flash() {
 	echo "== uptime $(diag_up) s"
 	echo "== diskstats (major minor name reads merged sectors ms writes merged sectors ms ...)"
 	grep -E ' (mtd|ubi|ubiblock)[0-9a-z_]*( |$)' "$DIAG_PROC/diskstats" 2>/dev/null
+	read -r df_v 2>/dev/null < "$DIAG_SYS/module/ark_nand_ro/parameters/stats" && echo "== ark_nand_ro $df_v"
 	echo "== vmstat"
 	grep -E '^(pgpgin|pgpgout|pgfault|pgmajfault) ' "$DIAG_PROC/vmstat" 2>/dev/null
 	for df_d in "$DIAG_SYS"/class/mtd/mtd6 "$DIAG_SYS"/class/ubi/ubi[0-9]* "$DIAG_SYS"/class/ubi/ubi[0-9]*_[0-9]*; do

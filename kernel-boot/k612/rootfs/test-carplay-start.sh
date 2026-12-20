@@ -56,9 +56,11 @@ if [ -r /proc/1/comm ] && command -v pgrep > /dev/null 2>&1; then
 	for n in $names livi-core bluetoothd openp2000-ui avahi-daemon nothere-xyz; do
 		# (the shells and tools of this loop come and go while it looks: left out)
 		case $n in sh | dash | bash | head | sort | sed | pgrep) continue ;; esac
-		a=$(pgrep -x "$n" | head -n 1) b=$(pid "$n")
+		# pgrep takes its pattern as a regular expression: a name such as systemd's (sd-pam) needs its characters escaped
+		pat=$(printf '%s' "$n" | sed 's/[][\\.^$*+?(){}|]/\\&/g')
+		a=$(pgrep -x "$pat" | head -n 1) b=$(pid "$n")
 		if running "$n"; then r=1; else r=0; fi
-		if pgrep -x "$n" > /dev/null; then g=1; else g=0; fi
+		if pgrep -x "$pat" > /dev/null; then g=1; else g=0; fi
 		if [ "$r" = "$g" ] && [ "$a" = "$b" ]; then k=$((k + 1)); else m=$((m + 1)); echo "  differs for $n: pgrep '$a' ($g), here '$b' ($r)"; fi
 	done
 	[ "$(pid sleep)" -le "$s1" ] && [ "$(pid sleep)" -le "$s2" ] || m=$((m + 1))

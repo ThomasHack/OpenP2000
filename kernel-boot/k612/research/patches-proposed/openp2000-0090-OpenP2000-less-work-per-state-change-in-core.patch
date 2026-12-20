@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 09:22:52 +1100
-Subject: [PATCH 090/110] OpenP2000: less work per state change in core
+Subject: [PATCH 090/116] OpenP2000: less work per state change in core
 
 speedtest13: `Projection::run` held a worker 6.3 s in one poll
 (`slow: CarPlay event Presence took 4945 ms`), the status writer

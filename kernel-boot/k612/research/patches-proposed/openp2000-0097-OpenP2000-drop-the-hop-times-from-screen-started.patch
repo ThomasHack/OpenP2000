@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 12:18:57 +1100
-Subject: [PATCH 097/110] OpenP2000: drop the hop times from "screen started"
+Subject: [PATCH 097/116] OpenP2000: drop the hop times from "screen started"
 
 Reverts '"screen started" says how long each hop to core took'
 (6bfdf364). REPLY_STARTED goes with an empty body again, as in

@@ -60,16 +60,70 @@ still cannot settle it, `bluetoothd -d` for one test is the next step (owner's c
    boot (`[devices] pages` lists only the others), a later pairing works like a new phone.
 4. Unchanged: a normal cold start still reaches the first picture in about 22 s.
 
-## Next test: what the dump collects (branch fix/bt-busy, offline only)
+## Second car test (fixtest1): what it showed
+
+Offline analysis of the stick dump of the second car test; nothing here is confirmed on the car.
+
+- The first diagnosis (stale bond, the unit cutting a pairing short) was aimed at the wrong problem. The
+  fixtest1 dump has a clean fresh pairing and a 36-minute session. The grace code worked, but it was not a
+  real test: the phone was no longer in the device list.
+- The failure came after the phone forgot the car. The unit kept paging it. Each page brought the link up,
+  the phone refused CarPlay, and the unit dropped the link after 10 s ("connected but no session"). Then
+  15 pages followed 1 s apart while BlueZ still ran the earlier `Connect` calls, and BlueZ answered
+  `br-connection-busy`. After that no pairing request from the phone reached the unit, also after "Forget
+  all phones" and a phone restart. The radio then reported busy for about 15 minutes, and a unit reboot (which
+  resets the controller) was the only cure. The same pattern was seen on the car on 17 Dec
+  (`stock-round-trip-20261217.md`), where an adapter power cycle cleared it.
+- Likely cause: a paging storm that leaves the controller busy. Not proven: the dump had no HCI trace and no
+  times in `bluetoothd.log`.
+- The self-heal of 0106 never fired: the answers were timeouts, `br-connection-refused`, "connected but no
+  session" and `busy`, never "key missing".
+- The owner's iPhone was itself in a bad state once (it could not reconnect until it was restarted). That is
+  a separate, phone-side fault; it does not explain why only a unit reboot helped the second time.
+- Forget all worked (the paging stopped). Whether BlueZ's bond removal succeeded was not logged.
+- Per phone: the build had a Forget page behind each phone's row, but the row looked like an info line.
+
+## Fixes of the second round (fork patches 0111 to 0116; offline, not yet on the car)
+
+- 0111: two "connected but no session" drops in a row (no pairing, no session) hold the phone for this boot;
+  `br-connection-refused` counts as an authentication strike. A phone that connects by itself, pairs or
+  starts a session is released.
+- 0112: no `Connect` starts while the previous one for that phone is still running (the 15 pages 1 s apart).
+- 0113: the adapter is power-cycled (off, on) when BlueZ keeps answering busy and no session or pairing is
+  open, and once after Forget or Forget all. Switch: `LIVI_BT_BUSY_RESET` (0 = off). The cure that worked on
+  17 Dec, now automatic.
+- 0114: core logs whether forgetting a phone removed its bond (`[devices] unpair ...`).
+- 0115: the helper logs why it drops a Bluetooth link.
+- 0116: Settings > Phones shows Forget on each phone's row (Forget all phones stays last).
+
+The fork branch is `openp2000/fix2` (patches 0105 to 0116, `patches-proposed/`).
+
+## What the next car test must show
+
+1. Forget the car on the phone, reconnect: no storm of pages (at most one `Connect` at a time), and the
+   phone is held after two drops. If the radio still goes busy: `[bt] radio reset` in `livi-core.log`, then a
+   pairing request that arrives without a unit reboot.
+2. Forget on the unit (one phone, then all): the log line says whether the bond was removed.
+3. The dump holds `bluetoothd.log` with times, `btmon.txt` and `bluetooth.txt` (below). If the radio wedges
+   again, the HCI trace and the adapter state settle whether it is the controller.
+4. Unchanged: a normal cold start still reaches the first picture in about 22 s.
+
+Before any release: set both switches in `/etc/openp2000/bt-diag.conf` to 0 (or delete the file) and set
+`release/STAGE` back to `alpha`. The file and a `fixtest2` stage are for test builds only.
+
+## What the dump collects (branch fix/bt-busy, offline only)
 
 The fixtest1 dump could not prove the controller wedge: no HCI trace, no times in `bluetoothd.log`, no adapter
 state, and a phone name in `bluetoothd.log`. The next build adds, all from the stick dump:
 
 - `bluetoothd.log`: an uptime in front of every line (`openp2000-services` `btstamp`, shell builtins, one idle
-  shell; the daemon writes into a FIFO). With `BT_DEBUG=1` bluetoothd runs `--debug=<patterns>` for
-  `src/adapter.c`, `src/device.c`, `src/profile.c`, `src/agent.c` and `plugins/policy.c` (patterns are
-  `*src/adapter.c` and so on, so an out-of-tree `__FILE__` also matches; BlueZ takes the patterns only as
-  `--debug=PATTERN`, not as `-d PATTERN`; not run against a real bluetoothd offline). The log is kept in three
+  shell; the daemon writes into a FIFO). Bluetooth does not depend on this: `openp2000-services` holds the FIFO
+  open on both ends until bluetoothd is up, bluetoothd ignores SIGPIPE (a dead reader loses log lines only), and
+  without a FIFO it writes the file itself. With `BT_DEBUG=1` bluetoothd runs `--debug=<patterns>` for
+  `src/adapter.c`, `src/device.c`, `src/profile.c`, `src/agent.c` and `plugins/policy.c` (glob patterns with `:` between,
+  `*src/adapter.c` and so on; checked offline against the image's real bluetoothd 5.82 under qemu: the option is
+  accepted, and a pattern list selects the files it names; if bluetoothd exits at once with the option,
+  `openp2000-services` starts it again without; BlueZ takes the patterns as `--debug=PATTERN`). The log is kept in three
   chunks of 256 KiB (head `.0`, previous `.1`, current) in RAM, all dumped.
 - `btmon.txt`: HCI traffic from `btmon -w` into two ring files `/tmp/btmon-[ab].snoop` (4 MB in all, newest
   kept), started after the autostart is done plus 10 s at nice 19 (`openp2000-carplay` `btlog_late`,

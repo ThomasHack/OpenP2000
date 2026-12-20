@@ -88,8 +88,13 @@ waitfor() {
 bg() {
 	n=$1; l=$2; shift 2
 	if alive "$n"; then say "$n already running (pid $(pidf "$RUN/$n.pid"))"; return 1; fi
-	# (fd 9, the start lock, is not inherited: a daemon must not hold it)
-	( trap '' HUP; exec "$@" ) > "$l" 2>&1 < /dev/null 9>&- &
+	# (fd 9, the start lock, and fd 7, bluetoothd's log pipe held open by start_bluetoothd, are not
+	# inherited: a daemon must not hold them.) bluetoothd also ignores SIGPIPE: if its log goes to a
+	# pipe whose reader has died it gets EPIPE on a write, not a signal that ends it.
+	case $n in
+	bluetoothd) ( trap '' HUP PIPE; exec "$@" ) > "$l" 2>&1 < /dev/null 9>&- 7>&- & ;;
+	*) ( trap '' HUP; exec "$@" ) > "$l" 2>&1 < /dev/null 9>&- 7>&- & ;;
+	esac
 	echo $! > "$RUN/$n.pid"
 	return 0
 }
@@ -238,6 +243,39 @@ btmon_ring() {
 	done
 }
 
+# start_bluetoothd: bluetoothd (class and policy from /etc/bluetooth/main.conf; not powered, not
+# discoverable). Its output goes through a FIFO into btstamp (the uptime in front of every line, the log
+# capped). This must never cost Bluetooth: this shell holds the FIFO open for reading and writing (fd 7)
+# until bluetoothd is up, so neither side's open can wait for the other; bluetoothd ignores SIGPIPE (bg),
+# so a reader that has died only loses the log lines; with no FIFO it writes to the log file itself.
+# BT_DEBUG=1 adds bluetoothd's debug output for the connection and bonding files only; bluetoothd_ready
+# starts it again without if it will not run with that.
+start_bluetoothd() {
+	btconf
+	btd_dbg=; [ "$bt_debug" = 1 ] && btd_dbg="--debug=${bt_files:-$BT_DEBUG_FILES_DEFAULT}"
+	btd_fifo=$RUN/bluetoothd.fifo
+	if alive bluetoothd; then bg bluetoothd "$BTLOG" "$BLUETOOTHD"; return 1; fi
+	[ -e "$BTLOG" ] && rm -f "$BTLOG" "$BTLOG.0" "$BTLOG.1"
+	[ -p "$btd_fifo" ] || { rm -f "$btd_fifo"; mkfifo -m 0600 "$btd_fifo" 2> /dev/null; }
+	if [ -p "$btd_fifo" ]; then
+		exec 7<> "$btd_fifo"
+		( trap '' HUP; btstamp "$btd_fifo" "$BTLOG" ) < /dev/null > /dev/null 2>&1 9>&- 7>&- &
+		btd_out=$btd_fifo
+	else
+		say "warning: no FIFO for bluetoothd's log, it writes $BTLOG itself (no uptime in front of its lines)"; btd_out=$BTLOG
+	fi
+	bg bluetoothd "$btd_out" "$BLUETOOTHD" -n --noplugin=midi,sap ${btd_dbg:+"$btd_dbg"}
+}
+# bluetoothd_ready: wait for org.bluez; if bluetoothd exited at once with the debug option, start it
+# again without (a diagnostics switch must never keep Bluetooth from starting)
+bluetoothd_ready() {
+	ready bluetoothd "$BTLOG" 'has_name org.bluez' 50 log && return 0
+	[ -n "$btd_dbg" ] || return 1
+	say "warning: bluetoothd exited with $btd_dbg, starting it again without debug output"; stamp "bluetoothd debug off"
+	btd_dbg=
+	bg bluetoothd "$btd_out" "$BLUETOOTHD" -n --noplugin=midi,sap && ready bluetoothd "$BTLOG" 'has_name org.bluez' 50 log
+}
+
 start_bt() {
 	prepare; lock bt
 	stamp "bt start"
@@ -254,25 +292,14 @@ start_bt() {
 	# 2. bluetoothd (class and policy from /etc/bluetooth/main.conf); not powered, not
 	# discoverable. 3. avahi-daemon: wlan0 only, from /etc/avahi/avahi-daemon.conf;
 	# publishes nothing by itself. Both start at once; then each one's bus name.
-	# its output goes through a FIFO into btstamp (the uptime in front of every line, the log capped);
-	# BT_DEBUG=1 adds bluetoothd's debug output for the connection and bonding files only
-	btconf
-	set -- "$BLUETOOTHD" -n --noplugin=midi,sap
-	[ "$bt_debug" = 1 ] && set -- "$@" "--debug=${bt_files:-$BT_DEBUG_FILES_DEFAULT}"
-	if alive bluetoothd; then
-		bg bluetoothd "$BTLOG" "$@"; b=$?
-	else
-		[ -e "$BTLOG" ] && rm -f "$BTLOG" "$BTLOG.0" "$BTLOG.1"
-		[ -p "$RUN/bluetoothd.fifo" ] || { rm -f "$RUN/bluetoothd.fifo"; mkfifo -m 0600 "$RUN/bluetoothd.fifo"; }
-		( trap '' HUP; btstamp "$RUN/bluetoothd.fifo" "$BTLOG" ) < /dev/null > /dev/null 2>&1 9>&- &
-		bg bluetoothd "$RUN/bluetoothd.fifo" "$@"; b=$?
-	fi
+	start_bluetoothd; b=$?
 	if ! alive avahi; then
 		user_known avahi || die "no avahi user in /etc/passwd"
 		mkdir -p /run/avahi-daemon && chown avahi:avahi /run/avahi-daemon
 	fi
 	bg avahi /tmp/avahi-daemon.log avahi-daemon --no-chroot --no-rlimits -f /etc/avahi/avahi-daemon.conf; a=$?
-	[ "$b" = 0 ] && ready bluetoothd /tmp/bluetoothd.log 'has_name org.bluez' 50 log
+	[ "$b" = 0 ] && bluetoothd_ready
+	exec 7>&-	# the log pipe's own hold (start_bluetoothd) ends here
 	[ "$a" = 0 ] && ready avahi /tmp/avahi-daemon.log 'has_name org.freedesktop.Avahi' 50 log
 	stamp "bt up"
 	return 0

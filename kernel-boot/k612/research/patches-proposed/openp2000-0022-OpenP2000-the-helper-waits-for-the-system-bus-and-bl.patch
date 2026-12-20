@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 08:59:59 +1100
-Subject: [PATCH 22/92] OpenP2000: the helper waits for the system bus and
+Subject: [PATCH 22/93] OpenP2000: the helper waits for the system bus and
  bluetoothd
 
 The helper registered its agent and profiles with org.bluez at once and,

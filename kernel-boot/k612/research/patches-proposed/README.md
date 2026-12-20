@@ -1,8 +1,8 @@
 # The OpenP2000 fork of LIVI as patches
 
-`openp2000-0001` to `openp2000-0092` are the whole OpenP2000 fork of LIVI
+`openp2000-0001` to `openp2000-0093` are the whole OpenP2000 fork of LIVI
 (https://github.com/f-io/LIVI, by Lasse Heitgres and the LIVI authors, GPL-3.0-or-later)
-as ninety-two topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
+as ninety-three topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
 `git format-patch --zero-commit --no-signature 6f08c8c8` from the fork branch `openp2000/wave2`; do not edit
 them by hand.
 
@@ -105,6 +105,7 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0090 | Less work per state change in core (fewer publishes and file writes) |
 | 0091 | Core does not start what the P2000 does not use (`LIVI_CAR_BRIDGE`, `LIVI_CP_RADIO`, `LIVI_WIFI_OPTIONS`) |
 | 0092 | The stall probe shows CPU time beside wall time |
+| 0093 | `LIVI_AUDIO_SINK`: `pipewiresink` as an opt-in sink for music; `OPENP2000_CORE_URL_VIDEO=0` builds core without OpenSSL (`platform/p2000/build.sh`) |
 
 Patches 0001 through 0016 correspond to the fork branch `openp2000/main-pr` (2026-12-16): the branches named above with the author address of 0009 and 0010 set to the GitHub noreply address; same tree (`c5396452`).
 

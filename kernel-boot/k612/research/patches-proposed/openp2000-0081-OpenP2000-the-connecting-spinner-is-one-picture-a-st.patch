@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Sat, 19 Dec 2026 19:52:18 +1100
-Subject: [PATCH 81/92] OpenP2000: the connecting spinner is one picture a step
+Subject: [PATCH 81/93] OpenP2000: the connecting spinner is one picture a step
 
 The ring was 32 rounded rectangles, each with its own opacity, all repainted
 each step: nine rectangles, 26,872 px, and nine framebuffer writes. It is now

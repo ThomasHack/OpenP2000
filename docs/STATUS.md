@@ -122,6 +122,12 @@ a release's notes say otherwise, that exact image has not been run on a car
   0.5.0-alpha, where the prompt shows over any page (confirmed on the car). After many refused attempts the Bluetooth controller once
   stopped taking connections until it was switched off and on over SSH;
   the cause is not known. See [the note](../kernel-boot/k612/research/stock-round-trip-20261217.md).
+- After a phone has forgotten the car and pairs again, CarPlay can show the
+  connecting spinner with no picture until Bluetooth or Wi-Fi is switched off
+  and on at the phone (seen on test builds of 0.6.1, not diagnosed). Forgetting
+  and pairing again, and "Forget all phones", worked on the car with a test
+  build; forgetting one phone and the automatic radio reset are tested offline
+  only.
 - Touch input: untested.
 - The live reverse camera picture is not confirmed (no camera signal in my
   car).

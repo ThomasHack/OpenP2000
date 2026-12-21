@@ -15,9 +15,16 @@ To release, add bullets under "Unreleased" and run
 
 ## 0.6.1 (2026-12-21)
 
-- Re-pairing after the phone forgets the car: no more bursts of connection attempts that leave the Bluetooth radio busy, and the radio is reset if it does. *Offline; not yet on the car.*
-- Settings > Phones: Forget on each phone, and Forget all phones. *Offline; not yet on the car.*
-- Bluetooth diagnostics in the stick dump (time-stamped log, adapter state, key-free HCI trace); test builds only. *Offline; not yet on the car.*
+- Pairing again after "Forget this car" on the phone: the unit no longer keeps calling a phone that has forgotten it, and resets its Bluetooth radio by itself if it is left busy. Recovering and pairing again worked on the car with a test build; the automatic radio reset is *offline*.
+- Settings > Phones: forget one phone, or all of them. "Forget all phones" worked on the car with a test build; forgetting a single phone is *offline*.
+- Fuller Bluetooth information in diagnostic dumps, with names and addresses masked. *Offline.*
+
+Known issues:
+
+- After pairing again, CarPlay can show the connecting spinner with no picture until Bluetooth or Wi-Fi is switched off and on at the phone. Cause not known yet.
+- Music starts a few seconds after the picture, by design.
+- The connecting spinner is not perfectly steady.
+- Siri and navigation prompts can sound rough at first.
 
 ## 0.6.0 (2026-12-21)
 

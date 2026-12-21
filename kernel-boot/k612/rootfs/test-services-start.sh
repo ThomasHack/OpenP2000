@@ -73,7 +73,7 @@ unset BT_BTMON; BTDIAG=$T/none; btconf
 [ -z "$bt_debug" ] && [ -z "$bt_btmon" ] && ok "btconf: no file: both off" || bad "btconf no file: $bt_debug $bt_btmon"
 # the shipped file is on for this test build, and says how to turn it off
 CONF=$HERE/files/etc/openp2000/bt-diag.conf
-grep -q '^BT_DEBUG=1$' "$CONF" && grep -q '^BT_BTMON=1$' "$CONF" && grep -q 'release' "$CONF" && ok "bt-diag.conf: BT_DEBUG=1 and BT_BTMON=1 in this test build, with the release note" || bad "bt-diag.conf"
+grep -q '^BT_DEBUG=0$' "$CONF" && grep -q '^BT_BTMON=0$' "$CONF" && grep -q 'TESTERS.md' "$CONF" && ok "bt-diag.conf: BT_DEBUG=0 and BT_BTMON=0 in release images, with the note on how to switch them on" || bad "bt-diag.conf"
 # the command line: debug only with BT_DEBUG=1, with the file patterns (BlueZ: --debug=PATTERN, ':' between)
 sed -n '/^start_bluetoothd() {/,/^}/p' "$SVC" | grep -q '\[ "\$bt_debug" = 1 \] && btd_dbg="--debug=' && grep -q "^BT_DEBUG_FILES_DEFAULT='\*src/adapter.c:\*src/device.c:\*src/profile.c" "$SVC" &&
 	ok "start bt: bluetoothd gets --debug=<patterns> only when BT_DEBUG=1 (adapter, device, profile, agent, policy)" || bad "start_bluetoothd: debug option"

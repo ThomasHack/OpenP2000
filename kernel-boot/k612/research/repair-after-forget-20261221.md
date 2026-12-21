@@ -108,8 +108,19 @@ The fork branch is `openp2000/fix2` (patches 0105 to 0116, `patches-proposed/`).
    again, the HCI trace and the adapter state settle whether it is the controller.
 4. Unchanged: a normal cold start still reaches the first picture in about 22 s.
 
-Before any release: set both switches in `/etc/openp2000/bt-diag.conf` to 0 (or delete the file) and set
-`release/STAGE` back to `alpha`. The file and a `fixtest2` stage are for test builds only.
+## Released as 0.6.1-alpha
+
+Released as 0.6.1-alpha (2026-12-21) on the owner's decision, to be tested on the car the next day.
+What is confirmed on the car: with fixtest1 (grace period, Forget all, Phones without row buttons) the owner
+could recover and delete phones. The fixtest2 parts (0111 to 0116: two-strike stop, no overlapping `Connect`,
+adapter power cycle, Forget on each row, the diagnostics) are built and tested offline; the stick of that car
+test suggests fixtest2 was probably not installed, so they are not confirmed on the car. The release has
+both diagnostics switches in `bt-diag.conf` at 0 and `release/STAGE` `alpha`. The uptime stamps, name and
+address masking, `bluetooth.txt` and the whole core log in dumps stay on. To switch the rest on, see
+`docs/TESTERS.md`.
+
+Open: after pairing again, CarPlay can show the connecting spinner with no picture until Bluetooth or Wi-Fi is
+toggled on the phone (owner's report, on one of the test builds). Not diagnosed.
 
 ## What the dump collects (branch fix/bt-busy, offline only)
 
@@ -140,6 +151,5 @@ state, and a phone name in `bluetoothd.log`. The next build adds, all from the s
   line formats that carry one (`uinput for`, the kernel's `input: ... as /devices/virtual/input/`, `Name:`,
   `Name (complete):`, `Alias:`). Tested with invented names under mawk and BusyBox awk.
 
-Switch: `/etc/openp2000/bt-diag.conf` (`BT_DEBUG=1`, `BT_BTMON=1`; both on in this test build; set both to 0, or
-delete the file, before a release). Cost at start: one `mkfifo` and one forked idle shell; `btmon` starts after
+Switch: `/etc/openp2000/bt-diag.conf` (`BT_DEBUG=1`, `BT_BTMON=1`; both on in the test builds, both 0 in the 0.6.1 release). Cost at start: one `mkfifo` and one forked idle shell; `btmon` starts after
 the CarPlay start, so nothing in the first-picture path.

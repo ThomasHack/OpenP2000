@@ -177,9 +177,9 @@ prepare() {
 	[ -e /var/lib/dbus/machine-id ] || ln -sf /etc/machine-id /var/lib/dbus/machine-id
 }
 
-# Bluetooth diagnostics (research/repair-after-forget-20261221.md). TEST BUILD: both on in
-# /etc/openp2000/bt-diag.conf (BT_DEBUG=1 BT_BTMON=1); for a release set both to 0 (or delete the
-# file). The file is read as NAME=value lines, never sourced. An environment value wins.
+# Bluetooth diagnostics (research/repair-after-forget-20261221.md). Both are 0 (off) in
+# release images, in /etc/openp2000/bt-diag.conf; set both to 1 in a test image to diagnose.
+# The file is read as NAME=value lines, never sourced. An environment value wins.
 #   BT_DEBUG  bluetoothd runs with debug output for the files that show connection and bonding
 #             decisions (BT_DEBUG_FILES, glob patterns joined by ':')
 #   BT_BTMON  a size-capped ring of the HCI traffic in /tmp (btmon -w), started late by

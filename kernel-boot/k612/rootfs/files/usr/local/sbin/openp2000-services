@@ -88,8 +88,13 @@ waitfor() {
 bg() {
 	n=$1; l=$2; shift 2
 	if alive "$n"; then say "$n already running (pid $(pidf "$RUN/$n.pid"))"; return 1; fi
-	# (fd 9, the start lock, is not inherited: a daemon must not hold it)
-	( trap '' HUP; exec "$@" ) > "$l" 2>&1 < /dev/null 9>&- &
+	# (fd 9, the start lock, and fd 7, bluetoothd's log pipe held open by start_bluetoothd, are not
+	# inherited: a daemon must not hold them.) bluetoothd also ignores SIGPIPE: if its log goes to a
+	# pipe whose reader has died it gets EPIPE on a write, not a signal that ends it.
+	case $n in
+	bluetoothd) ( trap '' HUP PIPE; exec "$@" ) > "$l" 2>&1 < /dev/null 9>&- 7>&- & ;;
+	*) ( trap '' HUP; exec "$@" ) > "$l" 2>&1 < /dev/null 9>&- 7>&- & ;;
+	esac
 	echo $! > "$RUN/$n.pid"
 	return 0
 }
@@ -172,6 +177,105 @@ prepare() {
 	[ -e /var/lib/dbus/machine-id ] || ln -sf /etc/machine-id /var/lib/dbus/machine-id
 }
 
+# Bluetooth diagnostics (research/repair-after-forget-20261221.md). Both are 0 (off) in
+# release images, in /etc/openp2000/bt-diag.conf; set both to 1 in a test image to diagnose.
+# The file is read as NAME=value lines, never sourced. An environment value wins.
+#   BT_DEBUG  bluetoothd runs with debug output for the files that show connection and bonding
+#             decisions (BT_DEBUG_FILES, glob patterns joined by ':')
+#   BT_BTMON  a size-capped ring of the HCI traffic in /tmp (btmon -w), started late by
+#             `openp2000-services start btlog --if-enabled` (openp2000-carplay, after the autostart)
+# Every bluetoothd line gets the uptime in front of it (btstamp), debug or not.
+BTDIAG=${OPENP2000_BTDIAG_CONF:-/etc/openp2000/bt-diag.conf}
+BTLOG=${OPENP2000_BTLOG:-/tmp/bluetoothd.log}
+BT_LOG_CAP=${OPENP2000_BT_LOG_CAP:-262144}	# bytes per chunk of bluetoothd.log: head (.0), previous (.1), current
+BTMON_MAX=${OPENP2000_BTMON_MAX:-4194304}	# bytes of HCI trace kept in all (two files)
+BTMON_DIR=${OPENP2000_BTMON_DIR:-/tmp}
+BTMON_POLL=${OPENP2000_BTMON_POLL:-10}
+BT_DEBUG_FILES_DEFAULT='*src/adapter.c:*src/device.c:*src/profile.c:*src/agent.c:*plugins/policy.c'
+btconf() {
+	bt_debug= bt_btmon= bt_files=
+	{ while IFS='=' read -r bk bv || [ -n "$bk" ]; do
+		case $bk in BT_DEBUG) bt_debug=$bv ;; BT_BTMON) bt_btmon=$bv ;; BT_DEBUG_FILES) bt_files=$bv ;; esac
+	done < "$BTDIAG"; } 2>/dev/null
+	bt_debug=${BT_DEBUG:-$bt_debug} bt_btmon=${BT_BTMON:-$bt_btmon} bt_files=${BT_DEBUG_FILES:-$bt_files}
+	return 0
+}
+# btstamp FIFO LOG: the reader of bluetoothd's output: one line in, "<uptime> <line>" out, with the
+# shell's builtins only (no program per line). The log is capped: at BT_LOG_CAP bytes the file is
+# moved aside, the first time to LOG.0 (the head, kept), then to LOG.1 (the previous chunk, replaced),
+# so head, previous chunk and current chunk are kept. It ends when bluetoothd closes the FIFO.
+btstamp() {
+	exec 8< "$1" 3>> "$2"
+	bn=0 br=0
+	while IFS= read -r bl <&8 || [ -n "$bl" ]; do
+		bu=; { read -r bu _ < /proc/uptime; } 2>/dev/null
+		echo "$bu $bl" >&3
+		bn=$((bn + ${#bl} + 8))
+		if [ "$bn" -ge "$BT_LOG_CAP" ]; then
+			bn=0
+			exec 3>&-
+			if [ "$br" = 0 ]; then mv -f "$2" "$2.0"; br=1; else mv -f "$2" "$2.1"; fi
+			exec 3>> "$2"
+		fi
+	done
+}
+# btmon_ring: btmon -w into one of two files; at half of BTMON_MAX the file is closed and the other
+# one (emptied) is used, so the newest BTMON_MAX bytes at least BTMON_MAX/2 are kept. A btmon that
+# keeps dying (no HCI socket) is given up after 5 tries. Key material is in these files: they stay
+# in RAM, mode 0600, and never go to a stick (diag.sh renders them through an allow-list filter).
+btmon_ring() {
+	umask 077
+	cap=$((BTMON_MAX / 2)); cur=$BTMON_DIR/btmon-a.snoop; oth=$BTMON_DIR/btmon-b.snoop; tries=0
+	: > "$cur"; : > "$oth"
+	while [ "$tries" -lt 5 ]; do
+		nice -n 19 btmon -w "$cur" > /dev/null 2>&1 < /dev/null 9>&- &
+		mp=$! full=
+		while kill -0 "$mp" 2>/dev/null; do
+			sleep "$BTMON_POLL"
+			sz=$(wc -c < "$cur" 2>/dev/null); sz=$((sz + 0))
+			if [ "$sz" -ge "$cap" ]; then
+				kill "$mp" 2>/dev/null; wait "$mp" 2>/dev/null
+				t=$cur; cur=$oth; oth=$t; : > "$cur"; tries=0; full=1
+				break
+			fi
+		done
+		if [ -z "$full" ]; then wait "$mp" 2>/dev/null; tries=$((tries + 1)); sleep 30; fi
+	done
+}
+
+# start_bluetoothd: bluetoothd (class and policy from /etc/bluetooth/main.conf; not powered, not
+# discoverable). Its output goes through a FIFO into btstamp (the uptime in front of every line, the log
+# capped). This must never cost Bluetooth: this shell holds the FIFO open for reading and writing (fd 7)
+# until bluetoothd is up, so neither side's open can wait for the other; bluetoothd ignores SIGPIPE (bg),
+# so a reader that has died only loses the log lines; with no FIFO it writes to the log file itself.
+# BT_DEBUG=1 adds bluetoothd's debug output for the connection and bonding files only; bluetoothd_ready
+# starts it again without if it will not run with that.
+start_bluetoothd() {
+	btconf
+	btd_dbg=; [ "$bt_debug" = 1 ] && btd_dbg="--debug=${bt_files:-$BT_DEBUG_FILES_DEFAULT}"
+	btd_fifo=$RUN/bluetoothd.fifo
+	if alive bluetoothd; then bg bluetoothd "$BTLOG" "$BLUETOOTHD"; return 1; fi
+	[ -e "$BTLOG" ] && rm -f "$BTLOG" "$BTLOG.0" "$BTLOG.1"
+	[ -p "$btd_fifo" ] || { rm -f "$btd_fifo"; mkfifo -m 0600 "$btd_fifo" 2> /dev/null; }
+	if [ -p "$btd_fifo" ]; then
+		exec 7<> "$btd_fifo"
+		( trap '' HUP; btstamp "$btd_fifo" "$BTLOG" ) < /dev/null > /dev/null 2>&1 9>&- 7>&- &
+		btd_out=$btd_fifo
+	else
+		say "warning: no FIFO for bluetoothd's log, it writes $BTLOG itself (no uptime in front of its lines)"; btd_out=$BTLOG
+	fi
+	bg bluetoothd "$btd_out" "$BLUETOOTHD" -n --noplugin=midi,sap ${btd_dbg:+"$btd_dbg"}
+}
+# bluetoothd_ready: wait for org.bluez; if bluetoothd exited at once with the debug option, start it
+# again without (a diagnostics switch must never keep Bluetooth from starting)
+bluetoothd_ready() {
+	ready bluetoothd "$BTLOG" 'has_name org.bluez' 50 log && return 0
+	[ -n "$btd_dbg" ] || return 1
+	say "warning: bluetoothd exited with $btd_dbg, starting it again without debug output"; stamp "bluetoothd debug off"
+	btd_dbg=
+	bg bluetoothd "$btd_out" "$BLUETOOTHD" -n --noplugin=midi,sap && ready bluetoothd "$BTLOG" 'has_name org.bluez' 50 log
+}
+
 start_bt() {
 	prepare; lock bt
 	stamp "bt start"
@@ -188,13 +292,14 @@ start_bt() {
 	# 2. bluetoothd (class and policy from /etc/bluetooth/main.conf); not powered, not
 	# discoverable. 3. avahi-daemon: wlan0 only, from /etc/avahi/avahi-daemon.conf;
 	# publishes nothing by itself. Both start at once; then each one's bus name.
-	bg bluetoothd /tmp/bluetoothd.log "$BLUETOOTHD" -n --noplugin=midi,sap; b=$?
+	start_bluetoothd; b=$?
 	if ! alive avahi; then
 		user_known avahi || die "no avahi user in /etc/passwd"
 		mkdir -p /run/avahi-daemon && chown avahi:avahi /run/avahi-daemon
 	fi
 	bg avahi /tmp/avahi-daemon.log avahi-daemon --no-chroot --no-rlimits -f /etc/avahi/avahi-daemon.conf; a=$?
-	[ "$b" = 0 ] && ready bluetoothd /tmp/bluetoothd.log 'has_name org.bluez' 50 log
+	[ "$b" = 0 ] && bluetoothd_ready
+	exec 7>&-	# the log pipe's own hold (start_bluetoothd) ends here
 	[ "$a" = 0 ] && ready avahi /tmp/avahi-daemon.log 'has_name org.freedesktop.Avahi' 50 log
 	stamp "bt up"
 	return 0
@@ -302,13 +407,28 @@ status_web() {
 	if web_enabled; then say "web: enabled"; else say "web: not enabled"; fi
 }
 
+# start btlog [--if-enabled]: the HCI trace ring (BT_BTMON=1), started late and at the lowest priority
+start_btlog() {
+	btconf
+	if [ "${1:-}" = --if-enabled ] && [ "$bt_btmon" != 1 ]; then say "btmon: off (BT_BTMON=1 not set in $BTDIAG)"; return 0; fi
+	command -v btmon > /dev/null 2>&1 || { say "btmon: not in the image, no HCI trace"; stamp "btmon missing"; return 0; }
+	mkdir -p "$RUN"; lock btlog
+	if alive btmon-ring; then say "btmon ring already running (pid $(pidf "$RUN/btmon-ring.pid"))"; return 0; fi
+	stamp "btmon start"
+	( trap '' HUP; btmon_ring ) > /dev/null 2>&1 < /dev/null 9>&- &
+	echo $! > "$RUN/btmon-ring.pid"
+	say "btmon ring started (pid $!, files $BTMON_DIR/btmon-[ab].snoop, at most $BTMON_MAX bytes)"
+	return 0
+}
+
 start() {
 	case ${1:-all} in
 	bt) start_bt ;;
 	audio) start_audio ;;
 	web) shift; start_web "$@"; return $? ;;
+	btlog) shift; start_btlog "$@"; return $? ;;
 	all) start_bt && start_audio ;;
-	*) echo "usage: openp2000-services start [bt|audio|web]" >&2; exit 2 ;;
+	*) echo "usage: openp2000-services start [bt|audio|web|btlog]" >&2; exit 2 ;;
 	esac
 	say "up (${1:-all}). Not powered/discoverable/pairable: use 'openp2000-services pairable on' when wanted."
 }
@@ -323,7 +443,8 @@ stopone() {
 }
 
 stop() {
-	for n in pipewire-pulse wireplumber pipewire dbus-session avahi bluetoothd; do stopone "$n"; done
+	if alive btmon-ring; then pkill -x btmon 2>/dev/null; fi
+	for n in btmon-ring pipewire-pulse wireplumber pipewire dbus-session avahi bluetoothd; do stopone "$n"; done
 	rm -f "$SESSBUS"
 	p=$(cat /run/dbus/pid 2>/dev/null) && kill "$p" 2>/dev/null && say "system dbus stopped"
 	return 0

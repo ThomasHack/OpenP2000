@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 09:15:10 +1100
-Subject: [PATCH 025/104] OpenP2000: core logs how long the media host's
+Subject: [PATCH 025/116] OpenP2000: core logs how long the media host's
  answers took
 
 The phone's screen SETUP waits for the media host's receiver port

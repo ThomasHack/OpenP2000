@@ -587,8 +587,78 @@ echo "p2000-autostart: config: written" > "$R/logs/p2000-autostart.log"
 	echo "[08:10:32.000] [uptime 21.012] [cp] pair-verify M3->M4, verified $VERID"
 	echo "[08:10:32.100] [uptime 21.100] [cp] opening iAP relay (cid=$CIDID, mtu 1400)"; echo "[08:10:32.200] [uptime 21.200] [cp-sock] tunnel up (cid=$CIDID)"; echo "[08:10:32.300] [uptime 21.300] [cp] fid=$CIDID mcid=$CIDID kept"
 	echo "[08:10:30.000] [uptime 20.000] [helper] [bt] paging 7A:5B:3C:2D:1E:0F first: last session"
+	echo "[08:10:30.100] [uptime 20.100] [helper] [bt] phone connected: Zelda Moonbeam's Phone"
 	echo "[08:10:33.000] [uptime 22.500] [helper] [vpu] reg 0x05 = 0x1f, decoder v6.12.118 ready"; } > "$R/newroot/tmp/livi-core.log"
 echo "ui: started" > "$R/tmp/openp2000-ui/log"
+# bluetoothd's output in the root's RAM (openp2000-services): the same phone as in the core log's paging line
+# (7A:5B:..., twice, as an address and in BlueZ's object path), the phone from the availability line (DC:A6:...),
+# and a line that carries a secret-looking word
+# (with the uptime in front of each line, as btstamp writes it, and in three chunks: head .0, previous .1, current)
+echo "1.50 bluetoothd[281]: Bluetooth daemon 5.82" > "$R/newroot/tmp/bluetoothd.log.0"
+echo "9.10 bluetoothd[281]: src/adapter.c:adapter_start() adapter /org/bluez/hci0 has been enabled" > "$R/newroot/tmp/bluetoothd.log.1"
+{ echo "20.10 bluetoothd[281]: src/device.c:device_bonding_failed() status 14 for 7a:5b:3c:2d:1e:0f"
+	echo "20.20 bluetoothd[281]: profiles/audio/avdtp.c: /org/bluez/hci0/dev_7A_5B_3C_2D_1E_0F: no transport"; echo "20.30 bluetoothd[281]: Authentication Failed DC:A6:32:00:00:2E"
+	echo "20.40 bluetoothd[281]: link key passphrase $PASS"; echo "20.50 bluetoothd[281]: uptime 0x05 0x1f and 7A:5B:3C:2D:1E:0F:99:88 stay generic"
+	echo "20.60 bluetoothd[281]: profiles/audio/control.c:init_uinput() AVRCP: failed to init uinput for Zelda Moonbeam's Phone"
+	echo "20.70 bluetoothd[281]: src/device.c:device_connect() connecting Zelda Moonbeam's Phone, then Orion Pad"; } > "$R/newroot/tmp/bluetoothd.log"
+# a bluetoothctl that answers like BlueZ 5.82 (two known devices, one bonded), and a btmon -r that prints a trace
+# (text in the format of btmon; key, PIN and passkey values invented, to be found nowhere in the dump)
+cat > "$R/btctl" <<'BTCTL_EOF'
+#!/bin/sh
+case $1 in
+show) printf 'Controller 00:1A:7D:DA:71:13 (public)\n\tName: OpenP2000\n\tAlias: OpenP2000\n\tPowered: yes\n\tDiscoverable: yes\n\tPairable: yes\n\tDiscovering: no\n' ;;
+devices) printf "Device 7A:5B:3C:2D:1E:0F Zelda Moonbeam's Phone\nDevice 11:AA:22:BB:33:CC Orion Pad\n" ;;
+info) case $2 in
+	7A:5B:3C:2D:1E:0F) printf "Device 7A:5B:3C:2D:1E:0F (public)\n\tName: Zelda Moonbeam's Phone\n\tAlias: Zelda Moonbeam's Phone\n\tPaired: yes\n\tBonded: yes\n\tTrusted: yes\n\tBlocked: no\n\tConnected: no\n" ;;
+	*) printf 'Device 11:AA:22:BB:33:CC (public)\n\tName: Orion Pad\n\tAlias: Orion Pad\n\tPaired: no\n\tBonded: no\n\tTrusted: no\n\tBlocked: no\n\tConnected: yes\n' ;;
+	esac ;;
+esac
+BTCTL_EOF
+chmod +x "$R/btctl"
+cat > "$R/btmon.txt" <<'BTMON_EOF'
+= New Index: 00:1A:7D:DA:71:13 (Primary,USB,hci0)                                   [hci0] 0.000000
+= Note: Linux version 6.12.118 (armv7l)                                              0.000001
+= bluetoothd: Connecting Zelda Moonbeam's Phone with key 99887766                    0.000002
+< HCI Command: Link Key Request Reply (0x01|0x000b) plen 22                  #31 [hci0] 100.100000
+        Address: 7A:5B:3C:2D:1E:0F (Apple, Inc.)
+        Link key: 00112233445566778899aabbccddeeff
+> HCI Event: Link Key Notification (0x18) plen 23                            #32 [hci0] 101.100000
+        Address: 7A:5B:3C:2D:1E:0F (Apple, Inc.)
+        Link key: ffeeddccbbaa99887766554433221100
+        Key type: Unauthenticated Combination key from P-192 (0x04)
+< HCI Command: PIN Code Request Reply (0x01|0x000d) plen 23                  #33 [hci0] 102.100000
+        Address: 7A:5B:3C:2D:1E:0F (Apple, Inc.)
+        PIN length: 4
+        PIN: 424242
+> HCI Event: User Passkey Notification (0x3b) plen 10                        #34 [hci0] 103.100000
+        Address: 7A:5B:3C:2D:1E:0F (Apple, Inc.)
+        Passkey: 737373
+> HCI Event: User Confirmation Request (0x33) plen 10                        #35 [hci0] 104.100000
+        Address: 7A:5B:3C:2D:1E:0F (Apple, Inc.)
+        Confirmation value: 818181
+> HCI Event: Remote Name Req Complete (0x07) plen 255                        #36 [hci0] 105.100000
+        Status: Success (0x00)
+        Address: 7A:5B:3C:2D:1E:0F (Apple, Inc.)
+        Name: Zelda Moonbeam's Phone
+> HCI Event: LE Meta Event (0x3e) plen 29                                    #37 [hci0] 106.100000
+      LE Long Term Key Request (0x05)
+        Handle: 64
+        Long Term Key: 5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+        Identity resolving key: 3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c
+< ACL Data TX: Handle 256 flags 0x00 dlen 12                                 #40 [hci0] 107.100000
+      L2CAP: Information Request (0x0a) ident 3 len 2
+        Type: Extended features supported (0x0002)
+        PSM: 25 (0x0019)
+        Data: 414141414141414141414141
+      de ad be ef 00 11 22 33 44 55 66 77 88 99 aa bb
+> HCI Event: Disconnect Complete (0x05) plen 4                               #41 [hci0] 108.100000
+        Status: Success (0x00)
+        Handle: 256
+        Reason: Remote User Terminated Connection (0x13)
+        Reason: leaked 0123456789abcdef0123456789abcdef
+BTMON_EOF
+printf '\001\002btsnoop' > "$R/newroot/tmp/btmon-a.snoop"; printf 'btsnoop\003' > "$R/newroot/tmp/btmon-b.snoop"
+printf '#!/bin/sh\ncat "%s/btmon.txt"\n' "$R" > "$R/btmonfake"; chmod +x "$R/btmonfake"
 # the start's timing record, and LIVI's CarPlay identity and pairings (kept in the flash state; never dumped)
 mkdir -p "$R/newroot/run" "$R/newroot/root/.config/LIVI/cp"
 # the media host's GStreamer registry (binary, with bytes the masking would alter: a drop word, a serial line, NUL, CR)
@@ -627,7 +697,7 @@ printf '/dev/ubiblock0_1 /r/ro squashfs ro,relatime 0 0\ntmpfs /run tmpfs rw 0 0
 cat > "$T/d.sh" <<EOF
 R=$R S=$S
 DIAG_PROC=$R/proc
-DIAG_DIR=$R/diag DIAG_RUN=$R/run DIAG_CARRY=$R/carry DIAG_LOGS=$R/logs DIAG_TMPROOT=$R/tmp DIAG_SYS=$S DIAG_ROOT=$R/newroot DIAG_MNT=$R/mnt DIAG_MAX=2000 DIAG_SNAPS=3
+DIAG_DIR=$R/diag DIAG_RUN=$R/run DIAG_CARRY=$R/carry DIAG_LOGS=$R/logs DIAG_TMPROOT=$R/tmp DIAG_SYS=$S DIAG_ROOT=$R/newroot DIAG_MNT=$R/mnt DIAG_MAX=2000 DIAG_SNAPS=3 DIAG_BTCTL=$R/btctl DIAG_BTMON=$R/btmonfake
 BL_STATE=$R/state BL_MOUNTS=$R/mounts BL_RUN=$R/run BL_STICK=$R/mnt
 . "$K/install/diag.sh"
 . "$K/install/bootlog.sh"
@@ -635,7 +705,7 @@ diag_up() { echo 77.5; }
 dmesg() { printf '%s\n' "[ 1.35] musb-ark e0400000.usb: host mode (controller reset, VBUS power-cycled)" "[ 8.19] p2000-612: wlan0 up as 192.168.43.1 after 8.16 s" \
 	"[ 12.2] p2000-612: access point started (same network name and passphrase as the stock system)" "[ 12.3] p2000-612: stray $PASS" "[ 12.4] p2000-coldboot: sys +1ec: 0 -> 1" "[ 13.0] wlan0: STA 11:22:33:44:55:66 IEEE 802.11: authenticated" \
 	"[ 5.09] p2000-612: flash carry: SSH identity from nowhere (none in userdata), access point (ssid carplay_$SFX; passphrase from the flash state), DHCP and Dropbear from our root" \
-	"[ 4.1] usb 1-1: SerialNumber: $USBSER" "[ 3.2] UBIFS (ubi0:1): UBIFS: mounted UBI device 0, volume 1, name \"root\"" "[ 3.3] UBIFS (ubi0:1): FS size: 1 bytes; UUID $VOLID, small LPT model" "[ 3.35] ubi0: max/mean erase counter: 2/1, WL threshold: 4096, image sequence number: $SEQID" "[ 3.4] bluetoothd: /livi/cp/iap_client/00000000-deca-fade-deca-deafdecacafe registered" "[ 4.2] p2000-612: vpu reg 0x05 = 0x1f, version 6.12.118, uptime 7.25" "[ 8.64] p2000-612: ssh: SSH ready on 192.168.43.1:22 at 8.43 s (host key: state; login: set; SHA256:$FPB)" "[ 8.70] p2000-612: access point $SSID2 started"; }
+	"[ 4.1] usb 1-1: SerialNumber: $USBSER" "[ 3.2] UBIFS (ubi0:1): UBIFS: mounted UBI device 0, volume 1, name \"root\"" "[ 3.3] UBIFS (ubi0:1): FS size: 1 bytes; UUID $VOLID, small LPT model" "[ 3.35] ubi0: max/mean erase counter: 2/1, WL threshold: 4096, image sequence number: $SEQID" "[ 3.39] input: Zelda Moonbeam's Phone (AVRCP) as /devices/virtual/input/input7" "[ 3.38] input: gpio-keys as /devices/platform/gpio-keys/input/input0" "[ 3.4] bluetoothd: /livi/cp/iap_client/00000000-deca-fade-deca-deafdecacafe registered" "[ 4.2] p2000-612: vpu reg 0x05 = 0x1f, version 6.12.118, uptime 7.25" "[ 8.64] p2000-612: ssh: SSH ready on 192.168.43.1:22 at 8.43 s (host key: state; login: set; SHA256:$FPB)" "[ 8.70] p2000-612: access point $SSID2 started"; }
 ps() { echo "  1 root init"; echo "  8 root /usr/bin/avahi-publish-service -f LIVI _airplay._tcp 40431 deviceid=11:22:33:44:55:66 features=0x44540380,0x61 flags=0x4 model=LIVI srcvers=950.7.1 protovers=1.1 pi=$PIID pk=$PKEY"; echo "  9 root hostapd -B -t -f /var/log/hostapd.log -P /var/run/hostapd.pid /carry/hostapd.conf"; }
 netstat() { :; }
 ifconfig() { echo "wlan0 Link encap:Ethernet HWaddr 00:E0:4C:12:EE:FF inet addr:192.168.43.1"; }
@@ -723,8 +793,82 @@ grep -q "^saved at 77.5 s, " "$O/done.txt" && grep -q "^SAVED " "$T/dout" && [ "
 	ok "diag: summary, record, kernel logs (3 snapshots kept, DIAG_SNAPS), service and LIVI logs written, done.txt last" || bad "diag: layout $(ls "$O" | tr '\n' ' ') $(cat "$T/dout")"
 ! grep -r -q -E 'aa:bb:cc:dd:ee:ff|11:22:33:44:55:66|00:E0:4C|192\.168\.43\.(1|23)|fe80::1c2b' "$O" && grep -q '<addr>' "$O/hostapd.log" && grep -q '<ip4>' "$O/dropbear.log" &&
 	grep -q '<ip6>' "$O/livi-core.log" && ok "diag: MAC, IPv4 and IPv6 addresses masked (openp2000-carplay's rules)" || bad "diag: addresses: $(grep -r -h -E 'aa:bb|11:22|00:E0|192\.168|fe80' "$O" | head -3)"
-! grep -q -i '7A:5B:3C:2D:1E:0F' "$O/livi-core.log" && grep -q '^\[08:10:30.000\] \[uptime 20.000\] \[helper\] \[bt\] paging <addr> first: last session$' "$O/livi-core.log" &&
-	ok "diag: the Bluetooth address in the helper's '[bt] paging <address> first: last session' line is masked" || bad "diag: bt paging line: $(grep -h 'paging' "$O/livi-core.log" | head -2)"
+# Bluetooth addresses in the two files that tie lines to a phone (the core log, bluetoothd's log): one stable pseudonym per
+# address in a dump (first seen is bt:A), the same in both files, nothing of the address kept; everywhere else <addr> as before
+BT7=$(sed -n 's/.*\[bt\] paging \(bt:[A-Z]*\) first.*/\1/p' "$O/livi-core.log")
+BTD=$(sed -n 's/.*status 14 for \(bt:[A-Z]*\)$/\1/p' "$O/bluetoothd.log")
+BTP=$(sed -n 's#.*hci0/dev_\(bt:[A-Z]*\):.*#\1#p' "$O/bluetoothd.log")
+BTV=$(sed -n 's/.*Authentication Failed \(bt:[A-Z]*\)$/\1/p' "$O/bluetoothd.log")
+BTW=$(sed -n 's/.*bluetooth_transport_identifier: Some(\\"\(bt:[A-Z]*\)\\").*/\1/p' "$O/livi-core.log")
+[ -s "$O/bluetoothd.log" ] && [ -n "$BT7" ] && [ "$BT7" = "$BTD" ] && [ "$BT7" = "$BTP" ] && [ -n "$BTV" ] && [ "$BTV" != "$BT7" ] &&
+	! grep -q -i -E '7a[:_]5b|dc[:_]a6|1e[:_]0f|00[:_]2e' "$O/livi-core.log" "$O/bluetoothd.log" &&
+	grep -q '^1.50 bluetoothd\[281\]: Bluetooth daemon 5.82$' "$O/bluetoothd.log" && ! grep -q 'passphrase' "$O/bluetoothd.log" &&
+	grep -q '^20.50 bluetoothd.*uptime 0x05 0x1f and <addr> stay generic' "$O/bluetoothd.log" && grep -q 'has been enabled' "$O/bluetoothd.log" &&
+	ok "diag: bluetoothd.log is in the dump; a Bluetooth address is the same numbered pseudonym ($BT7) in it and in livi-core.log, in both forms, a second phone gets another, none of the address is kept; secret lines dropped, longer hex strings still <addr>" ||
+	bad "diag: Bluetooth pseudonyms: core=$BT7 daemon=$BTD path=$BTP other=$BTV $(cat "$O/bluetoothd.log" 2>&1 | head -6)"
+{ [ "$BT7" = bt:A ] || [ "$BT7" = bt:B ]; } && [ "$BTV" != "$BT7" ] && { [ "$BTV" = bt:A ] || [ "$BTV" = bt:B ]; } &&
+	! grep -r -l -E 'bt:[A-Z]' "$O" | grep -v -E 'livi-core.log|bluetoothd.log|bluetooth.txt|btmon.txt' | grep -q . &&
+	sh -c ". '$K/install/diag.sh'; DIAG_DIR=$R/diag2; diag_init; : > \$DIAG_DIR/.btmap; printf '%s\n' 'x 01:02:03:04:05:06' 'y 07:08:09:0a:0b:0c' 'z 01:02:03:04:05:06' | diag_mask '' bt; diag_secrets_drop" | tr '\n' ' ' | grep -q '^x bt:A y bt:B z bt:A $' &&
+	[ ! -e "$R/diag/.btmap" ] &&
+	ok "diag: the pseudonyms are numbered in order of appearance and repeat for the same address; no other file uses them; the table is gone from RAM after the dump" ||
+	bad "diag: pseudonym numbering ($BT7 $BTV)"
+# device names: a stand-in (name:A ...), the same in every file, nothing of the name kept; by line format and by the
+# names bluetoothctl reported; the unit's own devices in the kernel log (gpio-keys) are not names of phones
+NAMES='Zelda Moonbeam|Orion Pad'
+! grep -r -q -E "$NAMES" "$O" &&
+	grep -q 'failed to init uinput for name:[A-Z]$' "$O/bluetoothd.log" &&
+	grep -q 'connecting name:[A-Z], then name:[A-Z]$' "$O/bluetoothd.log" &&
+	grep -q 'phone connected: name:[A-Z]$' "$O/livi-core.log" &&
+	grep -q '^\[ *3.39\] input: name:[A-Z] (AVRCP) as /devices/virtual/input/input7$' "$O/kmsg-now.txt" &&
+	grep -q 'input: gpio-keys as /devices/platform/gpio-keys' "$O/kmsg-now.txt" &&
+	ok "diag: device names are masked (name:A ...) in bluetoothd.log, livi-core.log and the kernel log, by line format (uinput for, input: ... as /devices/virtual) and by the names bluetoothctl reported" ||
+	bad "diag: names: $(grep -r -h -E "$NAMES" "$O" | head -3) $(grep -h 'uinput\|input:' "$O/bluetoothd.log" "$O/kmsg-now.txt")"
+NZ1=$(sed -n 's/.*failed to init uinput for \(name:[A-Z]\)$/\1/p' "$O/bluetoothd.log"); NZ2=$(sed -n 's/.*phone connected: \(name:[A-Z]\)$/\1/p' "$O/livi-core.log")
+NZ3=$(sed -n 's/^\[ *3.39\] input: \(name:[A-Z]\) (AVRCP) as .*/\1/p' "$O/kmsg-now.txt"); NZ4=$(sed -n 's/.*Alias: \(name:[A-Z]\)$/\1/p' "$O/bluetooth.txt" | head -n 1)
+NO1=$(sed -n 's/.*then \(name:[A-Z]\)$/\1/p' "$O/bluetoothd.log")
+[ -n "$NZ1" ] && [ "$NZ1" = "$NZ2" ] && [ "$NZ1" = "$NZ3" ] && [ "$NZ1" = "$NZ4" ] && [ -n "$NO1" ] && [ "$NO1" != "$NZ1" ] &&
+	[ ! -e "$R/diag/.namemap" ] && [ ! -e "$R/diag/.names" ] && [ ! -e "$R/diag/.btstate" ] &&
+	ok "diag: one name is one stand-in ($NZ1) in the daemon log, the core log, the kernel log and the device list; a second name is another one; the tables and the raw state are gone from RAM" ||
+	bad "diag: name stand-ins $NZ1 $NZ2 $NZ3 $NZ4 other=$NO1"
+# the adapter state and the bonded devices (bluetooth.txt)
+BP=$(sed -n 's/^device \(bt:[A-Z]\) paired=yes bonded=yes trusted=yes connected=no blocked=no Alias: name:[A-Z]$/\1/p' "$O/bluetooth.txt")
+[ -n "$BP" ] && [ "$BP" = "$BT7" ] && grep -q '^adapter Powered: yes$' "$O/bluetooth.txt" && grep -q '^adapter Discoverable: yes$' "$O/bluetooth.txt" &&
+	grep -q '^adapter Pairable: yes$' "$O/bluetooth.txt" && grep -q '^adapter Discovering: no$' "$O/bluetooth.txt" &&
+	grep -q '^device bt:[A-Z] paired=no bonded=no trusted=no connected=yes blocked=no Alias: name:[A-Z]$' "$O/bluetooth.txt" &&
+	! grep -q -i -E 'openp2000|7a:5b|11:aa' "$O/bluetooth.txt" &&
+	ok "diag: bluetooth.txt has the adapter state (Powered, Discoverable, Pairable, Discovering) and each device with paired/bonded/trusted/connected/blocked, as stand-ins (the bonded phone is $BP, the same as in the core log)" ||
+	bad "diag: bluetooth.txt: $(cat "$O/bluetooth.txt")"
+# a bluetoothd that does not answer: the dump still finishes, says so, and asks nothing further
+printf '#!/bin/sh\nexit 124\n' > "$R/btctl-dead"; chmod +x "$R/btctl-dead"
+sh -c ". '$K/install/diag.sh'; DIAG_DIR=$R/diag3; DIAG_BTCTL=$R/btctl-dead; diag_init; diag_btstate; cat \$DIAG_DIR/.btstate" | grep -q 'bluetoothctl show: no answer (exit 124); the devices were not asked' &&
+	ok "diag: a bluetoothctl that times out is reported in one line and the device questions are skipped" || bad "diag: dead bluetoothctl"
+# the HCI trace: an allow-list. Headers and a few status fields only; no key, PIN, passkey, name, hash, payload or hex dump
+BTM="$O/btmon.txt"
+[ -s "$BTM" ] && grep -q '^# btmon-[ab].snoop, oldest file first' "$BTM" && grep -q '^< HCI Command: Link Key Request Reply (0x01|0x000b) plen 22' "$BTM" &&
+	grep -q '^> HCI Event: Link Key Notification' "$BTM" && grep -q '^        Reason: Remote User Terminated Connection (0x13)$' "$BTM" &&
+	grep -q '^        Status: Success (0x00)$' "$BTM" && grep -q '^        Address: bt:[A-Z]$' "$BTM" && grep -q '^        L2CAP: Information Request' "$BTM" &&
+	! grep -q -i -E '00112233|ffeeddcc|424242|737373|818181|5a5a5a5a|3c3c3c3c|de ad be ef|41414141|0123456789abcdef|99887766|Zelda|Apple|7a:5b|Key type|PIN length|PIN:|Passkey:|Confirmation value|Identity|Long Term Key:|Link key:|Name:|Data:|Type:' "$BTM" &&
+	! grep -q -E '^= bluetoothd' "$BTM" && grep -q '^= Note: ' "$BTM" &&
+	ok "diag: btmon.txt (HCI text) keeps the packet headers and status/reason/handle fields with addresses as stand-ins, and has no link key, PIN, passkey, confirmation value, long term key, IRK, name, payload or hex dump" ||
+	bad "diag: btmon.txt: $(cat "$BTM" 2>&1 | head -30)"
+[ ! -e "$O/btmon-a.snoop" ] && ! ls "$O" | grep -q -i 'snoop' && ! grep -r -q -a 'btsnoop' "$O" &&
+	ok "diag: the raw HCI trace files are not copied to the stick" || bad "diag: raw btsnoop in the dump"
+# the same filter and masks under BusyBox awk too, if there is one
+if command -v busybox > /dev/null 2>&1 && busybox awk 'BEGIN{}' > /dev/null 2>&1; then
+	mkdir -p "$R/bbin"; ln -sf "$(command -v busybox)" "$R/bbin/awk"
+	cat > "$R/bb.sh" <<'BB_EOF'
+. "$K/install/diag.sh"; DIAG_DIR=$R/diag4; diag_init; : > "$DIAG_DIR/.btmap"; : > "$DIAG_DIR/.namemap"
+printf '%s\n' "Zelda Moonbeam's Phone" > "$DIAG_DIR/.names"
+{ echo "x failed to init uinput for Zelda Moonbeam's Phone"; echo 'y Name (complete): Orion Pad'; echo "z 01:02:03:04:05:06 Zelda Moonbeam's Phone"; } | diag_mask '' bt
+diag_btmon_filter < "$R/btmon.txt" | grep -c -E 'Link key:|PIN:|Passkey:|Name:|Long Term Key:'
+diag_secrets_drop
+BB_EOF
+	BBX=$(K=$K R=$R PATH="$R/bbin:$PATH" sh "$R/bb.sh" | tr '\n' '|')
+	[ "$BBX" = "x failed to init uinput for name:A|y Name (complete): name:B|z bt:A name:A|0|" ] &&
+		ok "diag: name masking, the address stand-ins and the btmon filter give the same result under BusyBox awk" || bad "diag: BusyBox awk result: $BBX"
+fi
+! grep -q 'bt:' "$R/mnt/p2000-diag/run2/hostapd.log" && grep -q '<addr>' "$O/hostapd.log" &&
+	ok "diag: the other files keep the plain <addr> masking" || bad "diag: other files"
 grep -q 'access point started (same network name and passphrase' "$O/kmsg-now.txt" && grep -q 'core: video 30 fps' "$O/livi-core.log" &&
 	grep -q 'AP-ENABLED' "$O/hostapd.log" && grep -q 'host mode (controller reset, VBUS power-cycled)' "$O/kmsg-now.txt" &&
 	ok "diag: init's own lines that say 'passphrase' in prose are kept; ordinary log lines kept" || bad "diag: too much dropped"

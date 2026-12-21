@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Sat, 19 Dec 2026 08:26:01 +1100
-Subject: [PATCH 058/104] OpenP2000: the helper starts Bluetooth first
+Subject: [PATCH 058/116] OpenP2000: the helper starts Bluetooth first
 
 On the car the adapter was powered 3.4 s after the helper started,
 and the BlueZ start only began after the MFi probe, the sockets and

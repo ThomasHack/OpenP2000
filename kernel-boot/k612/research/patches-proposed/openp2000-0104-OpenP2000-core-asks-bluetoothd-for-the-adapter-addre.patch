@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 12:23:50 +1100
-Subject: [PATCH 104/104] OpenP2000: core asks bluetoothd for the adapter
+Subject: [PATCH 104/116] OpenP2000: core asks bluetoothd for the adapter
  address once, not per refresh
 
 ConfigSource::refresh() looks the Bluetooth address up on every config,

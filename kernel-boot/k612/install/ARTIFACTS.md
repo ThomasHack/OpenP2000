@@ -16,6 +16,18 @@
 > new `branding/bootlogo.jpg` is 10,611 bytes (`3b721bee…`); the next NAND root moves a flash
 > state's `var/lib/openmmi/*.conf` to `var/lib/openp2000/` once (`install/nand-root.sh` state_migrate).
 
+## OpenP2000 0.6.1-alpha (built 2026-12-21; built, not confirmed on the car)
+
+**Built from** `ba3d070` (branch `release/0.6.1`) by `release/build-release.sh`, VERSION 0.6.1, `release/STAGE` `alpha`,
+1,820 s, `check-ubi.py` 50 ok, 631 of 688 PEBs, core without url-video, 116 fork patches. Bluetooth diagnostics
+switches off (`bt-diag.conf` 0/0). The Bluetooth fixes of test build fixtest1 (grace period, Forget all) were driven on
+the car; the fixtest2 parts (patches 0111 to 0116) were not (`research/repair-after-forget-20261221.md`).
+
+- zImage `0e5035eb7f837376aa91051b1eab63535896a26d46677f516e7064022deb42a7`
+- rootfs.img `c196ae81e267efb69572a8d958c2d23af08ba7bd2b9667cb32b4e8825e41e173`
+
+CI builds the release again from the pushed commit; its `rootfs.img` differs from a local build, see `docs/BUILDING.md`.
+
 ## OpenP2000 0.6.0-alpha first release candidate (built 2026-12-20; flashed and driven on the car, log check pending)
 
 **Built from** `4fb2eca` (branch `release/0.6.0-rc`) by `release/build-release.sh`, VERSION 0.6.0, `release/STAGE` `alpha`.

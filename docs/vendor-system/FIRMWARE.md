@@ -98,8 +98,8 @@ those cannot be restored from it.
 
 ### Where to get a package
 
-OpenP2000 does not contain or distribute vendor firmware. Mr12Volt, one
-seller of the P2000, publishes P2000 update packages on its page
+OpenP2000 does not contain or distribute vendor firmware. Mr12Volt, the
+maker of the P2000, publishes P2000 update packages on its page
 [iPhone 17 series CarPlay disconnection fix](https://www.mr12volt.com/pages/iphone-17-series-carplay-disconnection-fix),
 one download per car brand (on 16 December 2026: Audi MMI 2G and 3G, BMW
 CCC/CIC/NBT, Mercedes NTG 3.0 to 4.7, Porsche PCM 3.0/3.1, Jaguar and Land

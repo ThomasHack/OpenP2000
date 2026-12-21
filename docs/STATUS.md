@@ -2,7 +2,7 @@
 
 Everything here was developed and tested on **one unit**, mine:
 
-- a Box-P2000 (sold under the Mr12volt brand as Box-P260/P2000),
+- a Box-P2000 (made by Mr12Volt, sold as Box-P260/P2000),
 - in a right-hand-drive BMW with the CIC head unit and an iDrive knob (no
   touchscreen),
 - with the unit's original MCU firmware, which reports a BMW CIC version.

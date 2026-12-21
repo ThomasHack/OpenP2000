@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 12:22:14 +1100
-Subject: [PATCH 102/104] OpenP2000: music through pipewiresink by default in
+Subject: [PATCH 102/116] OpenP2000: music through pipewiresink by default in
  the P2000 build
 
 LIVI_AUDIO_SINK unset now means pipewiresink-music in the P2000 build:

@@ -58,7 +58,7 @@ case_ "$never" "$never" 12 50 log
 case_ 0 0 "$never" 50 log
 [ "$RC" = 0 ] && [ "$ST" = "0 d logging|0 d ready|" ] && [ "$ASKED" = 1 ] &&
 	ok "already up: one question, no wait" || bad "already up: rc=$RC stamps=$ST asked=$ASKED"
-grep -q "ready bluetoothd /tmp/bluetoothd.log 'has_name org.bluez' 50 log$" "$SVC" &&
+grep -q "ready bluetoothd \"\$BTLOG\" 'has_name org.bluez' 50 log" "$SVC" &&
 	grep -q "ready avahi /tmp/avahi-daemon.log 'has_name org.freedesktop.Avahi' 50 log$" "$SVC" &&
 	ok "start bt waits for bluetoothd and avahi this way" || bad "start bt does not use the log gate"
 [ "$fails" = 0 ] && echo "all checks pass" || echo "$fails check(s) failed"

@@ -231,7 +231,7 @@ for b in livi-core openp2000-keys; do pgrep -x $b > /dev/null && ok "$b running 
 sleep 1
 for v in HOME=/root XDG_RUNTIME_DIR=/run/user/0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/0/bus LIVI_HELPER_BIN=/tmp/fakeapp/livi-helperd \
 	LIVI_GST_HOST_BIN=/tmp/fakeapp/livi-gst-host LIVI_NO_COMPOSITOR=1 LIVI_NO_UI=1 LIVI_GST_SINK=arkfb LIVI_ARKFB_DEVICE=/dev/fb4 \
-	LIVI_AA_WIRELESS=0 LIVI_CP_WIRED=1 LIVI_AA_USB=0 GST_DEBUG=2 LIVI_AUDIO_REALTIME_SINK_ARGS=buffer-time=200000; do
+	LIVI_CP_WIRED=1 LIVI_AA_USB=1 LIVI_BT_EXTERNAL=1 GST_DEBUG=2 LIVI_AUDIO_REALTIME_SINK_ARGS=buffer-time=200000; do
 	grep -qx "$v" /tmp/fake-livi-core.env && ok "core environment $v" || bad "core environment lacks $v"
 done
 grep -q 'ignoring a line' /tmp/cp-start.out && ok "env file: malformed line ignored" || bad "env file: malformed line not reported"
@@ -305,19 +305,19 @@ echo "-- LIVI's helper finds bluetoothd already set up (no restart, research/aut
 # then sleeps 5 s unless this drop-in has exactly this content and main.conf's [General]
 # Class line is exactly "Class = 0x200418"; in the chroot the restart does nothing.
 D=/etc/systemd/system/bluetooth.service.d/livi-no-sap.conf
-[ "$(cat $D 2>/dev/null)" = "$(printf '[Service]\nExecStart=\nExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=midi')" ] && [ "$(tail -c 1 $D | od -An -c | tr -d ' ')" = '\n' ] &&
-	[ -x /usr/libexec/bluetooth/bluetoothd ] && ok "bluetooth.service.d/livi-no-sap.conf as the helper writes it (wireless CarPlay only)" || bad "livi-no-sap.conf content"
+[ "$(cat $D 2>/dev/null)" = "$(printf '[Service]\nExecStart=\nExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=sap,midi')" ] && [ "$(tail -c 1 $D | od -An -c | tr -d ' ')" = '\n' ] &&
+	[ -x /usr/libexec/bluetooth/bluetoothd ] && ok "bluetooth.service.d/livi-no-sap.conf as the helper writes it (wireless CarPlay and Android Auto)" || bad "livi-no-sap.conf content"
 ls /etc/systemd/system/bluetooth.service.d | grep -v '^livi-no-sap.conf$' | grep -q '^livi-' && bad "other livi-* drop-ins (the helper deletes them and restarts)" || ok "no other livi-* drop-in"
 [ "$(sed -n '/^\[General\]/,/^\[/p' /etc/bluetooth/main.conf | sed 's/^#*//' | sed 's/^[[:space:]]*//' | grep -c '^Class.*=')" = 1 ] &&
 	grep -qx 'Class = 0x200418' /etc/bluetooth/main.conf && ok "main.conf: one Class line, exactly 'Class = 0x200418'" || bad "main.conf Class line"
 echo "-- carplay-config.sh: the input type (outer script, run here with test hooks)"
 CC=/chk/outer/carplay-config.sh
 printf 'ssid=x\nwpa_passphrase=dummy-not-real\n' > /tmp/fake-hostapd.conf
-HOSTAPD_CONFS=/tmp/fake-hostapd.conf OUT=/tmp/cfgtest/config.json CP_HAND=rhd CP_INPUT=touch sh $CC > /dev/null 2>&1 &&
-	grep -q '"carPlayPrimaryInput": "touch",' /tmp/cfgtest/config.json && grep -q '"hand": 1,' /tmp/cfgtest/config.json &&
-	ok "CP_INPUT=touch -> carPlayPrimaryInput touch, CP_HAND=rhd -> hand 1" || bad "carplay-config CP_INPUT"
-HOSTAPD_CONFS=/tmp/fake-hostapd.conf OUT=/tmp/cfgtest/config.json sh $CC > /dev/null 2>&1 && grep -q '"carPlayPrimaryInput": "knob",' /tmp/cfgtest/config.json &&
-	ok "default input knob" || bad "carplay-config default input"
+HOSTAPD_CONFS=/tmp/fake-hostapd.conf OUT=/tmp/cfgtest/config.json CP_HAND=rhd CP_INPUT=knob sh $CC > /dev/null 2>&1 &&
+	grep -q '"carPlayPrimaryInput": "knob",' /tmp/cfgtest/config.json && grep -q '"hand": 1,' /tmp/cfgtest/config.json &&
+	ok "CP_INPUT=knob -> carPlayPrimaryInput knob, CP_HAND=rhd -> hand 1" || bad "carplay-config CP_INPUT"
+HOSTAPD_CONFS=/tmp/fake-hostapd.conf OUT=/tmp/cfgtest/config.json sh $CC > /dev/null 2>&1 && grep -q '"carPlayPrimaryInput": "touch",' /tmp/cfgtest/config.json &&
+	ok "default input touch" || bad "carplay-config default input"
 HOSTAPD_CONFS=/tmp/fake-hostapd.conf OUT=/tmp/cfgtest/bad.json CP_INPUT=mouse sh $CC > /dev/null 2>&1; [ $? = 2 ] && [ ! -e /tmp/cfgtest/bad.json ] &&
 	ok "CP_INPUT=mouse refused (exit 2, nothing written)" || bad "carplay-config accepted CP_INPUT=mouse"
 printf 'ssid=x\nhw_mode=a\nchannel=44\nieee80211n=1\nht_capab=[HT40+][SHORT-GI-40]\ncountry_code=AU\nwpa_passphrase=dummy-not-real\n' > /tmp/fake-hostapd.conf

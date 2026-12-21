@@ -139,8 +139,13 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0121 | Touch calibration |
 | 0122 | The car settings are hidden when the image has no default file |
 | 0123 | `openp2000_window --mcu`: the simulated MCU in between |
+| 0124 | A picture larger than the panel is scaled down by the video layer |
+| 0125 | Android phones get 30 s from the Bluetooth link to the session; `LIVI_BT_EXTERNAL=1`: the helper leaves bluetoothd alone |
+| 0126 | P2000 defaults for the PCM 3.0: 800x480 at 30 pictures/s, touch, wireless Android Auto on |
+| 0127 | Settings: Wireless Android Auto, kept across a power-off |
+| 0128 | Touches on the phone's picture go to the phone |
 
-0117 to 0123 are tested in the simulator only, not on a unit.
+0117 to 0128 are tested in the simulator and with unit tests only, not on a unit.
 
 Patches 0001 through 0016 correspond to the fork branch `openp2000/main-pr` (2026-12-16): the branches named above with the author address of 0009 and 0010 set to the GitHub noreply address; same tree (`c5396452`).
 

@@ -66,21 +66,19 @@ run() {
 cat > "$T/head" << 'EOT'
 {
   "wirelessCpEnabled": true,
-  "wirelessAaEnabled": false,
   "wifiInterface": "wlan0",
   "wifiPassword": "dummy \"not\\real-0123",
   "carPlayMfiI2cBus": 0,
   "carPlayMfiPowerGpio": -1,
   "btAdapter": "hci0",
   "carName": "OpenP2000",
-  "projectionFps": 60,
   "wifiType": "5ghz",
   "wifiChannel": 44,
   "wifiChannelWidth": 40,
   "country": "AU",
   "carPlayDockPosition": "side",
   "hand": 1,
-  "carPlayPrimaryInput": "knob",
+  "carPlayPrimaryInput": "touch",
   "projectionDpi": 134,
   "projectionSafeAreaTop": 1,
   "projectionSafeAreaBottom": 2,
@@ -124,22 +122,22 @@ same_as_before && ok "an empty file: unchanged" || bad "empty file: $(shown)"
 printf '# Settings kept across power-offs\n\n# nothing yet\n' > "$S"; run
 same_as_before && ok "comments and blank lines only: unchanged" || bad "comments only: $(shown)"
 
-echo "== the eight kept settings"
-printf '# written by the settings pages\nautoConn=false\nappearanceMode=night\naudioVolume=0.60\nnavVolume=0.35\nvoiceAssistantVolume=1.00\ncallVolume=0.05\nhand=0\nautoSwitchOnReverse=false\n' > "$S"; run
+echo "== the nine kept settings"
+printf '# written by the settings pages\nautoConn=false\nappearanceMode=night\naudioVolume=0.60\nnavVolume=0.35\nvoiceAssistantVolume=1.00\ncallVolume=0.05\nhand=0\nwirelessAaEnabled=false\nautoSwitchOnReverse=false\n' > "$S"; run
 with_hand 0 '  "autoConn": false,' '  "appearanceMode": "night",' '  "audioVolume": 0.60,' '  "navVolume": 0.35,' '  "voiceAssistantVolume": 1.00,' \
-	'  "callVolume": 0.05,' '  "autoSwitchOnReverse": false,' &&
-	ok "all eight: seven added between the generated values and the last two lines, in the fixed order; hand=0 in CP_HAND's place" || bad "all eight: $(shown)"
-grep -qx "applied: autoConn=false appearanceMode=night audioVolume=0.60 navVolume=0.35 voiceAssistantVolume=1.00 callVolume=0.05 hand=0 autoSwitchOnReverse=false" "$T/log" &&
+	'  "callVolume": 0.05,' '  "wirelessAaEnabled": false,' '  "autoSwitchOnReverse": false,' &&
+	ok "all nine: eight added between the generated values and the last two lines, in the fixed order; hand=0 in CP_HAND's place" || bad "all nine: $(shown)"
+grep -qx "applied: autoConn=false appearanceMode=night audioVolume=0.60 navVolume=0.35 voiceAssistantVolume=1.00 callVolume=0.05 hand=0 wirelessAaEnabled=false autoSwitchOnReverse=false" "$T/log" &&
 	[ "$(wc -l < "$T/log" | tr -d ' ')" = 1 ] && ok "the notes file says what was applied, nothing else" || bad "notes: $(cat "$T/log" 2>&1)"
 [ "$(sed 's/^  "\([A-Za-z0-9]*\)":.*/\1/' "$T/config.json" | sort | uniq -d | wc -l | tr -d ' ')" = 0 ] && ok "no key twice in config.json" || bad "a key is there twice"
 if command -v python3 > /dev/null 2>&1; then
 	python3 -I -c '
 import json, sys
 c = json.load(open(sys.argv[1]))
-want = {"autoConn": False, "appearanceMode": "night", "audioVolume": 0.6, "navVolume": 0.35, "voiceAssistantVolume": 1.0, "callVolume": 0.05, "autoSwitchOnReverse": False}
+want = {"autoConn": False, "appearanceMode": "night", "audioVolume": 0.6, "navVolume": 0.35, "voiceAssistantVolume": 1.0, "callVolume": 0.05, "wirelessAaEnabled": False, "autoSwitchOnReverse": False}
 bad = [k for k, v in want.items() if c.get(k) != v or type(c.get(k)) is not type(v)]
-sys.exit(1 if bad or c["carPlayDockPosition"] != "side" or c["hand"] != 0 or len(c) != 34 else 0)' "$T/config.json" &&
-		ok "it is JSON: 34 keys, the eight with their values and types, the generated ones as they were" || bad "config.json does not parse as expected"
+sys.exit(1 if bad or c["carPlayDockPosition"] != "side" or c["hand"] != 0 or len(c) != 33 else 0)' "$T/config.json" &&
+		ok "it is JSON: 33 keys, the nine with their values and types, the generated ones as they were" || bad "config.json does not parse as expected"
 else
 	ok "(no python3 here: the JSON reading is skipped)"
 fi
@@ -304,7 +302,7 @@ if command -v python3 > /dev/null 2>&1; then
 import base64, json, sys
 c = json.load(open(sys.argv[1]))
 pics = all(base64.b64decode(c["carplayIcon%d" % n]) == open("%s/carplay-icon-%d.png" % (sys.argv[2], n), "rb").read() for n in (120, 180, 256))
-sys.exit(0 if pics and c["oemName"] == "My car" and len(c) == 31 else 1)' "$T/config.json" "$B" &&
+sys.exit(0 if pics and c["oemName"] == "My car" and len(c) == 29 else 1)' "$T/config.json" "$B" &&
 		ok "it is JSON: 31 keys, the pictures decode to the files byte for byte" || bad "config.json with the button does not parse as expected"
 else
 	ok "(no python3 here: the JSON reading is skipped)"
@@ -384,8 +382,8 @@ for P in "$K"/research/patches-proposed/openp2000-*.patch; do
 done
 if [ "$n" -gt 0 ] && [ -f "$T/fork/$KR" ]; then
 	sed -n 's/^    ("\([A-Za-z]*\)", Form::\([A-Za-z]*\)),$/\1 \2/p' "$T/fork/$KR" | tr '\n' ' ' > "$T/ui-keys"
-	[ "$(cat "$T/ui-keys")" = "autoConn Switch appearanceMode Appearance audioVolume Level navVolume Level voiceAssistantVolume Level callVolume Level hand Hand autoSwitchOnReverse Switch " ] &&
-		ok "the keys and forms of settings/kept.rs ($n patches, the last $last) are the script's eight, in the same order" || bad "kept.rs has: $(cat "$T/ui-keys")"
+	[ "$(cat "$T/ui-keys")" = "autoConn Switch appearanceMode Appearance audioVolume Level navVolume Level voiceAssistantVolume Level callVolume Level hand Hand wirelessAaEnabled Switch autoSwitchOnReverse Switch " ] &&
+		ok "the keys and forms of settings/kept.rs ($n patches, the last $last) are the script's nine, in the same order" || bad "kept.rs has: $(cat "$T/ui-keys")"
 elif [ "$n" = -1 ]; then
 	bad "the kept.rs parts of the patches do not apply in order"
 else

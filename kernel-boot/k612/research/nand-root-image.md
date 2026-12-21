@@ -44,6 +44,11 @@ Inputs: stick root `p2000-root.sqsh` `d6c4ed38…cb0ea` (pinned; unchanged, stil
 
 ## 2. What was left out (`kernel-boot/k612/rootfs-nand/trim-nand.list`)
 
+> Since 2026-12-21 the list removes more: systemd, udev with `hwdb.bin`, the HTTP/HLS and Wayland
+> elements, unused PipeWire modules, programs and data, several of them "kept on purpose" below.
+> The current groups, sizes and checks are in
+> [image-slimming-measured-20261221.md](image-slimming-measured-20261221.md); this section is the first round.
+
 The list is explicit (paths and globs per group, with the reason), and the expanded result is
 committed as `rootfs-nand/removed-files.txt` (423 lines); a build whose trim differs from it
 stops (`UPDATE_REMOVED=1` after review). Bytes are uncompressed, measured by `trim-nand.py`. [V]

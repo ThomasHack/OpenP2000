@@ -1,0 +1,7 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Yoni Gozman
+# busctl stand-in: only `busctl --system get-property SERVICE PATH INTERFACE PROPERTY`, the one
+# call livi-core makes (hwaddr.rs: the adapter's address). dbus-send quotes the value the same way.
+[ $# = 6 ] && [ "$1 $2" = "--system get-property" ] || { echo "busctl stand-in: only --system get-property" >&2; exit 1; }
+exec dbus-send --system --print-reply --reply-timeout=5000 --dest="$3" "$4" org.freedesktop.DBus.Properties.Get "string:$5" "string:$6"

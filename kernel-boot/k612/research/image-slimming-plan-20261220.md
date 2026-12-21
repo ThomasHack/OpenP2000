@@ -1,6 +1,8 @@
 # Slimming the root image: a parked plan (2026-12-20)
 
 **Plan only. Nothing here is built or tested. Parked by the owner on 2026-12-20; the current work is start-up performance.**
+**Superseded where they differ by the [measurements of 2026-12-21](image-slimming-measured-20261221.md):** the free
+space is 4.4 MB, `libsystemd-shared` is in use (`busctl`), and the HTTP/HLS stack is no longer needed.
 Labels: **[M]** measured on a built image, **[E]** estimate (sizes of trimmed items are about +-15 %), **[I]** inference.
 Nothing in this note was run on the car.
 

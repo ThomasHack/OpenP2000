@@ -34,6 +34,18 @@ Colours are the UI's dark theme (`theme.slint`): text `#f3f1ed`, secondary text 
 around its logo window (the UI's own background `#050506` is indistinguishable on the panel).
 The ring is our own shape; nothing imitates BMW's, Apple's or any other brand's marks.
 
+## Local pictures (this fork)
+
+The build for the PCM 3.0 shows the owner's own picture instead of the splash above, at 400x240.
+It takes three files from `local/`, which Git ignores because they are other companies'
+trademarks. An image built with them must not be published. `release/build-release.sh` stops
+if one is missing.
+
+| File | What |
+| --- | --- |
+| `local/splash.oms` | the kernel splash: `python3 -I make-brand.py png-to-oms my.png local/splash.oms` (400x240, at most 256 colours are kept) |
+| `local/carplay.png`, `local/android-auto.png` | the phone logos on Home (60x60) |
+
 ## Files
 
 | File | What | Made by |

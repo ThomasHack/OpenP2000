@@ -50,9 +50,9 @@
 #         the install autostart then sends the MCU ready frame without a stick file (a stick's
 #         p2000-mcu-ready.off still vetoes it). Confirmed on the car; on in every release image since
 #         0.3.0 (release/build-release.sh). The default image never has the file (checked).
-#         CAR_SETTINGS=0 (default 1) leaves out /etc/openp2000/car-settings.conf, the BMW defaults
-#         for the reverse camera: nothing sends car settings then (the MCU keeps the ones it has
-#         stored) and the UI does not offer them. For the PCM 3.0, where they are not checked.
+#         CAR_SETTINGS=1 (default 0) adds /etc/openp2000/car-settings.conf, upstream's BMW defaults
+#         for the reverse camera. Without it nothing sends car settings (the MCU keeps the ones it
+#         has stored) and the UI does not offer them.
 #         STATE_FLASH=1 (default 0) adds an empty /etc/openp2000/state-flash.enable (root:root
 #         0644): the NAND init then switches NAND writing on for the p2000-state partition
 #         and keeps Bluetooth bonds etc. there (research/persistent-state.md; a stick's
@@ -157,7 +157,7 @@ STOCK_DIR=usr/share/p2000-stock
 MCU_READY=${MCU_READY:-0}
 case $MCU_READY in 0 | 1) ;; *) echo "MCU_READY is 0 or 1" >&2; exit 1 ;; esac
 MCU_FLAG=etc/openp2000/mcu-ready.enable
-CAR_SETTINGS=${CAR_SETTINGS:-1}
+CAR_SETTINGS=${CAR_SETTINGS:-0}
 case $CAR_SETTINGS in 0 | 1) ;; *) echo "CAR_SETTINGS is 0 or 1" >&2; exit 1 ;; esac
 DSP_EQ=${DSP_EQ:-0}
 case $DSP_EQ in 0 | 1) ;; *) echo "DSP_EQ is 0 or 1" >&2; exit 1 ;; esac

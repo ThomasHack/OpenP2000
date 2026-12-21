@@ -29,7 +29,13 @@
 # They are tagged with the names the build scripts use (p2000-k419:0.3, mrlivi-builder:0.1, ...),
 # replacing local images of those names.
 #
-# Release images always have MCU_READY=1 STATE_FLASH=1 DSP_EQ=1 (confirmed on the car), no
+# This fork builds for one unit only, the P2000 in a Porsche PCM 3.0. The image sends only the
+# MCU's ready command (MCU_READY=1 CAR_SETTINGS=0 DSP_EQ=0). The pictures in
+# kernel-boot/k612/branding/local/ (ignored by Git) go into it: splash.oms, carplay.png and
+# android-auto.png. They are other companies' trademarks: NEVER PUBLISH AN IMAGE.
+# release/out/listen-only/ is for a start from RAM: its kernel cannot send to the MCU.
+#
+# Images always have STATE_FLASH=1, no
 # access point passphrase (each unit makes its own at first start), the root's own GStreamer
 # registry (the committed unit-made one when it matches the root, else one made in the build: GST_REGISTRY below), wired CarPlay on (release/check-wired.sh). The gates make-stick.sh runs for install-root run on the result
 # (release/check-payload.py) and any failure stops the build.
@@ -190,6 +196,14 @@ FFS=$K/rootfs/ffmpeg-slim/build.sh
 fetch "https://ffmpeg.org/releases/ffmpeg-$(pin "$FFS" FFMPEG_VER).tar.xz" "$CACHE/ffslim/ffmpeg-$(pin "$FFS" FFMPEG_VER).tar.xz" "$(pin "$FFS" FFMPEG_SHA)"
 fetch "https://gstreamer.freedesktop.org/src/gst-libav/gst-libav-$(pin "$FFS" GSTLIBAV_VER).tar.xz" \
 	"$CACHE/ffslim/gst-libav-$(pin "$FFS" GSTLIBAV_VER).tar.xz" "$(pin "$FFS" GSTLIBAV_SHA)"
+# The local pictures: the splash for the kernel, the phone logos for the UI (its build.rs)
+LOCAL=$REPO/kernel-boot/k612/branding/local
+for f in splash.oms carplay.png android-auto.png; do [ -s "$LOCAL/$f" ] || die "$LOCAL/$f is missing (branding/README.md, local pictures)"; done
+LLOGOS=$L/native/crates/livi-ui/ui/assets/local
+mkdir -p "$K/branding/local" "$LLOGOS"
+cp "$LOCAL/splash.oms" "$K/branding/local/"
+cp "$LOCAL/carplay.png" "$LOCAL/android-auto.png" "$LLOGOS/"
+[ -z "$(git -C "$L" status --porcelain)$(git -C "$S" status --porcelain)" ] || die "the local pictures are not ignored by Git"
 mkdir -p "$B/dl"
 cp "$CACHE/dl/"* "$B/dl/" 2>/dev/null || true
 
@@ -343,13 +357,13 @@ cmp -s "$B/rootfs/packages.txt" "$WORK/root-pass1/packages.txt" || die "the two 
 echo "   stick root $(size "$ROOT") bytes $(sha "$ROOT")"
 
 # ---------------------------------------------------------------------------- NAND root
-step nand-root "NAND root (trim, modules, carry files, MCU_READY=1 STATE_FLASH=1 DSP_EQ=1, check-inside)"
+step nand-root "NAND root (trim, modules, carry files, MCU_READY=1 CAR_SETTINGS=0 DSP_EQ=0 STATE_FLASH=1, check-inside)"
 NO=$WORK/rootfs-nand
 run nand-root env -u AP_PASSPHRASE_FILE -u OTA_PUBKEY -u OTA_VERSION -u STOCK_ZIP -u SETTINGS -u UPDATE_REMOVED \
 	OUT="$NO" SRC_SQSH="$ROOT" SRC_SHA256="$(sha "$ROOT")" \
 	KMOD_SQSH="$B/install/p2000-modules.sqsh" KMOD_TAR="$B/install/nand/p2000-kmod-nand.tar" \
 	DROPBEAR="$DROPBEAR" CARRY_FILES=1 AP_PASSPHRASE_FILE=none GST_REGISTRY="$GSTREG" \
-	MCU_READY=1 STATE_FLASH=1 DSP_EQ=1 CHECK_INSIDE=1 OPENP2000_BINS="$LA/openp2000-app" \
+	MCU_READY=1 CAR_SETTINGS=0 DSP_EQ=0 STATE_FLASH=1 CHECK_INSIDE=1 OPENP2000_BINS="$LA/openp2000-app" \
 	OPENP2000_VERSION="$FULL" OPENP2000_BUILD_SHA="$COMMIT" sh "$K/rootfs-nand/build.sh"
 # check-inside compared the image's LIVI binaries with this build's (OPENP2000_BINS above)
 [ "$(grep -c 'equals the local build' "$NO/check-inside.txt")" = 4 ] || die "check-inside did not find this build's 4 LIVI binaries in the NAND root"
@@ -365,6 +379,10 @@ step gates "make-stick.sh install-root gates"
 cp "$KERNEL" "$OUT/zImage"
 cp "$NO/rootfs.img" "$OUT/rootfs.img"
 printf 'kernel\r\nfilesystem\r\n' > "$OUT/update"
+# The listen-only set: the same kernel with the receive-only device tree, its modules and the
+# stick root, which has no ready flag. No `update` file: nothing here is meant to be flashed.
+mkdir -p "$OUT/listen-only"
+cp "$B/install/nand/zImage-install-nand" "$B/install/nand/p2000-modules-nand.sqsh" "$ROOT" "$OUT/listen-only/"
 python3 -I "$S/release/check-payload.py" "$OUT/zImage" "$OUT/rootfs.img" "$OUT/update" > "$WORK/gates.txt" 2>&1 ||
 	{ cat "$WORK/gates.txt" >&2; die "a make-stick.sh install-root gate failed"; }
 sed 's/^/   /' "$WORK/gates.txt"
@@ -386,7 +404,10 @@ fw() { echo "$(sha "$B/dl/$1")  $1"; }
 	echo "commit              $COMMIT ($SOURCE_URL)"
 	echo "commit date         $(git -C "$REPO" log -1 --format=%cI "$COMMIT") (SOURCE_DATE_EPOCH $EPOCH)"
 	echo "built by            release/build-release.sh"
-	echo "image flags         MCU_READY=1 STATE_FLASH=1 DSP_EQ=1; no access point passphrase (made on each unit);"
+	echo "unit                P2000 in a Porsche PCM 3.0, 400x240"
+	echo "local pictures      splash.oms $(sha "$LOCAL/splash.oms" | cut -c1-16), carplay.png $(sha "$LOCAL/carplay.png" | cut -c1-16), android-auto.png $(sha "$LOCAL/android-auto.png" | cut -c1-16)"
+	echo "                    third-party trademarks: DO NOT PUBLISH THIS IMAGE"
+	echo "image flags         MCU_READY=1 CAR_SETTINGS=0 DSP_EQ=0 STATE_FLASH=1; no access point passphrase (made on each unit);"
 	echo "                    GStreamer registry (GST_REGISTRY=$GSTREG): $(sed -n 's/^gst registry  *//p' "$NO/build-info.txt" | head -n 1)"
 	echo "                    wired CarPlay on (LIVI_CP_WIRED=1, release/check-wired.sh)"
 	echo "                    core url-video: $CORE_URL_VIDEO"
@@ -426,6 +447,7 @@ fw() { echo "$(sha "$B/dl/$1")  $1"; }
 	echo "[outputs]"
 	echo "zImage              $(size "$OUT/zImage") bytes, sha256 $(sha "$OUT/zImage") (zImage-install-nand-mcutx)"
 	echo "                    kernel id $KID; limit 4063232, $((4063232 - $(size "$OUT/zImage"))) to spare"
+	for f in "$OUT"/listen-only/*; do echo "listen-only         $(size "$f") bytes, sha256 $(sha "$f") ${f##*/}"; done
 	echo "zImage-spike        $SPIKE (= BASE in kernel-boot/k612/install/build.sh)"
 	echo "rootfs.img          $(size "$OUT/rootfs.img") bytes = $PEBS of 688 PEBs, sha256 $(sha "$OUT/rootfs.img")"
 	echo "p2000-root-nand.sqsh $(size "$NO/p2000-root-nand.sqsh") bytes, sha256 $(sha "$NO/p2000-root-nand.sqsh")"
@@ -444,7 +466,7 @@ fw() { echo "$(sha "$B/dl/$1")  $1"; }
 	echo "nand root checks    $(grep -c '^ok' "$NO/check-ubi.txt") check-ubi.py ok; check-inside: $(grep '^FAILED CHECKS' "$NO/check-inside.txt")"
 } > "$OUT/BUILDINFO"
 (cd "$OUT" && for f in zImage rootfs.img update BUILDINFO packages.txt packages-source.txt \
-	"openp2000-$FULL-src.tar.gz" "openp2000-livi-$FULL-src.tar.gz"; do echo "$(sha "$f")  $f"; done) > "$WORK/SHA256SUMS"
+	"openp2000-$FULL-src.tar.gz" "openp2000-livi-$FULL-src.tar.gz" listen-only/*; do echo "$(sha "$f")  $f"; done) > "$WORK/SHA256SUMS"
 mv "$WORK/SHA256SUMS" "$OUT/SHA256SUMS"
 step done
 printf '%-14s %5d s\n' total $(( $(now) - T0 )) >> "$WORK/times.txt"

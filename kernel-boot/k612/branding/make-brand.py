@@ -14,6 +14,8 @@ kernel splash, with the Python standard library only (no Pillow, no Cairo).
   make-brand.py check                  render into a scratch directory and compare
                                        byte for byte with the committed files
   make-brand.py oms-to-png IN.oms OUT.png   decode a splash file (round trip)
+  make-brand.py png-to-oms IN.png OUT.oms   any 400x240 picture as the kernel splash
+                                       (local/splash.oms, what the build uses)
   make-brand.py carplay-icons [--out DIR]   only carplay-icon-{120,180,256}.png (render
                                        makes them too): the ring mark on a dark square,
                                        the default picture of CarPlay's button back to
@@ -577,6 +579,39 @@ def quantise(rgb, n=256):
     return rgb
 
 
+def quantise_photo(rgb, n=256):
+    """At most n colours for a picture with many shades: median cut, then k-means."""
+    count = {}
+    for i in range(0, len(rgb), 3):
+        p = bytes(rgb[i:i + 3]); count[p] = count.get(p, 0) + 1
+    if len(count) <= n:
+        return rgb
+    boxes = [list(count)]
+    def spread(b):
+        return max((max(p[k] for p in b) - min(p[k] for p in b), k) for k in range(3))
+    while len(boxes) < n:
+        i = max(range(len(boxes)), key=lambda i: spread(boxes[i])[0] * len(boxes[i]) ** 0.5)
+        b = boxes.pop(i); k = spread(b)[1]
+        b.sort(key=lambda p: (p[k], p))
+        boxes += [b[:len(b) // 2], b[len(b) // 2:]]
+    black = bytes(3)
+    for _ in range(8):
+        pal = []
+        for b in boxes:
+            t = sum(count[p] for p in b)
+            pal.append(tuple(int(sum(p[k] * count[p] for p in b) / t + 0.5) for k in range(3)))
+        pal[min(range(len(pal)), key=lambda i: (sum(pal[i]), i))] = tuple(black)    # the background stays black
+        near = {p: min(range(len(pal)), key=lambda i: ((p[0] - pal[i][0]) ** 2 + (p[1] - pal[i][1]) ** 2 + (p[2] - pal[i][2]) ** 2, i))
+                for p in count}
+        boxes = [[] for _ in pal]
+        for p, i in near.items():
+            boxes[i].append(p)
+        boxes = [b for b in boxes if b]
+    for i in range(0, len(rgb), 3):
+        rgb[i:i + 3] = bytes(pal[near[bytes(rgb[i:i + 3])]])
+    return rgb
+
+
 def oms_encode(w, h, rgb):
     """OMS1: the kernel splash format (src/ark1668-coldboot.c, coldboot_splash()).
 
@@ -723,6 +758,18 @@ def main(argv):
     elif len(argv) == 4 and argv[1] == "oms-to-png":
         w, h, px = oms_decode(open(argv[2], "rb").read())
         png_write(argv[3], w, h, px)
+    elif len(argv) == 4 and argv[1] == "png-to-oms":
+        w, h, px = bootlogo_module().png_read(argv[2])
+        if (w, h) != (TW, TH):
+            raise SystemExit("%s is %dx%d, not %dx%d" % (argv[2], w, h, TW, TH))
+        orig = bytes(px)
+        q = quantise_photo(bytearray(px))
+        oms = oms_encode(w, h, q)
+        if len(oms) > 32768 or oms_decode(oms)[2] != q:
+            raise SystemExit("splash of %d bytes: over 32 KiB or no round trip" % len(oms))
+        mse = sum((a - b) ** 2 for a, b in zip(orig, q)) / len(q)
+        open(argv[3], "wb").write(oms)
+        print("%s: %d bytes, %s" % (argv[3], len(oms), "exact" if not mse else "PSNR %.1f dB" % (10 * math.log10(65025 / mse))))
     else:
         print(__doc__.strip())
         return 2

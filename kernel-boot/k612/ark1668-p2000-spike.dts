@@ -24,26 +24,6 @@
  */
 /dts-v1/;
 
-/*
- * Panel geometry. The defaults are the tested unit's (BMW CIC, 1280x480); a
- * variant for another panel defines P2000_PANEL and all of these before it
- * includes this file (install/ark1668-p2000-panel-pcm30.h).
- */
-#ifndef P2000_PANEL
-#define P2000_PANEL_CLOCK	40500000
-#define P2000_PANEL_W		1280
-#define P2000_PANEL_H		480
-#define P2000_PANEL_STRIDE	5120
-#define P2000_PANEL_HFP		60
-#define P2000_PANEL_HBP		10
-#define P2000_PANEL_HSW		16
-#define P2000_PANEL_VFP		5
-#define P2000_PANEL_VBP		4
-#define P2000_PANEL_VSW		5
-#define P2000_PANEL_HSYNC	1
-#define P2000_PANEL_VSYNC	0
-#endif
-
 / {
 	model = "P2000 Linux 6.12 spike";
 	compatible = "arkmicro,ark1668-p2000-spike", "arkmicro,ark1668";
@@ -123,7 +103,7 @@
 	lcdclk: clock-lcd {
 		compatible = "fixed-clock";
 		#clock-cells = <0>;
-		clock-frequency = <P2000_PANEL_CLOCK>;
+		clock-frequency = <16200000>;
 		clock-output-names = "lcdclk";
 	};
 
@@ -302,10 +282,14 @@
 	};
 
 	/*
-	 * ARK LCD controller (fourth step), exactly the 4.19 diagnostic image's
-	 * node: the P2000 panel is parallel RGB888 1280x480, timings read back
-	 * from the live registers the stock kernel programmed (TIMING0
-	 * 0x40F0243B, TIMING1 0x002884FF, TIMING2 0x00477C04, 60.02 Hz), colour
+	 * ARK LCD controller (fourth step), the 4.19 diagnostic image's node with
+	 * the panel of a Porsche PCM 3.0: 400x240, from static analysis of the
+	 * vendor's arkdata_15.ini, not yet seen on a unit
+	 * (docs/vendor-system/MCU.md, "Panel profile"). Porches and sync lengths
+	 * follow the mapping proven on upstream's BMW CIC panel: the vendor's
+	 * horizontal values and vertical sync length plus one, vertical porches
+	 * as they are. The clock is nominal and inferred (324 MHz / 10 / 2, about
+	 * 61 Hz): U-Boot sets it from the profile stored on the unit. Colour
 	 * adjust registers 0x0040807B. The second reg entry is the firmware's
 	 * OSD1 buffer, which the boot console below also uses until the driver
 	 * takes it over. No backlight, panel power, pinctrl or lcd-priority, so
@@ -333,17 +317,17 @@
 			display-timings {
 				native-mode = <&p2000_timing>;
 				p2000_timing: timing0 {
-					clock-frequency = <P2000_PANEL_CLOCK>;
-					hactive = <P2000_PANEL_W>;
-					vactive = <P2000_PANEL_H>;
-					hfront-porch = <P2000_PANEL_HFP>;
-					hback-porch = <P2000_PANEL_HBP>;
-					hsync-len = <P2000_PANEL_HSW>;
-					vfront-porch = <P2000_PANEL_VFP>;
-					vback-porch = <P2000_PANEL_VBP>;
-					vsync-len = <P2000_PANEL_VSW>;
-					hsync-active = <P2000_PANEL_HSYNC>;
-					vsync-active = <P2000_PANEL_VSYNC>;
+					clock-frequency = <16200000>;
+					hactive = <400>;
+					vactive = <240>;
+					hfront-porch = <480>;
+					hback-porch = <92>;
+					hsync-len = <47>;
+					vfront-porch = <2>;
+					vback-porch = <14>;
+					vsync-len = <4>;
+					hsync-active = <0>;
+					vsync-active = <0>;
 					de-active = <0>;
 					pixelclk-active = <0>;
 				};
@@ -577,7 +561,7 @@
 	};
 
 	/*
-	 * Vendor fb0: 0x0B400000, ARGB8888, stride 5120, 1280x960 virtual; above
+	 * Vendor fb0: 0x0B400000, ARGB8888 (1280x960 virtual on the BMW unit); above
 	 * mem=180M, so not kernel RAM. One simple framebuffer per half, as in the
 	 * 4.19 diag image: the console goes on the first (the half scanned out when
 	 * measured) and init copies it to the second.
@@ -585,18 +569,18 @@
 	framebuffer@b658000 {
 		compatible = "simple-framebuffer";
 		reg = <0x0b658000 0x258000>;
-		width = <P2000_PANEL_W>;
-		height = <P2000_PANEL_H>;
-		stride = <P2000_PANEL_STRIDE>;
+		width = <400>;
+		height = <240>;
+		stride = <1600>;
 		format = "a8r8g8b8";
 	};
 
 	framebuffer@b400000 {
 		compatible = "simple-framebuffer";
 		reg = <0x0b400000 0x258000>;
-		width = <P2000_PANEL_W>;
-		height = <P2000_PANEL_H>;
-		stride = <P2000_PANEL_STRIDE>;
+		width = <400>;
+		height = <240>;
+		stride = <1600>;
 		format = "a8r8g8b8";
 	};
 };

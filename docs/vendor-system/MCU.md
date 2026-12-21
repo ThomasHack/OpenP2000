@@ -287,8 +287,8 @@ PCM firmware chooses between two, by input pins read at start:
 | `PCM3.0...`, `PCM3.0PDK...` | 15 | 400x240 |
 
 The kernel in this package is byte-identical to the 2022-11-21 one the stick
-tool knows. `install/ark1668-p2000-panel-pcm30.h` holds the 400x240 values for
-the device tree; no image is built from it yet.
+tool knows. The device tree (`k612/ark1668-p2000-spike.dts`) has the 400x240
+values; not yet seen on a unit.
 
 ## Decoded CAN and MOST implementation
 

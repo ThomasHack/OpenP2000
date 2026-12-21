@@ -100,12 +100,12 @@ static int layer = 3;
 module_param(layer, int, 0444);
 MODULE_PARM_DESC(layer, "LCD layer: 3 VIDEO1 (default, topmost), 4 VIDEO2 (stock's, shared with CarPlay)");
 
-static int out_x, out_y, out_w = 1280, out_h = 480;
+static int out_x, out_y, out_w = 400, out_h = 240;
 module_param(out_x, int, 0444);
 module_param(out_y, int, 0444);
 module_param(out_w, int, 0444);
 module_param(out_h, int, 0444);
-MODULE_PARM_DESC(out_w, "picture width on the panel (default 1280, full screen as stock)");
+MODULE_PARM_DESC(out_w, "picture width on the panel (default 400, full screen as stock)");
 
 /* ---- hardware ---------------------------------------------------------- */
 

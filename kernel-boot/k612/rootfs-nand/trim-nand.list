@@ -4,6 +4,7 @@
 #   group NAME: REASON        starts a group; the reason is copied into the build report
 #   rm GLOB                   delete what matches (file, symlink or whole directory);
 #                             a GLOB that matches nothing is an error (the list went stale)
+#   rm-in DIR GLOB...         rm for several entries of one directory (each GLOB must match)
 #   keep-only DIR GLOB...     delete every entry of DIR except those matching a GLOB
 #   rm-scripts REGEX DIR...   delete regular files under DIR whose "#!" line matches REGEX
 #   allow-ref FILE NAME       FILE may keep the string NAME of a deleted library
@@ -16,8 +17,10 @@
 # interpreter; and the expanded list equals removed-files.txt (UPDATE_REMOVED=1 to accept
 # a deliberate change). Anything the CarPlay path, UI, BlueZ, PipeWire/WirePlumber, the
 # echo canceller, SSH or the autostart need is NOT here; when unsure an item was kept.
-# The stick image's own check (rootfs/check-inside.sh) runs unchanged on the result.
-# Evidence and sizes: kernel-boot/k612/research/nand-root-image.md.
+# The stick image's own check (rootfs/check-inside.sh) runs on the result; it knows the
+# elements and tools this list leaves out (NAND_OUT there) and checks that they are gone.
+# Evidence and sizes: kernel-boot/k612/research/nand-root-image.md (the first groups) and
+# image-slimming-measured-20261221.md (systemd and the groups after it).
 
 group perl: Perl interpreter, modules and every Perl script. Pulled in by dpkg, debconf, adduser, openssl (c_rehash) and i2c-tools (decode-dimms); nothing the unit runs is Perl (init, autostart, openp2000-services/-carplay/-call-aec and the outer scripts are sh; LIVI and the UI are native).
 rm usr/bin/perl
@@ -42,9 +45,6 @@ rm var/lib/dpkg/available
 rm var/lib/dpkg/diversions-old
 rm var/cache/debconf
 rm usr/share/debconf
-
-group udev-hwdb-sources: the hwdb text sources. udev reads only the compiled usr/lib/udev/hwdb.bin (kept); the sources are read only by `systemd-hwdb update`, which never runs on a read-only root.
-rm usr/lib/udev/hwdb.d
 
 group gconv: glibc charset converters for legacy charsets, loaded only by iconv_open() of that charset. Runtime text (LIVI, D-Bus, BlueZ, GLib) is UTF-8; kept are the Unicode forms and Latin-1/Latin-9/CP1252 (GStreamer's ID3 tag fallbacks), plus the module configuration; gconv-modules.cache is rebuilt with iconvconfig.
 keep-only usr/lib/arm-linux-gnueabihf/gconv gconv-modules gconv-modules.cache gconv-modules.d UTF-16.so UTF-32.so UTF-7.so UNICODE.so ISO8859-1.so ISO8859-15.so CP1252.so
@@ -101,3 +101,120 @@ allow-ref usr/bin/axfer libffado.so.2
 group vpx: libvpx (VP8/VP9), also its NEON copy in the vfp/neon hwcap directory (nothing else is there). No remaining file links it or names it (its GStreamer users were dropped by the plugin allow-list in rootfs/build.sh; CarPlay video is H.264 in hardware).
 rm usr/lib/arm-linux-gnueabihf/libvpx.so*
 rm usr/lib/arm-linux-gnueabihf/vfp
+
+group package-tools: dpkg's programs (dpkg-query stays and still reads var/lib/dpkg/status), the user and group editors and the update-* helpers of maintainer scripts. Accounts are fixed at build time on a read-only root; passwd and chpasswd stay.
+rm-in usr/bin dpkg dpkg-deb dpkg-divert dpkg-maintscript-helper dpkg-realpath dpkg-split dpkg-statoverride dpkg-trigger update-alternatives update-mime-database gtk-update-icon-cache gtk4-update-icon-cache perldoc savelog run-parts ischroot
+rm-in usr/sbin update-ca-certificates update-icon-caches update-passwd update-shells useradd userdel usermod groupadd groupdel groupmod newusers chgpasswd grpck grpconv grpunconv pwck pwconv pwunconv vigr vipw shadowconfig add-shell remove-shell policy-rc.d
+rm-in usr/bin chage chfn chsh gpasswd newgrp sg expiry
+rm-in usr/share keyrings lintian bug
+rm etc/apt
+
+group systemd: systemd's programs, units and libraries. The unit's init is a BusyBox script and Debian runs in a chroot under it: no systemd process ever runs, and openp2000-services, openp2000-carplay and openp2000-call-aec start every daemon themselves. The one program in use was busctl (livi-core asks bluetoothd for the adapter's address at each start), which maps libsystemd-shared; /usr/local/bin/busctl answers that one call with dbus-send. libsystemd.so.0 (sd-bus, sd-journal clients) stays: PipeWire and others link it.
+rm usr/lib/systemd
+rm usr/lib/arm-linux-gnueabihf/systemd
+rm-in usr/bin systemctl systemd-* journalctl loginctl hostnamectl localectl timedatectl networkctl busctl run0 varlinkctl kernel-install
+rm-in usr/sbin init telinit halt poweroff reboot shutdown runlevel service invoke-rc.d installkernel start-stop-daemon
+rm-in usr/lib environment.d init kernel lsb pcrlock.d sysusers.d tmpfiles.d
+rm-in etc/systemd *.conf user
+rm-in etc/systemd/system *.wants dbus-org.*
+rm var/lib/systemd
+rm usr/share/polkit-1
+rm-in usr/lib/arm-linux-gnueabihf libkmod.so* libqrencode.so* libgcrypt.so* libgpg-error.so*
+# asks logind for a session; `optional` in /etc/pam.d/common-session
+rm usr/lib/arm-linux-gnueabihf/security/pam_systemd*.so
+# optional: sealed journal files only
+allow-ref usr/lib/arm-linux-gnueabihf/libsystemd.so.0.40.0 libgcrypt.so.20
+
+group udev: udev's daemon side: rules, helpers, udevadm and the hardware database. No udevd runs on the unit (devtmpfs makes the nodes, init loads the modules by name). libudev.so.1 stays: GStreamer, PipeWire and BlueZ link it and work from sysfs.
+rm usr/lib/udev
+rm etc/udev
+rm usr/bin/udevadm
+
+group web-video: GStreamer's HTTP, HLS and MPEG-TS elements and the network and TLS libraries only they, GIO's TLS/proxy modules and systemd used. They served LIVI's playback of a web address (the core feature url-video), which the P2000 build leaves out since 0.6.0. livi-core's own HTTPS (rustls, built in) needs only /etc/ssl/certs/ca-certificates.crt, which stays.
+rm-in usr/lib/arm-linux-gnueabihf/gstreamer-1.0 libgstsoup.so libgstadaptivedemux2.so libgstmpegtsdemux.so
+rm usr/lib/arm-linux-gnueabihf/gio
+rm usr/lib/arm-linux-gnueabihf/libproxy
+rm-in usr/libexec dconf-service glib-pacrunner
+rm-in usr/lib/arm-linux-gnueabihf libgstmpegts-1.0.so* libsoup-3.0.so* libproxy.so* libduktape.so* libcurl-gnutls.so* libgnutls.so* libhogweed.so* libnettle.so* libidn2.so* libunistring.so* libpsl.so* libtasn1.so* libp11-kit.so* libnghttp2.so* libnghttp3.so* libngtcp2.so* libngtcp2_crypto_gnutls.so* librtmp.so* libssh2.so* libldap.so* liblber.so* libsasl2.so* libbrotlicommon.so* libbrotlidec.so* libsqlite3.so* libxml2.so*
+rm usr/lib/arm-linux-gnueabihf/sasl2
+# optional: international host names (getaddrinfo's AI_IDN); no name the unit looks up has one
+allow-ref usr/lib/arm-linux-gnueabihf/libc.so.6 libidn2.so.0
+allow-ref usr/lib/arm-linux-gnueabihf/libudev.so.1.7.10 libidn2.so.0
+
+group tls-tools: the openssl program, libssl and the single certificate files. Nothing links libssl; libcrypto stays (kmod and others link it). ca-certificates.crt, the bundle of the same certificates, stays for livi-core; the links in /etc/ssl/certs to the single files go with their targets.
+rm usr/bin/openssl
+rm usr/lib/arm-linux-gnueabihf/libssl.so*
+rm usr/share/ca-certificates
+
+group display: GStreamer's Wayland and KMS sinks and the font, picture and X cursor libraries. The unit has a framebuffer and no compositor or DRM device: video goes through LIVI's arkfb sink, the UI draws its own text. libX11 stays (libpulse links it); it opens libXcursor by name only for an X display.
+rm-in usr/lib/arm-linux-gnueabihf/gstreamer-1.0 libgstwaylandsink.so libgstkms.so
+rm-in usr/lib/arm-linux-gnueabihf libgstwayland-1.0.so* libwayland-client.so* libfontconfig.so* libfreetype.so* libpng16.so* libgdk_pixbuf-2.0.so* libXcursor.so* libXfixes.so* libXrender.so*
+rm-in usr/bin fc-*
+rm-in usr/share fontconfig mime drirc.d
+rm-in etc X11 fonts gtk-3.0
+allow-ref usr/lib/arm-linux-gnueabihf/libX11.so.6.4.0 libXcursor.so.1
+# a font lookup only a desktop build has; the UI is static and carries its fonts
+allow-ref opt/openp2000/openp2000-ui libfontconfig.so.1
+
+group pipewire-extras: PipeWire modules and SPA plugins no configuration in the image loads: network audio (RTP, ROC, RAOP, VBAN, Snapcast, AVB, tunnels), JACK, video, the stock WebRTC canceller (calls use libspa-aec-p2000.so) and the LV2/LADSPA/SOFA/EBU R128 filter plugins, with the libraries only they used. The filter chain with its built-in filters, echo-cancel, loopback and the test signal stay.
+keep-only usr/lib/arm-linux-gnueabihf/pipewire-0.3 libpipewire-module-access.so libpipewire-module-adapter.so libpipewire-module-client-device.so libpipewire-module-client-node.so libpipewire-module-echo-cancel.so libpipewire-module-fallback-sink.so libpipewire-module-filter-chain.so libpipewire-module-link-factory.so libpipewire-module-loopback.so libpipewire-module-metadata.so libpipewire-module-profiler.so libpipewire-module-protocol-native.so libpipewire-module-protocol-pulse.so libpipewire-module-rt.so libpipewire-module-session-manager.so libpipewire-module-spa-*.so
+rm-in usr/lib/arm-linux-gnueabihf/spa-0.2 avb/libspa-avb.so test/libspa-test.so v4l2/libspa-v4l2.so videoconvert/libspa-videoconvert.so videotestsrc/libspa-videotestsrc.so
+rm usr/lib/arm-linux-gnueabihf/spa-0.2/aec/libspa-aec-webrtc.so
+rm-in usr/lib/arm-linux-gnueabihf/spa-0.2/filter-graph libspa-filter-graph-plugin-ebur128.so libspa-filter-graph-plugin-ladspa.so libspa-filter-graph-plugin-lv2.so libspa-filter-graph-plugin-sofa.so
+rm-in usr/lib/arm-linux-gnueabihf libroc.so* libopenfec.so* libuv.so* libspeexdsp.so* libwebrtc-audio-processing-1.so* libabsl_*.so* libmysofa.so* libebur128.so* liblilv-0.so* libserd-0.so* libsord-0.so* libsratom-0.so* libzix-0.so* libjack.so* libsamplerate.so*
+rm-in usr/share libmysofa openal
+rm-in usr/bin pipewire-aes67 pipewire-avb spa-*
+rm-in usr/share/pipewire pipewire-aes67.conf pipewire-avb.conf
+# pipewire.conf lists these two under conditions that 40-p2000-lean.conf turns off (and as ifexists nofail);
+# libjack.so.0 is in a comment
+allow-ref usr/share/pipewire/pipewire.conf libpipewire-module-jackdbus-detect
+allow-ref usr/share/pipewire/pipewire.conf libpipewire-module-portal
+allow-ref usr/share/pipewire/pipewire.conf libjack.so.0
+# pipewire-pulse loads these only when a client asks for that module (pactl load-module), nothing here does
+allow-ref usr/lib/arm-linux-gnueabihf/pipewire-0.3/libpipewire-module-protocol-pulse.so libpipewire-module-combine-stream
+allow-ref usr/lib/arm-linux-gnueabihf/pipewire-0.3/libpipewire-module-protocol-pulse.so libpipewire-module-jackdbus-detect
+allow-ref usr/lib/arm-linux-gnueabihf/pipewire-0.3/libpipewire-module-protocol-pulse.so libpipewire-module-pipe-tunnel
+allow-ref usr/lib/arm-linux-gnueabihf/pipewire-0.3/libpipewire-module-protocol-pulse.so libpipewire-module-protocol-simple
+allow-ref usr/lib/arm-linux-gnueabihf/pipewire-0.3/libpipewire-module-protocol-pulse.so libpipewire-module-pulse-tunnel
+allow-ref usr/lib/arm-linux-gnueabihf/pipewire-0.3/libpipewire-module-protocol-pulse.so libpipewire-module-raop-discover
+allow-ref usr/lib/arm-linux-gnueabihf/pipewire-0.3/libpipewire-module-protocol-pulse.so libpipewire-module-roc-sink
+allow-ref usr/lib/arm-linux-gnueabihf/pipewire-0.3/libpipewire-module-protocol-pulse.so libpipewire-module-roc-source
+allow-ref usr/lib/arm-linux-gnueabihf/pipewire-0.3/libpipewire-module-protocol-pulse.so libpipewire-module-rtp-sap
+allow-ref usr/lib/arm-linux-gnueabihf/pipewire-0.3/libpipewire-module-protocol-pulse.so libpipewire-module-rtp-sink
+allow-ref usr/lib/arm-linux-gnueabihf/pipewire-0.3/libpipewire-module-protocol-pulse.so libpipewire-module-zeroconf-discover
+# lookup tables: a plugin is opened when a node of that kind is made; the image makes no video node
+allow-ref usr/lib/arm-linux-gnueabihf/pipewire-0.3/libpipewire-module-adapter.so libspa-videoconvert
+allow-ref usr/share/pipewire/client.conf libspa-videoconvert
+allow-ref usr/share/pipewire/pipewire.conf libspa-videoconvert
+allow-ref usr/share/pipewire/pipewire.conf libspa-videotestsrc
+allow-ref usr/share/pipewire/pipewire.conf libspa-v4l2
+allow-ref usr/share/pipewire/pipewire.conf libspa-avb
+allow-ref usr/share/wireplumber/wireplumber.conf libspa-v4l2
+# the default canceller's name when a config names none; call-aec.conf names libspa-aec-p2000
+allow-ref usr/lib/arm-linux-gnueabihf/pipewire-0.3/libpipewire-module-echo-cancel.so libspa-aec-webrtc
+# Bluetooth LE Audio device sets only (the unit has the classic profiles, a2dp roles)
+allow-ref usr/share/wireplumber/scripts/monitors/bluez.lua libpipewire-module-combine-stream
+
+group unused-programs: programs no script of the image, no LIVI binary and no documented diagnosis uses: disk and boot tools, tools for other hardware (CEC, TV cards, RDMA), old Bluetooth test tools, MIDI, script recording, text formatting. Everyday shell tools, strace, btmon, v4l2-ctl, media-ctl, i2c, ALSA, PipeWire, ip/ss/tc and GStreamer's own tools stay.
+rm-in usr/bin cec-* ciptool cx18-ctl decode_tm6000 ivtv-ctl ir-ctl rds-ctl v4l2-compliance v4l2-sysfs-path rdma
+rm-in usr/bin aconnect alsabat alsaloop alsamixer alsatplg alsaucm amidi aplaymidi aplaymidi2 arecordmidi arecordmidi2 aseqdump aseqnet aseqsend axfer iecset nhlt-dmic-info
+rm-in usr/bin bluemoon btattach gatttool hciattach hex2hcd l2ping l2test mpris-proxy obexctl rctest rfcomm sdptool
+rm-in usr/bin gst-discoverer-1.0 gst-stats-1.0 gst-tester-1.0 gst-typefind-1.0
+rm-in usr/bin pw-dsdplay pw-encplay pw-mididump pw-midiplay pw-midirecord pw-dot pw-profiler pw-reserve pax11publish pa-info
+rm-in usr/bin b2sum basenc base32 cksum sum csplit dir dircolors expand factor fmt fold join nl numfmt paste pathchk pinky pr ptx shred shuf split tac tsort unexpand vdir install hostid chcon runcon
+rm-in usr/bin choom findmnt hardlink ipcmk ipcrm ipcs lscpu lsipc lslocks lslogins lsmem lsns mcookie namei partx prlimit rename.ul script scriptlive scriptreplay setarch linux32 linux64 setpriv setterm uclampset wall wdctl whereis
+rm-in usr/bin localedef locale iconv getconf infocmp tic captoinfo infotocap toe tabs bashbug pldd zdump tzselect
+rm-in usr/bin ctstat lnstat nstat rtstat routel pidwait skill slabtop snice tload w
+rm-in usr/sbin arpd blkdiscard blkzone blockdev chcpu chmem dcb devlink fsck fsfreeze fstab-decode fstrim genl isosize ldattach mkfs mkswap pivot_root readprofile rtacct rtcwake rtmon runuser sulogin swaplabel swapoff swapon switch_root tarcat tipc vdpa wipefs zramctl zic agetty getty v4l2-dbg alsa-info alsabat-test findfs
+rm-in usr/lib/arm-linux-gnueabihf libdb-5.3.so libsemanage.so* libsepol.so* liblastlog2.so* libformw.so* libmenuw.so* libpanelw.so* libatopology.so* libtic.so* libgpm.so* libxxhash.so* liblz4.so* libuuid.so* libdebconfclient.so* libv4l1.so* libv4l2rds.so*
+rm usr/lib/arm-linux-gnueabihf/alsa-topology
+rm usr/lib/arm-linux-gnueabihf/libv4l/v4l1compat.so
+# optional: compressed journal files, the mouse on a Linux console, SELinux policy tools
+allow-ref usr/lib/arm-linux-gnueabihf/libsystemd.so.0.40.0 liblz4.so.1
+allow-ref usr/lib/arm-linux-gnueabihf/libncursesw.so.6.5 libgpm.so.2
+allow-ref usr/lib/arm-linux-gnueabihf/libselinux.so.1 libsepol.so.2
+rm usr/lib/arm-linux-gnueabihf/security/pam_userdb.so
+
+group unused-data: shell completion, language and country lists and settings of programs that are not in the image. (Licence texts under usr/share/doc and usr/share/common-licenses always stay.)
+rm-in usr/share bash-completion zsh fish iso-codes xml gcc gst-plugins-base
+rm-in etc timidity openal openni2

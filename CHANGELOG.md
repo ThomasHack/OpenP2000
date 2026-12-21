@@ -13,6 +13,19 @@ To release, add bullets under "Unreleased" and run
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.7.0 (2026-12-22)
+
+- Smaller system image: 52 MB instead of 80 MB. Parts nothing uses are left out (systemd, udev, unused GStreamer and PipeWire parts, programs and data), which leaves 32 MB free on the root volume for later features. Same programs and settings as 0.6.1. *On the car.*
+
+Known issues:
+
+- After pairing again, CarPlay can show the connecting spinner with no picture until Bluetooth or Wi-Fi is switched off and on at the phone. Cause not known yet.
+- Music starts a few seconds after the picture, by design.
+- The connecting spinner is not perfectly steady.
+- Siri and navigation prompts can sound rough at first.
+
 ## 0.6.1 (2026-12-21)
 
 - Pairing again after "Forget this car" on the phone: the unit no longer keeps calling a phone that has forgotten it, and resets its Bluetooth radio by itself if it is left busy. Recovering and pairing again worked on the car with a test build; the automatic radio reset is *offline*.

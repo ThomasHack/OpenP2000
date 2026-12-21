@@ -192,10 +192,10 @@ docker run --platform linux/arm/v7 --name "$NAME" -v "$HERE":/p2000-rootfs:ro "$
   # the slim FFmpeg libraries and libgstlibav.so go in before trim.sh (it needs the plugin file to keep it)
   [ ! -f /p2000-ffslim.tar ] || tar -C / -xf /p2000-ffslim.tar
   sh /p2000-rootfs/trim.sh	# needs the apt lists (installs binutils for the analysis)
-  # Configuration, the sudo stand-in, openp2000-services and openp2000-carplay (see files/ and research/rootfs-carplay-deps.md)
+  # Configuration, the sudo and busctl stand-ins, openp2000-services and openp2000-carplay (see files/ and research/rootfs-carplay-deps.md)
   cp -r /p2000-rootfs/files/. /
   chown -R root:root /etc/avahi /etc/bluetooth /etc/pipewire /etc/wireplumber /etc/systemd/system/bluetooth.service.d /usr/local/sbin /usr/local/bin
-  chmod 0755 /usr/local/sbin/openp2000-services /usr/local/sbin/openp2000-carplay /usr/local/bin/sudo
+  chmod 0755 /usr/local/sbin/openp2000-services /usr/local/sbin/openp2000-carplay /usr/local/bin/sudo /usr/local/bin/busctl
   chown -R root:root /etc/openp2000
   if [ -f /p2000-aec-plugin.so ]; then
     install -m 0644 -o root -g root /p2000-aec-plugin.so /usr/lib/arm-linux-gnueabihf/spa-0.2/aec/libspa-aec-p2000.so

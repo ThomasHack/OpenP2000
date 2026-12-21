@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yoni Gozman
 """The licence files say what the build scripts really use, and stay that way."""
+import fnmatch
 import json
 import re
 import subprocess
@@ -83,6 +84,13 @@ class ThirdPartyNoticesTests(unittest.TestCase):
         for line in trim.splitlines():
             if line.startswith(("rm ", "rm-scripts ")):
                 self.assertNotRegex(line, r"usr/share/(doc|common-licenses)(/|\s|$)", line)
+            elif line.startswith("rm-in "):
+                directory, *globs = line.split()[1:]
+                for kept in ("usr/share/doc", "usr/share/common-licenses"):
+                    self.assertFalse((directory + "/").startswith(kept + "/"), line)
+                    self.assertFalse(any(fnmatch.fnmatchcase(kept, f"{directory}/{g}") for g in globs), line)
+            elif line.startswith("keep-only "):
+                self.assertNotRegex(line, r"^keep-only usr(/share)?\s", line)
 
     def test_no_permission_to_combine_with_vendor_firmware_is_left(self):
         licensing = read("LICENSING.md")

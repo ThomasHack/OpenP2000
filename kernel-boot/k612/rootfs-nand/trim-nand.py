@@ -275,14 +275,16 @@ def main():
         if group is None:
             errors.append("line %d: no group before '%s'" % (ln, line))
             continue
-        if op == "rm":
-            m = rglob(rest.strip())
-            if not m:
-                errors.append("line %d: '%s' matches nothing (stale list?)" % (ln, rest.strip()))
-            for rel in m:
-                n, sz = tree_size(rel)
-                remove(rel)
-                removed.append((group, rel, n, sz))
+        if op in ("rm", "rm-in"):
+            a = rest.split()
+            for pat in ([a[0] + "/" + g for g in a[1:]] if op == "rm-in" else [rest.strip()]):
+                m = rglob(pat)
+                if not m:
+                    errors.append("line %d: '%s' matches nothing (stale list?)" % (ln, pat))
+                for rel in m:
+                    n, sz = tree_size(rel)
+                    remove(rel)
+                    removed.append((group, rel, n, sz))
         elif op == "keep-only":
             a = rest.split()
             d, keep = a[0], a[1:]

@@ -7,6 +7,11 @@ fail=0
 ok() { echo "ok    $*"; }
 bad() { echo "FAIL  $*"; fail=$((fail + 1)); }
 export GST_REGISTRY=/tmp/gst-registry.bin HOME=/tmp
+# What the NAND root leaves out on purpose (rootfs-nand/trim-nand.list): elements and tools the
+# stick root has. In the NAND root they must be absent, in the stick root present.
+NAND_OUT=
+grep -qs '^variant=nand$' /etc/p2000-root-nand && NAND_OUT=" souphttpsrc hlsdemux2 tsdemux waylandsink kmssink udevadm "
+nand_out() { case $NAND_OUT in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
 echo "== scan time, empty registry (emulated: compare ratios only)"
 rm -f "$GST_REGISTRY"
@@ -28,7 +33,11 @@ for e in appsrc appsink fdsink fdsrc filesink filesrc queue queue2 capsfilter te
 	rtpopusdepay rtpopuspay rtpmp4gdepay rtpjitterbuffer aacparse faad \
 	playbin3 playbin decodebin3 uridecodebin3 souphttpsrc hlsdemux2 qtdemux tsdemux id3demux \
 	waylandsink kmssink autoaudiosink; do
-	gst-inspect-1.0 "$e" >/dev/null 2>&1 && ok "element $e" || bad "element $e missing"
+	if nand_out "$e"; then
+		gst-inspect-1.0 "$e" >/dev/null 2>&1 && bad "element $e in the NAND root (trim-nand.list leaves it out)" || ok "element $e left out of the NAND root"
+	else
+		gst-inspect-1.0 "$e" >/dev/null 2>&1 && ok "element $e" || bad "element $e missing"
+	fi
 done
 gst-inspect-1.0 v4l2codecs | sed -n '1,12p;/features/p'
 echo "(v4l2slh264dec registers only when a /dev/media* device exists: not checkable here)"
@@ -92,7 +101,11 @@ echo "== tools"
 for c in "bluetoothd --version" "bluetoothctl --version" "btmgmt -v" "pipewire --version" "pipewire-pulse --version" \
 	"wireplumber --version" "pactl --version" "v4l2-ctl --version" "media-ctl --version" "i2cdetect -V" "dbus-daemon --version" \
 	"aplay --version" "arecord --version" "amixer --version" "udevadm --version" "kmod --version" "ip -V" "ps --version" "strace -V"; do
-	$c >/dev/null 2>&1 && ok "$c" || bad "$c"
+	if nand_out "${c%% *}"; then
+		command -v "${c%% *}" >/dev/null && bad "${c%% *} in the NAND root (trim-nand.list leaves it out)" || ok "${c%% *} left out of the NAND root"
+	else
+		$c >/dev/null 2>&1 && ok "$c" || bad "$c"
+	fi
 done
 
 echo "== unresolved dependencies (ldd over every ELF file)"
@@ -171,6 +184,10 @@ sudo -n -E env | grep -q '^HOME=' && ok "sudo -E keeps the environment" || bad "
 sudo -u nobody true 2>/dev/null && bad "sudo -u nobody accepted" || ok "sudo -u nobody refused"
 sudo -n 2>/dev/null && bad "sudo without command accepted" || ok "sudo without command refused"
 su -s /bin/sh nobody -c 'sudo -n true' 2>/dev/null && bad "sudo shim ran for a non-root user" || ok "sudo shim refuses non-root"
+echo "-- busctl stand-in (livi-core's hwaddr.rs makes this one call)"
+[ "$(command -v busctl)" = /usr/local/bin/busctl ] && [ -x /usr/local/bin/busctl ] && ok "busctl is the stand-in" || bad "busctl is $(command -v busctl), not the stand-in"
+busctl --system tree >/dev/null 2>&1 && bad "busctl stand-in accepted another call" || ok "busctl stand-in refuses other calls"
+[ -z "$NAND_OUT" ] || { [ -s /etc/ssl/certs/ca-certificates.crt ] && ok "certificate bundle for livi-core's HTTPS" || bad "ca-certificates.crt missing"; }
 echo "-- openp2000-services (container: no BT adapter, no wlan0, no sound card; so bluetoothd cannot run and"
 echo "   the ARK ALSA nodes are moved aside to test the PipeWire trio on its own)"
 S=/usr/local/sbin/openp2000-services
@@ -209,6 +226,9 @@ for n in avahi "session dbus" pipewire wireplumber pipewire-pulse; do
 done
 grep -q 'system dbus already running' /tmp/svc-start2.out && ok "second start leaves the system bus alone" || bad "second start system bus"
 [ "$(XDG_RUNTIME_DIR=/run/user/0 PULSE_SERVER=unix:/run/user/0/pulse/native pactl info 2>/dev/null | sed -n 's/^Server Name: //p')" != "" ] && ok "pactl info answers through pipewire-pulse" || bad "pactl info"
+# the stand-in against the running system bus: a property every bus has, quoted as busctl quotes it
+busctl --system get-property org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus Interfaces 2>/dev/null | grep -q '"org.freedesktop.DBus' && ok "busctl stand-in reads a property from the system bus" || bad "busctl stand-in: no answer from the system bus"
+busctl --system get-property org.bluez /org/bluez/hci0 org.bluez.Adapter1 Address > /tmp/busctl.out 2>/dev/null && bad "busctl stand-in: exit 0 without an adapter" || { [ ! -s /tmp/busctl.out ] && ok "busctl stand-in: no output and a failure without an adapter" || bad "busctl stand-in printed something without an adapter"; }
 $S pairable 2>&1 | grep -q usage && ok "pairable without argument is refused" || bad "pairable usage"
 echo "-- openp2000-carplay (fake binaries in /tmp/fakeapp, test hooks OPENP2000_*; services from above are up)"
 C=/usr/local/sbin/openp2000-carplay

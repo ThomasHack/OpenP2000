@@ -239,6 +239,11 @@ fake; stick; mkstate var/lib/bluetooth/../../../etc/x 2>/dev/null; run
 	grep -q '^+pub const FILE: &str = "/newroot/var/lib/openp2000/setup.conf";$' "$K"/research/patches-proposed/openp2000-0011-*.patch &&
 	grep -q '^+pub const FILE: &str = "/newroot/var/lib/openp2000/wifi-country.conf";$' "$K"/research/patches-proposed/openp2000-0011-*.patch &&
 	ok "NAND_STATE_COPY keeps var/lib/openp2000/setup.conf: the file the UI writes (its default, in the root the autostart uses)" || bad "setup.conf: NAND_STATE_COPY and the UI's default paths disagree"
+# the touch panel's calibration (PCM 3.0): the file the UI is told to write, kept
+(. "$K/install/nand-root.sh"; case " $NAND_STATE_COPY " in *" var/lib/openp2000/touch.conf "*) state_path_ok var/lib/openp2000/touch.conf ;; *) false ;; esac) &&
+	grep -q '^		OPENP2000_TOUCH_FILE=\$ROOT/var/lib/openp2000/touch.conf \\$' "$K/initramfs/p2000-autostart" &&
+	grep -q '^TOUCH_FLAG=/mnt/touch-calibrate$' "$K/initramfs/p2000-autostart" &&
+	ok "NAND_STATE_COPY keeps var/lib/openp2000/touch.conf: the file the UI is told to write" || bad "touch.conf: NAND_STATE_COPY and the UI's environment disagree"
 # the settings of LIVI's configuration that the settings pages keep (research/settings-simplify-and-persist.md)
 (. "$K/install/nand-root.sh"; case " $NAND_STATE_COPY " in *" var/lib/openp2000/ui-settings.conf "*) state_path_ok var/lib/openp2000/ui-settings.conf ;; *) false ;; esac) &&
 	grep -q '^		OPENP2000_UI_SETTINGS_FILE=\$ROOT/var/lib/openp2000/ui-settings.conf \\$' "$K/initramfs/p2000-autostart" &&

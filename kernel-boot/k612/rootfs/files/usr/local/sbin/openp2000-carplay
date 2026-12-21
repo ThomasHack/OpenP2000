@@ -267,7 +267,7 @@ start() {
 	say "up. A paired phone reconnects by itself; a new one: pair with the car name in config (OpenP2000)."
 }
 
-# btlog_late: the HCI trace ring (/etc/openp2000/bt-diag.conf, BT_BTMON=1, a test aid) starts after
+# btlog_late: the HCI trace ring (/etc/openp2000/bt-diag.conf, BT_BTMON=1, off in release images) starts after
 # the autostart's "done" plus 10 s, niced, so it costs the start nothing. Off: no waiter at all.
 btlog_late() {
 	btm_=

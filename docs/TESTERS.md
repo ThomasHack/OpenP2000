@@ -35,6 +35,25 @@ the original firmware helps too: the versions it shows tell me what to
 expect. Leave out serial numbers, MAC addresses, Wi-Fi names and
 passphrases.
 
+## Bluetooth diagnostics
+
+Release images keep the heavy Bluetooth diagnostics off. The stick dump
+always has `bluetooth.txt` (the adapter's state and each known phone's
+flags) and the whole `livi-core.log`; names and addresses in them are
+replaced by stand-ins (`name:A`, `bt:A`), and every line from bluetoothd has
+the uptime in front. For a pairing or connection problem that needs more,
+build a test image with both switches on in
+`kernel-boot/k612/rootfs/files/etc/openp2000/bt-diag.conf` and a test name in
+`release/STAGE` (see [BUILDING.md](BUILDING.md)):
+
+- `BT_DEBUG=1`: bluetoothd logs its connection and bonding decisions.
+- `BT_BTMON=1`: the HCI traffic is recorded in RAM, and the dump holds a text
+  rendering (`btmon.txt`) without keys, PINs, names or payloads.
+
+Both cost a little CPU while pairing and connecting. The note in
+`kernel-boot/k612/research/repair-after-forget-20261221.md` says what each
+dump file shows.
+
 ## Contributions
 
 Issues, patches, test reports and documentation are welcome. To get in

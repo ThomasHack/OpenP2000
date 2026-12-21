@@ -6,6 +6,9 @@ as one hundred and sixteen topic commits on upstream LIVI `6f08c8c8` (2026-12-09
 `git format-patch --zero-commit --no-signature 6f08c8c8` from the fork branch `openp2000/fix2` (`openp2000/rc` plus patches 0105 to 0116); do not edit
 them by hand.
 
+`openp2000-0117` to `openp2000-0123` are this repository's own commits for the Porsche PCM 3.0
+(LIVI branch `pcm30`), written with `git format-patch -7 --start-number 117 --zero-commit --no-signature`.
+
 ```bash
 git clone https://github.com/f-io/LIVI && cd LIVI && git checkout 6f08c8c8
 git am /path/to/patches-proposed/openp2000-*.patch
@@ -129,6 +132,15 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0114 | Core logs whether forgetting a phone removed its bond. Tested offline |
 | 0115 | The helper logs why it drops a Bluetooth link (the reason of each disconnect). Tested offline |
 | 0116 | Settings > Phones puts Forget on each phone's row (Forget all phones stays). Tested in the simulator; not yet on the car |
+| 0117 | The P2000 UI builds on a Mac without GStreamer |
+| 0118 | The UI takes the MCU listener's touch lines; `openp2000_window` shows it in a window |
+| 0119 | Layouts for 400x240 |
+| 0120 | Phones at 400x240: icon buttons, one wide Forget all |
+| 0121 | Touch calibration |
+| 0122 | The car settings are hidden when the image has no default file |
+| 0123 | `openp2000_window --mcu`: the simulated MCU in between |
+
+0117 to 0123 are tested in the simulator only, not on a unit.
 
 Patches 0001 through 0016 correspond to the fork branch `openp2000/main-pr` (2026-12-16): the branches named above with the author address of 0009 and 0010 set to the GitHub noreply address; same tree (`c5396452`).
 

@@ -243,6 +243,34 @@ section. The MCU findings come from the v3.8 package, whose
 version string can be constructed to match the unit (`bmwCIC_250707B000`) but
 which is not a dump of the installed flash. Per-unit `carsetting.ini` values were not read.
 
+## Touch and panel profile (PCM 3.x, static analysis, 2026-12-21)
+
+From the vendor's PCM 3.x MCU package v3.3 and its Porsche/XF system package
+of 2025-11-21. Offline only: neither frame has been captured on a unit.
+
+**Touch, 13/20.** Five bytes: state, X and Y as big-endian 16-bit values. For
+states below 3 the MCU sends coordinates; from 3 (released) on it sends zeros.
+An all-zero frame with state 0 exists as an announcement. Like the keys, touch
+is sent only while the ready flag is 1. The car delivers 8 bits per axis; the
+MCU multiplies by 255 (0..65025) and inverts one axis. X and Y come from
+swapped source bytes on PCM 3.0 and 3.1, so the frame is the same for both. A
+reader has to calibrate. That state 1 is a press and 2 a move is inferred from
+the key states. `p2000-mculisten` forwards 13/20 as a `touch` signal line; the
+OpenP2000 UI does not read it yet.
+
+**Panel profile, 16/04.** Two bytes, a big-endian number N. The original
+system then applies its panel profile N through the `arkdata` partition. The
+PCM firmware chooses between two, by input pins read at start:
+
+| Reported version | Profile | Output |
+| --- | --- | --- |
+| `PCM3.1...` | 14 | 800x480 |
+| `PCM3.0...`, `PCM3.0PDK...` | 15 | 400x240 |
+
+The kernel in this package is byte-identical to the 2022-11-21 one the stick
+tool knows. `install/ark1668-p2000-panel-pcm30.h` holds the 400x240 values for
+the device tree; no image is built from it yet.
+
 ## Decoded CAN and MOST implementation
 
 The v3.8 decoded image contains CAN driver references at `0x40006400` and

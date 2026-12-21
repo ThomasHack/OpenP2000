@@ -38,4 +38,26 @@ PY
 U=$HERE/gst-registry-unit.dat
 t=$(python3 -I "$HERE/gst-registry-mtime.py" "$U") && [ "$t" -gt 1790000000 ] && [ "$t" -lt 1900000000 ] &&
 	echo "ok   the committed gst-registry-unit.dat records the plugin file time $t" || { echo "FAIL the committed gst-registry-unit.dat has no single plugin file time"; fail=1; }
+# gst-registry-drop.py on the committed file: one record goes, every other byte stays
+python3 -I - "$HERE/gst-registry-drop.py" "$U" <<'PY' || fail=1
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("d", sys.argv[1]); d = importlib.util.module_from_spec(spec); spec.loader.exec_module(d)
+data = open(sys.argv[2], "rb").read()
+recs = d.records(data)
+bad = 0
+def check(name, cond):
+    global bad
+    print(("ok   " if cond else "FAIL ") + "drop: " + name)
+    bad += not cond
+check("one record for each plugin file the registry names", len(recs) == data.count(b"/gstreamer-1.0/libgst") > 20)
+n, s, e = recs[len(recs) // 2]
+new = d.drop(data, [n])
+check("only the asked record goes (%s)" % n, new == data[:s] + data[e:] and [r[0] for r in d.records(new)] == [r[0] for r in recs if r[0] != n])
+for what, args in (("a plugin that is not there", (data, ["nosuchplugin"])), ("a file of another format", (b"\0" * 4096, [n]))):
+    try:
+        d.drop(*args); check("refuses " + what, False)
+    except SystemExit:
+        check("refuses " + what, True)
+sys.exit(1 if bad else 0)
+PY
 [ "$fail" = 0 ] && echo "gst-registry-mtime-test: all ok" || { echo "gst-registry-mtime-test: FAILED" >&2; exit 1; }

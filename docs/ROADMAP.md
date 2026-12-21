@@ -19,10 +19,14 @@ No dates and no promises. Roughly in order:
 - A wider Wi-Fi channel (802.11ac, 80 MHz) and a Wi-Fi country setting that
   is not fixed at build time.
 - Run the full recovery of the original system on a unit.
-- Slim the root image (planned, not started): the NAND root uses 632 of 688
-  blocks; about 7 MB are free, and DAB radio and AirPlay audio need room. A
-  safe first round would free about 7 MB, later rounds up to about 35 MB.
-  Parked behind the start-up work; see the
+- Slim the root image: first round done in 0.7.0 (on the car). The image
+  build leaves out what nothing uses, 79.8 to 52.0 MB, so 254 of the volume's
+  664 blocks are free (32 MB, before 4.4 MB) for DAB radio and AirPlay audio.
+  Next rounds, only when a feature needs the room: plain libopus and one
+  kernel module tree (about 4 MB), then rebuilt parts down to about 32-33 MB.
+  See the
+  [measurements](../kernel-boot/k612/research/image-slimming-measured-20261221.md)
+  and the earlier
   [plan](../kernel-boot/k612/research/image-slimming-plan-20261220.md).
 - A reproducible root build: Debian packages pinned to a snapshot, base
   images pinned by digest ([SOURCE.md](../SOURCE.md) lists the gaps).
@@ -40,5 +44,5 @@ No dates and no promises. Roughly in order:
   CarPlay can show it there; climate control is possible in principle but
   low value. Not started.
 - Idea only: a Buildroot-based root file system in place of the Debian-based
-  one. The slimming plan
-  recommends staying on Debian for now.
+  one. Size is no reason for it: the Debian root came down to 38 MB offline,
+  within the plan's estimate for Buildroot.

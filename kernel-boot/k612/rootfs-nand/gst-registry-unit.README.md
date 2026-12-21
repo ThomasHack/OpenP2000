@@ -1,8 +1,7 @@
 # gst-registry-unit.dat: the unit-made GStreamer registry
 
 `gst-registry-unit.dat` is the GStreamer plugin registry of the media host, written by a unit
-that ran an OpenP2000 image (GStreamer's own binary registry format, 171,097 bytes at the time of
-writing). It is generated data, not source: GStreamer made it by scanning the plugin files of the
+that ran an OpenP2000 image (GStreamer's own binary registry format). It is generated data, not source: GStreamer made it by scanning the plugin files of the
 image, with the hardware decoder present, and it holds plugin, element and caps names, versions,
 the plugin files' paths, sizes and times, and the upstream authors' names as the plugins declare
 them. It holds no unit identifier (checked with `strings` for network names, addresses and serial
@@ -32,8 +31,16 @@ How the build uses it (`rootfs-nand/build.sh`, `GST_REGISTRY=auto`, the default 
 3. `GST_REGISTRY=<file>` uses another file and stops the build on a mismatch; `GST_REGISTRY=image`
    always makes the registry in the build.
 
-How to refresh it. After a change of any media plugin file (Debian snapshot, FFmpeg build, trim
-list) the committed file no longer matches and the build falls back. Flash the new image, let it
+After a trim that only removes plugins. The other plugins' records stay good, so nothing has to be
+made on a unit: `gst-registry-drop.py REGISTRY OUT PLUGIN...` cuts the removed plugins' records out
+and changes nothing else. The committed file is the unit's file (171,097 bytes, 39 plugins) without
+`soup`, `adaptivedemux2`, `mpegtsdemux`, `waylandsink` and `kms`, which `trim-nand.list` removes
+since 2026-12-21 (164,525 bytes, 34 plugins). In the slim root GStreamer lists the same features from
+it as from a full scan, plus the hardware decoder, and rescans only the two device plugins (checked
+under qemu, where there is no decoder; not run on a unit yet).
+
+How to refresh it. After any other change of a media plugin file (Debian snapshot, FFmpeg
+build) the committed file no longer matches and the build falls back. Flash the new image, let it
 run a CarPlay session, take a diagnostic dump (the dump copies the registry as `gst-registry.bin`),
 check that it names `v4l2slh264dec`, and replace this file with it. `release/gst-registry-input-test.sh`
 and `rootfs-nand/gst-registry-mtime-test.sh` check the file's shape (they run in CI);

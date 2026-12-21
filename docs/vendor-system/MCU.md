@@ -255,8 +255,27 @@ is sent only while the ready flag is 1. The car delivers 8 bits per axis; the
 MCU multiplies by 255 (0..65025) and inverts one axis. X and Y come from
 swapped source bytes on PCM 3.0 and 3.1, so the frame is the same for both. A
 reader has to calibrate. That state 1 is a press and 2 a move is inferred from
-the key states. `p2000-mculisten` forwards 13/20 as a `touch` signal line; the
-OpenP2000 UI does not read it yet.
+the key states. `p2000-mculisten` forwards 13/20 as a `touch` signal line,
+which the UI's small-panel layout reads and calibrates.
+
+**Buttons, 13/21, PCM 3.0 PDK.** Found by running the firmware in an emulator.
+The numbers are the panel's; which printed button has which is not known. The
+key codes are those of the iDrive controller above, so the default key map
+fits. Press and release are sent together.
+
+| Input | Key code |
+| --- | --- |
+| Knob turned, panel messages 46 and 45 | `03` and `04`, one to three times by speed |
+| Knob pushed, button 23 | `05`, when let go |
+| Button 1a | `06` (Back), when let go |
+| Buttons 01 and 02 | `08` and `09` (previous, next) |
+| Steering wheel, CAN 0x512 byte 0 = 02 | `17` (voice) |
+| Buttons 09 and 0a | `0b`, and the PCM's own picture |
+| Buttons 0b, 0c, 11 to 14, 19, 1b, 1c; CAN 0x512 byte 0 = 01 | none, and the PCM's own picture |
+| Button 13 while the PCM's picture shows | `0a`, and the unit's picture |
+
+There is no code for tilting or Home. `k612/tools/p2000-mcu-sim.py` plays this
+MCU on a pty for the real listener.
 
 **Panel profile, 16/04.** Two bytes, a big-endian number N. The original
 system then applies its panel profile N through the `arkdata` partition. The

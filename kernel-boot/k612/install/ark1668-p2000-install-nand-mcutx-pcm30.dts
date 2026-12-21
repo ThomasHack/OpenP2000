@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * P2000 Linux 6.12 INSTALL image, NAND root and MCU transmit, for the 400x240
+ * panel output of a Porsche PCM 3.0 unit. OFFLINE ONLY, never run on a unit,
+ * and not yet part of install/inner.sh: no image is built from it.
+ */
+#include "ark1668-p2000-panel-pcm30.h"
+#include "ark1668-p2000-install-nand-mcutx.dts"
+
+/ {
+	model = "P2000 Linux 6.12 install (NAND root, MCU transmit, PCM 3.0 panel)";
+};

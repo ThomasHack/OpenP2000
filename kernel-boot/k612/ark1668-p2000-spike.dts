@@ -24,6 +24,26 @@
  */
 /dts-v1/;
 
+/*
+ * Panel geometry. The defaults are the tested unit's (BMW CIC, 1280x480); a
+ * variant for another panel defines P2000_PANEL and all of these before it
+ * includes this file (install/ark1668-p2000-panel-pcm30.h).
+ */
+#ifndef P2000_PANEL
+#define P2000_PANEL_CLOCK	40500000
+#define P2000_PANEL_W		1280
+#define P2000_PANEL_H		480
+#define P2000_PANEL_STRIDE	5120
+#define P2000_PANEL_HFP		60
+#define P2000_PANEL_HBP		10
+#define P2000_PANEL_HSW		16
+#define P2000_PANEL_VFP		5
+#define P2000_PANEL_VBP		4
+#define P2000_PANEL_VSW		5
+#define P2000_PANEL_HSYNC	1
+#define P2000_PANEL_VSYNC	0
+#endif
+
 / {
 	model = "P2000 Linux 6.12 spike";
 	compatible = "arkmicro,ark1668-p2000-spike", "arkmicro,ark1668";
@@ -103,7 +123,7 @@
 	lcdclk: clock-lcd {
 		compatible = "fixed-clock";
 		#clock-cells = <0>;
-		clock-frequency = <40500000>;
+		clock-frequency = <P2000_PANEL_CLOCK>;
 		clock-output-names = "lcdclk";
 	};
 
@@ -313,17 +333,17 @@
 			display-timings {
 				native-mode = <&p2000_timing>;
 				p2000_timing: timing0 {
-					clock-frequency = <40500000>;
-					hactive = <1280>;
-					vactive = <480>;
-					hfront-porch = <60>;
-					hback-porch = <10>;
-					hsync-len = <16>;
-					vfront-porch = <5>;
-					vback-porch = <4>;
-					vsync-len = <5>;
-					hsync-active = <1>;
-					vsync-active = <0>;
+					clock-frequency = <P2000_PANEL_CLOCK>;
+					hactive = <P2000_PANEL_W>;
+					vactive = <P2000_PANEL_H>;
+					hfront-porch = <P2000_PANEL_HFP>;
+					hback-porch = <P2000_PANEL_HBP>;
+					hsync-len = <P2000_PANEL_HSW>;
+					vfront-porch = <P2000_PANEL_VFP>;
+					vback-porch = <P2000_PANEL_VBP>;
+					vsync-len = <P2000_PANEL_VSW>;
+					hsync-active = <P2000_PANEL_HSYNC>;
+					vsync-active = <P2000_PANEL_VSYNC>;
 					de-active = <0>;
 					pixelclk-active = <0>;
 				};
@@ -565,18 +585,18 @@
 	framebuffer@b658000 {
 		compatible = "simple-framebuffer";
 		reg = <0x0b658000 0x258000>;
-		width = <1280>;
-		height = <480>;
-		stride = <5120>;
+		width = <P2000_PANEL_W>;
+		height = <P2000_PANEL_H>;
+		stride = <P2000_PANEL_STRIDE>;
 		format = "a8r8g8b8";
 	};
 
 	framebuffer@b400000 {
 		compatible = "simple-framebuffer";
 		reg = <0x0b400000 0x258000>;
-		width = <1280>;
-		height = <480>;
-		stride = <5120>;
+		width = <P2000_PANEL_W>;
+		height = <P2000_PANEL_H>;
+		stride = <P2000_PANEL_STRIDE>;
 		format = "a8r8g8b8";
 	};
 };

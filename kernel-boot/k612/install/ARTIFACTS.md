@@ -16,6 +16,18 @@
 > new `branding/bootlogo.jpg` is 10,611 bytes (`3b721bee…`); the next NAND root moves a flash
 > state's `var/lib/openmmi/*.conf` to `var/lib/openp2000/` once (`install/nand-root.sh` state_migrate).
 
+## OpenP2000 0.6.1-slim1 test build (built 2026-12-21; installed on the car 2026-12-22, owner: it worked)
+
+**Built from** the uncommitted slimming change on main `a9938e8` (now `release/0.7.0`) with the released 0.6.1-alpha
+programs, kernel modules and Debian packages, by `rootfs/build.sh` and `rootfs-nand/build.sh` (not by
+`release/build-release.sh`, so `build_sha` reads 0000000 and the About page says 0.6.1-alpha). squashfs 51,986,432
+bytes, 410 of 664 LEBs; `check-ubi.py`, `check-inside.sh`, `check-payload.py` (412 of 688 PEBs), `check-wired.sh`
+and `nandsim-test.sh` pass (`research/image-slimming-measured-20261221.md`). Released as 0.7.0-alpha, which CI builds
+again from the commit.
+
+- zImage `0e5035eb7f837376aa91051b1eab63535896a26d46677f516e7064022deb42a7` (the released 0.6.1 kernel)
+- rootfs.img `dfef3cdd2dfbf94eb291b444b09b777a777c12988959b5db40215149be577522`
+
 ## OpenP2000 0.6.1-alpha (built 2026-12-21; built, not confirmed on the car)
 
 **Built from** `ba3d070` (branch `release/0.6.1`) by `release/build-release.sh`, VERSION 0.6.1, `release/STAGE` `alpha`,

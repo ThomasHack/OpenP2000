@@ -35,7 +35,9 @@ def run(tool, extra):
     fifo_out = b""; end = time.time() + 4
     while time.time() < end and p.poll() is None:
         r, _, _ = select.select([rd], [], [], 0.05)
-        if r: fifo_out += os.read(rd, 4096)
+        if r:
+            try: fifo_out += os.read(rd, 4096)
+            except BlockingIOError: pass  # the listener's reader look (open, close) on Linux
     out, err = p.communicate(timeout=10)
     mask = lambda b: re.sub(rb"/dev/pts/\d+", b"PTY", re.sub(rb"\b\d+\.\d{3}\b", b"T", b))
     return mask(out), err, p.returncode, fifo_out

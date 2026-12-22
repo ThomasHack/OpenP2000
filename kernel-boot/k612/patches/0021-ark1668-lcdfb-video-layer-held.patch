@@ -1,0 +1,65 @@
+ark1668_lcdfb: say whether a video layer's owner still holds a picture (P2000 6.12).
+
+Applies after k612/patches/0010 (dmabuf import).
+
+ark1668_lcdfb_video_held(layer) (exported; layer 3 VIDEO1, 4 VIDEO2): true
+while an imported dmabuf is queued for the layer or in its address
+registers, false once its owner gave the layer up (ARKFB_SET_FB_DMABUF with
+fd -1, ARKFB_HIDE_WINDOW, the last close of the layer's fb) and before the
+driver runs. Nothing else changes.
+
+The reverse camera driver (k612/src/revcam) hides CarPlay's layer (VIDEO2)
+with ark168vin_set_display while its own picture shows, which does not drop
+the layer's buffers. When the CarPlay session ends during reverse, the media
+host gives the layer up and its last buffer is released; showing VIDEO2
+again at the end of reverse would scan out a released buffer. The camera
+driver now asks this first and leaves the layer hidden if nothing holds it.
+See k612/research/revcam-build-20261222.md.
+
+diff --git a/linux/drivers/video/fbdev/arkmicro/ark1668_lcdc.h b/linux/drivers/video/fbdev/arkmicro/ark1668_lcdc.h
+index edec724..879dfea 100644
+--- a/linux/drivers/video/fbdev/arkmicro/ark1668_lcdc.h
++++ b/linux/drivers/video/fbdev/arkmicro/ark1668_lcdc.h
+@@ -123,6 +123,7 @@ void ark1668_dmabuf_frame(struct ark1668_lcdfb_info *sinfo);
+ void ark1668_dmabuf_shutdown(struct ark1668_lcdfb_info *sinfo);
+ int ark1668_lcdfb_open(struct fb_info *info, int user);
+ int ark1668_lcdfb_release(struct fb_info *info, int user);
++bool ark1668_lcdfb_video_held(int layer);
+ int ark1668_lcdc_wait_for_vsync(void);
+ int ark1668_lcdfb_ioctl(struct fb_info *info, unsigned int cmd, unsigned long arg);
+ void ark1668_lcdc_set_osd_addr(int id, unsigned int addr);
+diff --git a/linux/drivers/video/fbdev/arkmicro/ark1668_lcdc_funcs.c b/linux/drivers/video/fbdev/arkmicro/ark1668_lcdc_funcs.c
+index 846760a..2e9bc54 100644
+--- a/linux/drivers/video/fbdev/arkmicro/ark1668_lcdc_funcs.c
++++ b/linux/drivers/video/fbdev/arkmicro/ark1668_lcdc_funcs.c
+@@ -1490,6 +1490,30 @@ int ark1668_lcdfb_release(struct fb_info *info, int user)
+ 	return 0;
+ }
+ 
++/*
++ * P2000 (patch 0021): whether the owner of a video layer (3 VIDEO1, 4 VIDEO2)
++ * still has a picture on it: an imported dmabuf queued or in the address
++ * registers. False once it gave the layer up (fd -1, ARKFB_HIDE_WINDOW, the
++ * last close), and before the driver runs. The reverse camera driver hides
++ * CarPlay's layer while its picture shows and asks this before it shows that
++ * layer again: a CarPlay session that ended meanwhile left no buffer there.
++ */
++bool ark1668_lcdfb_video_held(int layer)
++{
++	struct ark1668_dmabuf_layer *l;
++	unsigned long flags;
++	bool held;
++
++	if (!lcdfb_info || layer <= OSD_LAYER3 || layer >= ARK1668_LAYER_MAX)
++		return false;
++	l = &lcdfb_info->dmabuf[layer - OSD_LAYER_MAX];
++	spin_lock_irqsave(&lcdfb_info->dmabuf_lock, flags);
++	held = l->pending || l->scan;
++	spin_unlock_irqrestore(&lcdfb_info->dmabuf_lock, flags);
++	return held;
++}
++EXPORT_SYMBOL(ark1668_lcdfb_video_held);
++
+ int ark1668_lcdfb_ioctl(struct fb_info *info, unsigned int cmd, unsigned long arg)
+ {
+ 	struct ark1668_lcdfb_info *sinfo = info->par;

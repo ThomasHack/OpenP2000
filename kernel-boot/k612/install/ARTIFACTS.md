@@ -16,6 +16,21 @@
 > new `branding/bootlogo.jpg` is 10,611 bytes (`3b721bee…`); the next NAND root moves a flash
 > state's `var/lib/openmmi/*.conf` to `var/lib/openp2000/` once (`install/nand-root.sh` state_migrate).
 
+## OpenP2000 0.7.1-rc2 second release candidate: listener survives a closing UI (built 2026-12-22; built, not confirmed on the car)
+
+**Built from** `d9528db` (local branch `release/0.7.1`, not pushed) by `release/build-release.sh`, VERSION 0.7.1,
+`release/STAGE` `rc2` (to become `alpha` before any publication), 2,005 s. Against rc1: `p2000-mculisten` ignores
+SIGPIPE (`fddf327`), so a UI that closes the key FIFO between the listener's reader check and its write can no
+longer end the listener (keys and reverse lost until a restart); the spike pin `BASE` moved to `7bcdea90` for it
+(`d9528db`). Listener host test 0 failed; release gates: kernel 3,671,621 bytes (391,611 to spare), kernel id
+`581337e3…`, `check-ubi.py` 50 ok, root 412 of 688 PEBs, update tokens ok. Local copy:
+`.local/releases/0.7.1-rc2-d9528db/`.
+
+- zImage `c4cf404e1836535098d80361c687b01b95a13b615c4c96fc4725a0b767120d23`
+- rootfs.img `d630be18a46c0cf45cf53df4d618210b4b4b4e06ffbcfaa4ed5ae9de75e8abc7`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`
+- BUILDINFO `a3f3069c9f5830737fdb1d032babe69691c5c2da85895d7df76f3448e21cc8d0`
+
 ## OpenP2000 0.7.1-rc1 first release candidate: reverse camera fixes (built 2026-12-22; built, not confirmed on the car)
 
 **Built from** `be64ec2` (local branch `release/0.7.1` on `117bcb8`, not pushed) by `release/build-release.sh`,

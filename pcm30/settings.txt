@@ -1,0 +1,372 @@
+=== kernel-boot/k612/ark1668-p2000-spike.dts
+# screen: 400x240 timings
+--- upstream
+		clock-frequency = <40500000>;
+--- ours
+		clock-frequency = <16200000>;
+--- end
+--- upstream
+	 * ARK LCD controller (fourth step), exactly the 4.19 diagnostic image's
+	 * node: the P2000 panel is parallel RGB888 1280x480, timings read back
+	 * from the live registers the stock kernel programmed (TIMING0
+	 * 0x40F0243B, TIMING1 0x002884FF, TIMING2 0x00477C04, 60.02 Hz), colour
+--- ours
+	 * ARK LCD controller (fourth step), the 4.19 diagnostic image's node with
+	 * the panel of a Porsche PCM 3.0: 400x240, from static analysis of the
+	 * vendor's arkdata_15.ini, not yet seen on a unit
+	 * (docs/vendor-system/MCU.md, "Panel profile"). Porches and sync lengths
+	 * follow the mapping proven on upstream's BMW CIC panel: the vendor's
+	 * horizontal values and vertical sync length plus one, vertical porches
+	 * as they are. The clock is nominal and inferred (324 MHz / 10 / 2, about
+	 * 61 Hz): U-Boot sets it from the profile stored on the unit. Colour
+--- end
+--- upstream
+					clock-frequency = <40500000>;
+					hactive = <1280>;
+					vactive = <480>;
+					hfront-porch = <60>;
+					hback-porch = <10>;
+					hsync-len = <16>;
+					vfront-porch = <5>;
+					vback-porch = <4>;
+					vsync-len = <5>;
+					hsync-active = <1>;
+--- ours
+					clock-frequency = <16200000>;
+					hactive = <400>;
+					vactive = <240>;
+					hfront-porch = <480>;
+					hback-porch = <92>;
+					hsync-len = <47>;
+					vfront-porch = <2>;
+					vback-porch = <14>;
+					vsync-len = <4>;
+					hsync-active = <0>;
+--- end
+--- upstream
+	 * Vendor fb0: 0x0B400000, ARGB8888, stride 5120, 1280x960 virtual; above
+--- ours
+	 * Vendor fb0: 0x0B400000, ARGB8888 (1280x960 virtual on the BMW unit); above
+--- end
+--- upstream
+		reg = <0x0b658000 0x258000>;
+		width = <1280>;
+		height = <480>;
+		stride = <5120>;
+--- ours
+		reg = <0x0b658000 0x258000>;
+		width = <400>;
+		height = <240>;
+		stride = <1600>;
+--- end
+--- upstream
+		reg = <0x0b400000 0x258000>;
+		width = <1280>;
+		height = <480>;
+		stride = <5120>;
+--- ours
+		reg = <0x0b400000 0x258000>;
+		width = <400>;
+		height = <240>;
+		stride = <1600>;
+--- end
+
+=== kernel-boot/k612/ark1668-p2000-install.dts
+# screen: start picture and layer 400x240, U-Boot's panel clock kept
+--- upstream
+	 * U-Boot's "disconfig" sets OSD1 to ARGB8888 1280x480 at 0x0B400000
+--- ours
+	 * U-Boot's "disconfig" sets OSD1 to ARGB8888, panel size, at 0x0B400000
+--- end
+--- upstream
+		 * the buffer OSD1 shows (1280x480 ARGB8888, 5120 bytes a line)
+--- ours
+		 * the buffer OSD1 shows (400x240 ARGB8888, 1600 bytes a line)
+--- end
+--- upstream
+		 * branding/splash.oms (OMS1, copied here by install/inner.sh).
+--- ours
+		 * branding/local/splash.oms (OMS1, copied here by install/inner.sh).
+--- end
+--- upstream
+		p2000,splash = <0x0b400000 1280 480 5120>;
+--- ours
+		p2000,splash = <0x0b400000 400 240 1600>;
+--- end
+--- upstream
+				 * Panel clock, LCD fields only (source [10:7] = 1,
+				 * dividers [22:19] = 8 and [6:4] = 1, bits 23, 2, 0):
+				 * 0x54 = 58C10095 [stock]. U-Boot computes the same
+				 * fields from the same arkdata (uboot.bin 0x6e07c),
+				 * so this should find nothing to change.
+				 */
+				<0x054 0x00f807ff 0x00c00095>,
+				<0x060 0x0f000000 0x04000000>,
+--- ours
+				 * The panel clock (0x54) stays as U-Boot computes it
+				 * from the unit's own arkdata (uboot.bin 0x6e07c).
+				 */
+				<0x060 0x0f000000 0x04000000>,
+--- end
+--- upstream
+		 * own. OSD1: buffer 0x0B400000, 1280x480, ARGB8888 with global
+--- ours
+		 * own. OSD1: buffer 0x0B400000, 400x240, ARGB8888 with global
+--- end
+--- upstream
+				<0x078 0xffffffff 0x001e0500>,
+				<0x170 0xffffffff 0x001e0500>,
+--- ours
+				<0x078 0xffffffff 0x000f0190>,
+				<0x170 0xffffffff 0x000f0190>,
+--- end
+
+=== kernel-boot/k612/verify.sh
+# checks for the screen's values
+--- upstream
+        'lcd-wiring-mode = "RGB";', "bits-per-pixel = <0x20>;", "clock-frequency = <0x269fb20>;",
+        "hactive = <0x500>;", "vactive = <0x1e0>;", "hfront-porch = <0x3c>;", "hback-porch = <0x0a>;",
+        "hsync-len = <0x10>;", "vfront-porch = <0x05>;", "vback-porch = <0x04>;", "vsync-len = <0x05>;",
+        "hsync-active = <0x01>;", "vsync-active = <0x00>;", "de-active = <0x00>;", "pixelclk-active = <0x00>;"]
+--- ours
+        'lcd-wiring-mode = "RGB";', "bits-per-pixel = <0x20>;", "clock-frequency = <0xf73140>;",
+        "hactive = <0x190>;", "vactive = <0xf0>;", "hfront-porch = <0x1e0>;", "hback-porch = <0x5c>;",
+        "hsync-len = <0x2f>;", "vfront-porch = <0x02>;", "vback-porch = <0x0e>;", "vsync-len = <0x04>;",
+        "hsync-active = <0x00>;", "vsync-active = <0x00>;", "de-active = <0x00>;", "pixelclk-active = <0x00>;"]
+--- end
+--- upstream
+    "LCD node matches the 4.19 image's (registers, IRQ 9, 1280x480 timings, colour adjust)" + (" (missing: %s)" % miss if miss else ""))
+--- ours
+    "LCD node: registers, IRQ 9, colour adjust as the 4.19 image's, PCM 3.0 timings (400x240)" + (" (missing: %s)" % miss if miss else ""))
+--- end
+
+=== kernel-boot/k612/install/verify.sh
+# checks for the screen's values and the own start picture
+--- upstream
+                 0x078: 0xfffffffb, 0x064: 0x002101de, 0x06c: 0x00080000, 0x054: 0x58c10095, 0x060: 0x04100001,
+--- ours
+                 0x078: 0xfffffffb, 0x064: 0x002101de, 0x06c: 0x00080000, 0x060: 0x04100001,
+--- end
+--- upstream
+    # The boot splash (research/boot-branding.md): branding/splash.oms, drawn into the
+--- ours
+    # The boot splash (research/boot-branding.md): branding/local/splash.oms, drawn into the
+--- end
+--- upstream
+    oms = rd(os.path.join(k612, "branding", "splash.oms"))
+--- ours
+    oms = rd(os.path.join(k612, "branding", "local", "splash.oms"))
+--- end
+--- upstream
+    say(bytes(int(b, 16) for b in pimg) == oms and oms[:4] == b"OMS1" and struct.unpack_from("<HH", oms, 4) == (1280, 480) and len(oms) <= 32768,
+        "%s: /coldboot p2000,splash-image = branding/splash.oms (OMS1 1280x480, %d bytes, sha256 %s)" % (img, len(oms), hashlib.sha256(oms).hexdigest()[:16]))
+    say(fdt(dtbp, "/coldboot", "p2000,splash", "x") == "b400000 500 1e0 1400" and fdt(dtbp, "/coldboot", "p2000,splash-console", "x") == "b658000 e0500080" and
+--- ours
+    say(bytes(int(b, 16) for b in pimg) == oms and oms[:4] == b"OMS1" and struct.unpack_from("<HH", oms, 4) == (400, 240) and len(oms) <= 32768,
+        "%s: /coldboot p2000,splash-image = branding/local/splash.oms (OMS1 400x240, %d bytes, sha256 %s)" % (img, len(oms), hashlib.sha256(oms).hexdigest()[:16]))
+    say(fdt(dtbp, "/coldboot", "p2000,splash", "x") == "b400000 190 f0 640" and fdt(dtbp, "/coldboot", "p2000,splash-console", "x") == "b658000 e0500080" and
+--- end
+--- upstream
+        "%s: splash at 0x0B400000 1280x480/5120, console 0x0B658000 via OSD1 address 0xE0500080, 60 s deadline, no stripe" % img)
+--- ours
+        "%s: splash at 0x0B400000 400x240/1600, console 0x0B658000 via OSD1 address 0xE0500080, 60 s deadline, no stripe" % img)
+--- end
+
+=== kernel-boot/k612/install/inner.sh
+# own start picture
+--- upstream
+# (branding/splash.oms, research/boot-branding.md). Small: the device tree sits at
+--- ours
+# (branding/local/splash.oms: not in the repository, made with
+# branding/make-brand.py png-to-oms; research/boot-branding.md). Small: the device tree sits at
+--- end
+--- upstream
+SPLASH=/k612/branding/splash.oms
+[ -f "$SPLASH" ] && [ "$(head -c 4 "$SPLASH")" = OMS1 ] || die "$SPLASH missing or not OMS1 (branding/make-brand.py render)"
+--- ours
+SPLASH=/k612/branding/local/splash.oms
+[ -f "$SPLASH" ] && [ "$(head -c 4 "$SPLASH")" = OMS1 ] || die "$SPLASH missing or not OMS1 (branding/make-brand.py png-to-oms)"
+--- end
+
+=== kernel-boot/k612/install/build.sh
+# fingerprint of our kernel: changes with every kernel or start script change
+--- upstream
+BASE=48c7897d76f05f073d4c72a9382576ad2676081c46a4e28d0c24bb63ccca33af
+--- ours
+BASE=8275c5fc6cc8dce6ec6b410f654bbfdf51c34d85f0cd20a6d64ca77b789f1992
+--- end
+
+=== kernel-boot/k612/initramfs/p2000-autostart
+# touch first
+--- upstream
+CP_HAND=lhd CP_DOCK=side CP_DPI=0 CP_SAFE=0,0,0,0 CP_VIEW=0,0,0,0 CP_INPUT=knob CP_UI=1
+--- ours
+CP_HAND=lhd CP_DOCK=side CP_DPI=0 CP_SAFE=0,0,0,0 CP_VIEW=0,0,0,0 CP_INPUT=touch CP_UI=1
+--- end
+# screen: size of the interface, touch calibration
+--- upstream
+		exec "$UI_BIN" --width 1280 --height 480 \
+--- ours
+		OPENP2000_TOUCH_FILE=$ROOT/var/lib/openp2000/touch.conf \
+		OPENP2000_TOUCH_CALIBRATE=$touch_calibrate \
+		exec "$UI_BIN" --width 400 --height 240 \
+--- end
+
+=== kernel-boot/k612/initramfs/autostart-test.sh
+# touch first, left-hand drive
+--- upstream
+grep -q "^CONFIG lhd side 0 0,0,0,0 0,0,0,0 knob$" "$U/trace" && ok "defaults without a settings file: lhd, side dock, knob" || bad "defaults: $(grep CONFIG "$U/trace")"
+--- ours
+grep -q "^CONFIG lhd side 0 0,0,0,0 0,0,0,0 touch$" "$U/trace" && ok "defaults without a settings file: lhd, side dock, touch" || bad "defaults: $(grep CONFIG "$U/trace")"
+--- end
+--- upstream
+# the shipped settings file for this car parses cleanly to rhd
+--- ours
+# the shipped settings file parses cleanly
+--- end
+--- upstream
+	grep -q "^CONFIG rhd side 0 0,0,0,0 0,0,0,0 knob$" "$U/trace" && ! grep -q "ignored\|default kept" "$U/out" &&
+		ok "rootfs/p2000-openmmi.conf: rhd, side dock, knob, no warnings" || bad "rootfs/p2000-openmmi.conf: $(grep CONFIG "$U/trace"); $(grep 'settings' "$U/out")"
+--- ours
+	grep -q "^CONFIG lhd side 0 0,0,0,0 0,0,0,0 touch$" "$U/trace" && ! grep -q "ignored\|default kept" "$U/out" &&
+		ok "rootfs/p2000-openmmi.conf: lhd, side dock, touch, no warnings" || bad "rootfs/p2000-openmmi.conf: $(grep CONFIG "$U/trace"); $(grep 'settings' "$U/out")"
+--- end
+
+=== kernel-boot/k612/rootfs/p2000-openmmi.conf
+# touch first, left-hand drive
+--- upstream
+# This car is right-hand drive.
+CP_HAND=rhd
+--- ours
+CP_HAND=lhd
+--- end
+--- upstream
+# Main input of the car: knob (iDrive controller) or touch.
+CP_INPUT=knob
+--- ours
+# Main input of the car: touch or knob. With touch the knob works too.
+CP_INPUT=touch
+--- end
+
+=== kernel-boot/k612/rootfs/outer/carplay-config.sh
+# touch first; picture size and Android Auto come from LIVI's defaults
+--- upstream
+#   CP_INPUT=knob|touch        the car's main input, told to the phone (carPlayPrimaryInput)
+--- ours
+#   CP_INPUT=touch|knob        the car's main input, told to the phone (carPlayPrimaryInput)
+# The picture's size and rate and whether wireless Android Auto is on are not written here:
+# they are the P2000 profile's in livi-core (p2000_defaults), so in the root image.
+--- end
+--- upstream
+CP_INPUT=${CP_INPUT:-knob}
+--- ours
+CP_INPUT=${CP_INPUT:-touch}
+--- end
+--- upstream
+  "wirelessCpEnabled": true,
+  "wirelessAaEnabled": false,
+--- ours
+  "wirelessCpEnabled": true,
+--- end
+--- upstream
+  "carName": "OpenP2000",
+  "projectionFps": 60,
+--- ours
+  "carName": "OpenP2000",
+--- end
+
+=== kernel-boot/k612/rootfs/outer/carplay-outer.sh
+# screen: 400x240
+--- upstream
+		dd if=/dev/zero of=/dev/fb0 bs=5120 count=480 2> /dev/null && say "fb0 cleared" || say "warning: could not clear fb0"
+--- ours
+		dd if=/dev/zero of=/dev/fb0 bs=1600 count=240 2> /dev/null && say "fb0 cleared" || say "warning: could not clear fb0"
+--- end
+
+=== kernel-boot/k612/rootfs/check-inside.sh
+# checks for Android Auto and touch
+--- upstream
+	LIVI_AA_WIRELESS=0 LIVI_CP_WIRED=1 LIVI_AA_USB=0 GST_DEBUG=2 LIVI_AUDIO_REALTIME_SINK_ARGS=buffer-time=200000; do
+--- ours
+	LIVI_CP_WIRED=1 LIVI_AA_USB=1 LIVI_BT_EXTERNAL=1 GST_DEBUG=2 LIVI_AUDIO_REALTIME_SINK_ARGS=buffer-time=200000; do
+--- end
+--- upstream
+[ "$(cat $D 2>/dev/null)" = "$(printf '[Service]\nExecStart=\nExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=midi')" ] && [ "$(tail -c 1 $D | od -An -c | tr -d ' ')" = '\n' ] &&
+	[ -x /usr/libexec/bluetooth/bluetoothd ] && ok "bluetooth.service.d/livi-no-sap.conf as the helper writes it (wireless CarPlay only)" || bad "livi-no-sap.conf content"
+--- ours
+[ "$(cat $D 2>/dev/null)" = "$(printf '[Service]\nExecStart=\nExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=sap,midi')" ] && [ "$(tail -c 1 $D | od -An -c | tr -d ' ')" = '\n' ] &&
+	[ -x /usr/libexec/bluetooth/bluetoothd ] && ok "bluetooth.service.d/livi-no-sap.conf as the helper writes it (wireless CarPlay and Android Auto)" || bad "livi-no-sap.conf content"
+--- end
+--- upstream
+HOSTAPD_CONFS=/tmp/fake-hostapd.conf OUT=/tmp/cfgtest/config.json CP_HAND=rhd CP_INPUT=touch sh $CC > /dev/null 2>&1 &&
+	grep -q '"carPlayPrimaryInput": "touch",' /tmp/cfgtest/config.json && grep -q '"hand": 1,' /tmp/cfgtest/config.json &&
+	ok "CP_INPUT=touch -> carPlayPrimaryInput touch, CP_HAND=rhd -> hand 1" || bad "carplay-config CP_INPUT"
+HOSTAPD_CONFS=/tmp/fake-hostapd.conf OUT=/tmp/cfgtest/config.json sh $CC > /dev/null 2>&1 && grep -q '"carPlayPrimaryInput": "knob",' /tmp/cfgtest/config.json &&
+	ok "default input knob" || bad "carplay-config default input"
+--- ours
+HOSTAPD_CONFS=/tmp/fake-hostapd.conf OUT=/tmp/cfgtest/config.json CP_HAND=rhd CP_INPUT=knob sh $CC > /dev/null 2>&1 &&
+	grep -q '"carPlayPrimaryInput": "knob",' /tmp/cfgtest/config.json && grep -q '"hand": 1,' /tmp/cfgtest/config.json &&
+	ok "CP_INPUT=knob -> carPlayPrimaryInput knob, CP_HAND=rhd -> hand 1" || bad "carplay-config CP_INPUT"
+HOSTAPD_CONFS=/tmp/fake-hostapd.conf OUT=/tmp/cfgtest/config.json sh $CC > /dev/null 2>&1 && grep -q '"carPlayPrimaryInput": "touch",' /tmp/cfgtest/config.json &&
+	ok "default input touch" || bad "carplay-config default input"
+--- end
+
+=== kernel-boot/k612/rootfs/files/etc/systemd/system/bluetooth.service.d/livi-no-sap.conf
+# Bluetooth for Android Auto
+--- upstream
+ExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=midi
+--- ours
+ExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=sap,midi
+--- end
+
+=== kernel-boot/k612/rootfs/files/usr/local/sbin/openp2000-carplay
+# Android Auto on
+--- upstream
+				LIVI_AA_WIRELESS=0 LIVI_CP_WIRED=1 LIVI_AUDIO_PREWARM_DELAY_MS=8000 LIVI_AA_USB=0 LIVI_DONGLE=0 LIVI_CAMERAS=0 LIVI_UPLINK_OPUS_ARGS=complexity=2 LIVI_AUDIO_PREWARM_OPUS_RATES=24000,16000 LIVI_AUDIO_REALTIME_SINK_ARGS=sync=false \
+--- ours
+				LIVI_CP_WIRED=1 LIVI_AUDIO_PREWARM_DELAY_MS=8000 LIVI_AA_USB=1 LIVI_BT_EXTERNAL=1 LIVI_DONGLE=0 LIVI_CAMERAS=0 LIVI_UPLINK_OPUS_ARGS=complexity=2 LIVI_AUDIO_PREWARM_OPUS_RATES=24000,16000 LIVI_AUDIO_REALTIME_SINK_ARGS=sync=false \
+--- end
+
+=== kernel-boot/k612/branding/make-bootlogo.py
+# screen: 400x240
+--- upstream
+(format 0x12, YUV) centred on the 1280x480 panel. The stock logo is a baseline JPEG, 400x240,
+--- ours
+(format 0x12, YUV) centred on the panel (400x240 on the PCM 3.0). The stock logo is a baseline JPEG, 400x240,
+--- end
+--- upstream
+    if f["width"] > 1280 or f["height"] > 480:
+        bad.append("%dx%d is larger than the 1280x480 panel" % (f["width"], f["height"]))
+--- ours
+    if f["width"] > 400 or f["height"] > 240:
+        bad.append("%dx%d is larger than the 400x240 panel" % (f["width"], f["height"]))
+--- end
+
+=== kernel-boot/unit.sh
+# touch first
+--- upstream
+    R "CP_DOCK=${CP_DOCK:-side} CP_HAND=${CP_HAND:-lhd} CP_DPI=${CP_DPI:-0} CP_SAFE=${CP_SAFE:-0,0,0,0} CP_VIEW=${CP_VIEW:-0,0,0,0} CP_INPUT=${CP_INPUT:-knob} sh $DIR/carplay-config.sh" || die "writing the LIVI configuration failed"
+--- ours
+    R "CP_DOCK=${CP_DOCK:-side} CP_HAND=${CP_HAND:-lhd} CP_DPI=${CP_DPI:-0} CP_SAFE=${CP_SAFE:-0,0,0,0} CP_VIEW=${CP_VIEW:-0,0,0,0} CP_INPUT=${CP_INPUT:-touch} sh $DIR/carplay-config.sh" || die "writing the LIVI configuration failed"
+--- end
+
+=== release/build-release.sh
+# what the image sends to the MCU
+--- upstream
+step nand-root "NAND root (trim, modules, carry files, MCU_READY=1 STATE_FLASH=1 DSP_EQ=1, check-inside)"
+--- ours
+step nand-root "NAND root (trim, modules, carry files, MCU_READY=1 CAR_SETTINGS=0 DSP_EQ=0 STATE_FLASH=1, check-inside)"
+--- end
+--- upstream
+	MCU_READY=1 STATE_FLASH=1 DSP_EQ=1 CHECK_INSIDE=1 OPENP2000_BINS="$LA/openp2000-app" \
+--- ours
+	MCU_READY=1 CAR_SETTINGS=0 DSP_EQ=0 STATE_FLASH=1 CHECK_INSIDE=1 OPENP2000_BINS="$LA/openp2000-app" \
+--- end
+--- upstream
+	echo "image flags         MCU_READY=1 STATE_FLASH=1 DSP_EQ=1; no access point passphrase (made on each unit);"
+--- ours
+	echo "unit                P2000 in a Porsche PCM 3.0, 400x240"
+	echo "local pictures      splash.oms $(sha "$LOCAL/splash.oms" | cut -c1-16), carplay.png $(sha "$LOCAL/carplay.png" | cut -c1-16), android-auto.png $(sha "$LOCAL/android-auto.png" | cut -c1-16)"
+	echo "                    third-party trademarks: DO NOT PUBLISH THIS IMAGE"
+	echo "image flags         MCU_READY=1 CAR_SETTINGS=0 DSP_EQ=0 STATE_FLASH=1; no access point passphrase (made on each unit);"
+--- end

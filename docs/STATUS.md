@@ -33,8 +33,8 @@ a release's notes say otherwise, that exact image has not been run on a car
 | iDrive knob and keys | Confirmed on the car | Turn, tilt, push, Back and the steering wheel buttons drive the UI and CarPlay. The knob reaches CarPlay's on-screen buttons. |
 | Music, Siri and phone calls | Confirmed on the car | Through the car's audio and microphone. Calls and Siri keep the single CPU core close to full load. |
 | Call echo cancellation | Confirmed on the car | The `aecm` profile of [audio/aec3-spa](../audio/aec3-spa/README.md): on a test call the far end heard no echo. |
-| Reverse view | Confirmed on the car | Appears in reverse gear, guide lines follow the steering wheel, parking sensors are drawn. The live camera picture is not in the release yet (see the next row). |
-| Live reverse camera picture | Not in the release | The camera driver (`kernel-boot/k612/src/revcam/`) was loaded by hand on the unit on 7 December 2026: the MCU reported reverse and the camera decoder answered and took its settings, but my car's camera gave no video, so showing the picture on the screen has never run. The driver is not in the images. |
+| Reverse view | Confirmed on the car | Appears in reverse gear, guide lines follow the steering wheel, parking sensors are drawn. Since 0.7.1 it also appears when the unit starts or restarts while in reverse: built and tested offline, not yet confirmed on the car. |
+| Live reverse camera picture | Included, not confirmed on the car | Since 0.7.1 the camera driver (`kernel-boot/k612/src/revcam/`) is in the image and loaded at every start; `REVCAM=0` in `p2000-revcam.conf` switches it off. It never shows a frozen frame: no video or no new frame hides the picture. On the car (7 and 22 December 2026) the MCU reported reverse and the camera decoder answered and took its settings, but my car's camera gave no video (decoder status "no video"), so the picture on the screen has never been seen. |
 | Pairing a phone from the screen | Confirmed on the car (0.5.0-alpha); not working in 0.4.0-alpha | The Amber interface of 0.4.0-alpha showed no pairing prompt, so the unit declined every pairing request after 10 s (seen on 17 December 2026 with a phone that had to pair again). Builds from main show the phone's name and code with Decline and Pair (knob and touch) and keep the phone's link up while it pairs: pairing from the prompt worked on the car on 17 December 2026. In that build the prompt appeared only once Settings was opened; 0.5.0-alpha shows it over any page (confirmed on the car, 17 December 2026). See [the note](../kernel-boot/k612/research/stock-round-trip-20261217.md). |
 | Car settings kept across power-offs | Confirmed on the car | Saved in a small guarded state partition in NAND, together with the phone pairing: CarPlay reconnects after a cold start without pairing again. On in every release image. |
 | Night mode | Confirmed on the car | The UI follows the car's headlights. |
@@ -130,8 +130,8 @@ a release's notes say otherwise, that exact image has not been run on a car
   build; forgetting one phone and the automatic radio reset are tested offline
   only.
 - Touch input: untested.
-- The live reverse camera picture is not in the release: the camera driver
-  is not in the images, and my car's camera gave no video when it was tested.
+- The live reverse camera picture is not confirmed: the camera driver is in
+  the image since 0.7.1, but my car's camera gave no video when it was tested.
 - The U-Boot boot logo and over-the-air updates have never run on a unit.
 - The clock is blank after each start until CarPlay connects: the unit
   keeps no time while the car is off.

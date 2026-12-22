@@ -79,8 +79,8 @@ unit, and a power loss during a flash has not been tested.
   while driving differ between countries and states. Know yours.
 - Pair the phone and change settings while parked, not while driving.
 - The reverse view, its guide lines and the parking sensor display are aids
-  only. The live camera picture is not shown yet: the release does not
-  include the camera driver. The guide lines
+  only. The live camera picture has not been confirmed on a car: the camera
+  driver is included, but my car's camera gave no video. The guide lines
   and the sensor display have not been measured against real distances. Any
   of them can be wrong, late, frozen or missing. Do not rely on them: look
   for yourself, and use your mirrors.

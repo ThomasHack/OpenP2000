@@ -564,6 +564,9 @@ int main(int argc, char **argv)
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	signal(SIGINT, on_signal);
 	signal(SIGTERM, on_signal);
+	/* the UI may close the key FIFO between our open and write (a restart): get
+	 * EPIPE from write(), never a SIGPIPE that ends the listener */
+	signal(SIGPIPE, SIG_IGN);
 
 	fd = open(tty, O_RDONLY | O_NOCTTY | O_NONBLOCK);
 	if (fd < 0) { perror(tty); return 1; }

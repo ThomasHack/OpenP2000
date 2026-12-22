@@ -428,6 +428,16 @@ P="mode=2 layer=3 prio=1 hide_video2=1 frame_timeout_ms=250 status_ms=200 out_w=
 --- end
 
 === kernel-boot/k612/src/revcam/ark-revcam.c
+# camera: room for AHD 720p cameras too (the camera's format is not known)
+--- upstream
+static bool ahd;
+module_param(ahd, bool, 0444);
+MODULE_PARM_DESC(ahd, "size the buffers for 720p cameras (7.4 MiB of frames instead of 3.3 MiB)");
+--- ours
+static bool ahd = true;
+module_param(ahd, bool, 0444);
+MODULE_PARM_DESC(ahd, "size the buffers for 720p cameras (default 1: 7.4 MiB of frames instead of 3.3 MiB)");
+--- end
 # screen: the camera picture fills it
 --- upstream
 /* The camera area of the UI's reverse view (ui/reverse.slint: 1280 - 432 px sensor panel). */

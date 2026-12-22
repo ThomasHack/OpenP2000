@@ -87,9 +87,9 @@ static bool hard_reset = true;
 module_param(hard_reset, bool, 0444);
 MODULE_PARM_DESC(hard_reset, "reset the decoder with GPIO 0 like stock (else soft reset, reg 0x80)");
 
-static bool ahd;
+static bool ahd = true;
 module_param(ahd, bool, 0444);
-MODULE_PARM_DESC(ahd, "size the buffers for 720p cameras (7.4 MiB of frames instead of 3.3 MiB)");
+MODULE_PARM_DESC(ahd, "size the buffers for 720p cameras (default 1: 7.4 MiB of frames instead of 3.3 MiB)");
 
 static bool pal_progressive = true;
 module_param(pal_progressive, bool, 0444);
@@ -1352,6 +1352,13 @@ static int revcam_probe(struct platform_device *pdev)
 	if (ret)
 		return ret;
 	rc->buf = dmam_alloc_coherent(dev, rc->buf_size, &rc->buf_dma, GFP_KERNEL);
+	if (!rc->buf && ahd) {
+		/* rather a camera without 720p than none */
+		dev_warn(dev, "no %zu bytes for 720p, PAL and NTSC only\n", rc->buf_size);
+		fsz = 720 * 576 * 2;
+		rc->buf_size = NFIELDS * FIELD_BYTES + NFRAMES * fsz;
+		rc->buf = dmam_alloc_coherent(dev, rc->buf_size, &rc->buf_dma, GFP_KERNEL);
+	}
 	if (!rc->buf)
 		return dev_err_probe(dev, -ENOMEM, "%zu bytes of contiguous memory\n", rc->buf_size);
 	for (i = 0; i < NFIELDS; i++)

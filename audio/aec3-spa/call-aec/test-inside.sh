@@ -12,7 +12,7 @@ export XDG_RUNTIME_DIR=/run/user/0
 mkdir -p "$XDG_RUNTIME_DIR" /etc/pipewire/pipewire.conf.d /etc/openp2000
 cat > /etc/pipewire/pipewire.conf.d/50-test.conf <<'CONF'
 context.properties = { default.clock.rate = 48000 default.clock.allowed-rates = [ 44100 48000 ]
-                       default.clock.quantum = 1024 default.clock.min-quantum = 1024 default.clock.max-quantum = 2048 }
+                       default.clock.quantum = 1024 default.clock.min-quantum = 1024 default.clock.max-quantum = 1024 }
 context.objects = [
   { factory = adapter args = { factory.name = support.null-audio-sink node.name = ark_dac
       media.class = Audio/Sink audio.rate = 48000 audio.channels = 2 audio.position = [ FL FR ]

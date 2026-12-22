@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Thomas Hack <mail.thomas.hack+github@gmail.com>
 Date: Tue, 22 Dec 2026 00:02:28 +0100
-Subject: [PATCH 127/128] Settings: Wireless Android Auto, kept across a
+Subject: [PATCH 511/514] Settings: Wireless Android Auto, kept across a
  power-off
 
 On the CarPlay page after the driving side. The value joins the kept
@@ -173,7 +173,7 @@ index 945d98fb..234289b6 100644
          );
          for row in &page.children()[2..6] {
 diff --git a/native/crates/livi-ui/examples/openp2000_simulator.rs b/native/crates/livi-ui/examples/openp2000_simulator.rs
-index a10c3b33..1d3fea77 100644
+index a523808b..b3a14625 100644
 --- a/native/crates/livi-ui/examples/openp2000_simulator.rs
 +++ b/native/crates/livi-ui/examples/openp2000_simulator.rs
 @@ -2935,7 +2935,7 @@ fn kept_checks(

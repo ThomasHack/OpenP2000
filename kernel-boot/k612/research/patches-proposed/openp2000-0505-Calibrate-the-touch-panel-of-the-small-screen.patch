@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Thomas Hack <mail.thomas.hack+github@gmail.com>
 Date: Mon, 21 Dec 2026 17:26:05 +0100
-Subject: [PATCH 121/123] Calibrate the touch panel of the small screen
+Subject: [PATCH 505/514] Calibrate the touch panel of the small screen
 
 The PCM 3.0's MCU sends 8 bits per axis, and where the panel's edges lie
 is not known. Four crosses, read from the raw values, give the matrix; a
@@ -33,11 +33,11 @@ Signed-off-by: Thomas Hack <mail.thomas.hack+github@gmail.com>
  .../livi-ui/examples/openp2000/calibrate.rs   | 212 +++++++++++
  .../livi-ui/examples/openp2000/touch.rs       | 183 ++++++++--
  .../livi-ui/examples/openp2000_simulator.md   |  27 +-
- .../livi-ui/examples/openp2000_simulator.rs   | 312 ++++++++++++++++-
+ .../livi-ui/examples/openp2000_simulator.rs   | 323 ++++++++++++++++-
  .../livi-ui/examples/openp2000_window.rs      |  66 +++-
  .../crates/livi-ui/src/settings_ui/render.rs  |   1 +
  .../crates/livi-ui/ui/touch_calibration.slint |  42 ++-
- 12 files changed, 1133 insertions(+), 49 deletions(-)
+ 12 files changed, 1140 insertions(+), 53 deletions(-)
  create mode 100644 native/crates/livi-ui-model/src/settings/touch_panel.rs
  create mode 100644 native/crates/livi-ui/examples/openp2000/calibrate.rs
 
@@ -938,7 +938,7 @@ index cbc094af..5b683f20 100644
  
  ## Home screen
 diff --git a/native/crates/livi-ui/examples/openp2000_simulator.rs b/native/crates/livi-ui/examples/openp2000_simulator.rs
-index 5c34d4d6..a10c3b33 100644
+index 7d3f9f30..a523808b 100644
 --- a/native/crates/livi-ui/examples/openp2000_simulator.rs
 +++ b/native/crates/livi-ui/examples/openp2000_simulator.rs
 @@ -17,7 +17,7 @@ use livi_ui_model::keys::{Context, Focused, Outcome, Zone, decide};
@@ -1303,7 +1303,7 @@ index 5c34d4d6..a10c3b33 100644
      }
      artwork_checks(ui, c, &mut capture)?;
      pairing_checks(ui, c, &mut capture)?;
-@@ -4847,11 +5121,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+@@ -4848,11 +5122,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                  reverse_cfg.radar.step_cm = cm.max(1);
              }
              // Touch: raw fractions to screen fractions (`openp2000/touch.rs`;
@@ -1317,7 +1317,7 @@ index 5c34d4d6..a10c3b33 100644
                          .ok_or("--touch-matrix needs six numbers, e.g. 1,0,0,0,1,0")?,
                  );
              }
-@@ -4959,6 +5233,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+@@ -4967,6 +5241,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
      let size = ui.global::<Ui>();
      size.set_width(width as f32);
      size.set_height(height as f32);
@@ -1326,7 +1326,7 @@ index 5c34d4d6..a10c3b33 100644
      if size.get_compact() {
          set_logos(&ui);
          theme.set_background_override(slint::Color::from_rgb_u8(0x0e, 0x0e, 0x12));
-@@ -4996,6 +5272,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+@@ -5004,6 +5280,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
          ssh_access_test_files(&output)?;
          info_test_files(&output)?;
          setup_test_files(&output)?;
@@ -1337,7 +1337,7 @@ index 5c34d4d6..a10c3b33 100644
      }
      let controller = Rc::new(RefCell::new(Controller::new()));
      trace::mark("Controller::new (settings schema)");
-@@ -5123,6 +5403,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+@@ -5131,6 +5411,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
      if !checking {
          controller.borrow_mut().setup_at_start(&ui);
      }
@@ -1348,7 +1348,7 @@ index 5c34d4d6..a10c3b33 100644
      trace::mark("controller.home");
      ui.show()?;
      trace::mark("show");
-@@ -5240,8 +5524,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+@@ -5249,8 +5533,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                      dispatch(&ui, key, command["pressed"].as_bool().unwrap_or(true))?;
                  }
                  if let Some(signal) = touch::signal(&command) {
@@ -1359,7 +1359,29 @@ index 5c34d4d6..a10c3b33 100644
                  // The listener's reversing lines, as `--core` takes them;
                  // the automatic switch as the settings pages now have it.
                  if let Some(signal) = reverse::signal(&command) {
-@@ -5482,8 +5767,13 @@ fn run_with_core(
+@@ -5495,14 +5780,17 @@ fn run_with_core(
+                 }
+             }
+             // Reversing with a camera driver: its flag every POLL_MS; a
+-            // frame only when it changed (or for the clock's next minute).
++            // frame only when it changed (or for the clock's next minute, or
++            // what the touch calibration waits for).
+             None if reversing.on() && camera.enabled() => {
+-                let minute = clock::until_next_minute(clock::now_ms());
++                let tick = calibration_wait(&controller.borrow(), &touch, waited_from)
++                    .into_iter()
++                    .fold(clock::until_next_minute(clock::now_ms()), Duration::min);
+                 let poll = Duration::from_millis(reverse::Camera::POLL_MS);
+-                match rx.recv_timeout(minute.min(poll)) {
++                match rx.recv_timeout(tick.min(poll)) {
+                     Ok(msg) => msg,
+                     Err(RecvTimeoutError::Timeout) => {
+-                        if minute > poll && !camera.update(true) {
++                        if tick > poll && !camera.update(true) {
+                             continue;
+                         }
+                         frame_log::reason("camera");
+@@ -5511,8 +5799,13 @@ fn run_with_core(
                      Err(RecvTimeoutError::Disconnected) => break,
                  }
              }
@@ -1375,7 +1397,7 @@ index 5c34d4d6..a10c3b33 100644
                  Ok(msg) => msg,
                  Err(RecvTimeoutError::Timeout) => core_link::Msg::Tick,
                  Err(RecvTimeoutError::Disconnected) => break,
-@@ -5587,7 +5877,7 @@ fn run_with_core(
+@@ -5616,7 +5909,7 @@ fn run_with_core(
                      continue;
                  }
                  if let Some(signal) = touch::signal(&event) {
@@ -1384,7 +1406,7 @@ index 5c34d4d6..a10c3b33 100644
                          continue;
                      }
                  } else if let Some(signal) = reverse::signal(&event) {
-@@ -5608,8 +5898,9 @@ fn run_with_core(
+@@ -5637,8 +5930,9 @@ fn run_with_core(
                      if pressed && name == "Back" {
                          connecting.dismiss();
                      }
@@ -1396,7 +1418,7 @@ index 5c34d4d6..a10c3b33 100644
                      let route = match &client {
                          Some(c) => {
                              let mirror = c.mirror();
-@@ -5665,6 +5956,7 @@ fn run_with_core(
+@@ -5694,6 +5988,7 @@ fn run_with_core(
          }
          reversing.set_auto(reverse_auto(&controller.borrow()));
          apply_reverse(ui, &mut reversing);

@@ -13,6 +13,35 @@ To release, add bullets under "Unreleased" and run
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.7.1 (2026-12-22)
+
+- The reverse view now appears when the unit starts, or is restarted, while the car is already in reverse. Before, it showed only after reverse was left and engaged again. *On the car* (a start in reverse, 22 December 2026); a restart in reverse takes the same path but was not logged separately.
+- Reverse camera driver included and on by default: the live camera picture under the guide lines, hidden whenever the camera gives no video or no new frame (never a frozen picture). `REVCAM=0` in `p2000-revcam.conf` on a stick switches it off. *Offline*: on the car the driver loads and follows reverse, but my car's camera gave no video, so the picture itself has not been seen.
+- `p2000-revcam.conf` from a stick plugged in while the unit runs is applied (once reverse is off) and kept for later starts without the stick. Before, it was read only from a stick that was in at power-on. *On the car* (picked up and kept); a changed setting taking effect is tested offline only.
+- After a CarPlay session that ends during reverse, CarPlay's video layer is no longer switched back on with a released picture. *Offline.*
+- Diagnostic dumps show the camera driver's settings and its "revcam-stick" lines. *Offline.*
+
+Known issues:
+
+- The live reverse camera picture has not been seen on a car yet (see above).
+- After pairing again, CarPlay can show the connecting spinner with no picture until Bluetooth or Wi-Fi is switched off and on at the phone. Cause not known yet.
+- Music starts a few seconds after the picture, by design.
+- The connecting spinner is not perfectly steady.
+- Siri and navigation prompts can sound rough at first.
+
+## 0.7.0 (2026-12-22)
+
+- Smaller system image: 52 MB instead of 80 MB. Parts nothing uses are left out (systemd, udev, unused GStreamer and PipeWire parts, programs and data), which leaves 32 MB free on the root volume for later features. Same programs and settings as 0.6.1. *On the car.*
+
+Known issues:
+
+- After pairing again, CarPlay can show the connecting spinner with no picture until Bluetooth or Wi-Fi is switched off and on at the phone. Cause not known yet.
+- Music starts a few seconds after the picture, by design.
+- The connecting spinner is not perfectly steady.
+- Siri and navigation prompts can sound rough at first.
+
 ## 0.6.1 (2026-12-21)
 
 - Pairing again after "Forget this car" on the phone: the unit no longer keeps calling a phone that has forgotten it, and resets its Bluetooth radio by itself if it is left busy. Recovering and pairing again worked on the car with a test build; the automatic radio reset is *offline*.

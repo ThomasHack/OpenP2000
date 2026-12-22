@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Thomas Hack <mail.thomas.hack+github@gmail.com>
 Date: Tue, 22 Dec 2026 00:13:37 +0100
-Subject: [PATCH] Desktop UI builds again: the three new button fields
+Subject: [PATCH 513/514] Desktop UI builds again: the three new button fields
 
 The small panel's phone page gave the rows an icon button; the desktop's
 row builder did not fill it in and no longer compiled. The P2000 UI is

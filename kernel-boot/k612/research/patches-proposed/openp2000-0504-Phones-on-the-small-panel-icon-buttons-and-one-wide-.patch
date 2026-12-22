@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Thomas Hack <mail.thomas.hack+github@gmail.com>
 Date: Mon, 21 Dec 2026 16:59:00 +0100
-Subject: [PATCH 120/123] Phones on the small panel: icon buttons and one wide
+Subject: [PATCH 504/514] Phones on the small panel: icon buttons and one wide
  Forget all
 
 Below 600x320 each phone has a bin and the CarPlay row an open icon in
@@ -51,7 +51,7 @@ index 00e04305..cbc094af 100644
  tile by knob and touch and uses the column's buttons (`compact-*.png`).
  
 diff --git a/native/crates/livi-ui/examples/openp2000_simulator.rs b/native/crates/livi-ui/examples/openp2000_simulator.rs
-index 12a333b4..5c34d4d6 100644
+index cae296a0..7d3f9f30 100644
 --- a/native/crates/livi-ui/examples/openp2000_simulator.rs
 +++ b/native/crates/livi-ui/examples/openp2000_simulator.rs
 @@ -1328,8 +1328,9 @@ impl Controller {

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Thomas Hack <mail.thomas.hack+github@gmail.com>
 Date: Mon, 21 Dec 2026 16:12:20 +0100
-Subject: [PATCH 118/123] Take the MCU listener's touch lines, and show the UI
+Subject: [PATCH 502/514] Take the MCU listener's touch lines, and show the UI
  in a window
 
 The P2000 UI reads {"signal":"touch",...} lines from the listener as
@@ -302,7 +302,7 @@ index 1d67a953..83861494 100644
  
  One page of three tiles, in the order of `AppWindow.home-tiles`: **CarPlay**
 diff --git a/native/crates/livi-ui/examples/openp2000_simulator.rs b/native/crates/livi-ui/examples/openp2000_simulator.rs
-index b35cb27d..78ca3817 100644
+index ba891021..5cff821f 100644
 --- a/native/crates/livi-ui/examples/openp2000_simulator.rs
 +++ b/native/crates/livi-ui/examples/openp2000_simulator.rs
 @@ -55,6 +55,9 @@ mod night_wire;
@@ -332,16 +332,16 @@ index b35cb27d..78ca3817 100644
  fn tap(ui: &AppWindow, name: &str) -> Result<(), String> {
      dispatch(ui, name, true)?;
      dispatch(ui, name, false)?;
-@@ -4535,6 +4548,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
-     let mut headlight_night = true;
+@@ -4536,6 +4549,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
      let mut telemetry = night_wire::TELEMETRY.to_string();
      let mut reverse_cfg = reverse::Config::default();
+     let mut reverse_camera: Option<PathBuf> = None;
 +    let mut touch_matrix = None;
 +    let mut exit_with_input = false;
      trace::init(
          std::env::var_os("OPENP2000_STARTUP_TRACE").is_some()
              || std::env::args().any(|a| a == "--startup-trace"),
-@@ -4607,12 +4622,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+@@ -4608,6 +4623,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                  let cm: u8 = args.next().ok_or("--radar-step-cm needs a value")?.parse()?;
                  reverse_cfg.radar.step_cm = cm.max(1);
              }
@@ -357,6 +357,7 @@ index b35cb27d..78ca3817 100644
              // Leave the camera area transparent (a camera on the video layer
              // under the UI); default opaque black.
              "--reverse-see-through" => reverse_cfg.see_through = true,
+@@ -4621,6 +4645,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
              // `--core`: write near-black pixels as they are; by default they
              // are kept off the UI layer's black colour key (`KEY_FLOOR`).
              "--keep-black" => keep_black = true,
@@ -366,16 +367,16 @@ index b35cb27d..78ca3817 100644
              // Tests: draw every frame as a whole, as the reference for what
              // the partial repaint of the same input must leave on the display.
              "--full-repaint" => full_repaint = true,
-@@ -4632,7 +4659,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+@@ -4640,7 +4667,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
              "--startup-trace" => {}
              "--help" => {
                  println!(
--                    "openp2000_simulator --width 1280 --height 480 --output DIR [--check] [--interactive [--partial-repaint]] [--core [--core-wait MS] [--keep-black] [--no-headlight-night] [--telemetry HOST:PORT]] [--steering-left-side 0|1] [--radar-front-first|--radar-rear-first] [--radar-order A,B,C,D] [--radar-larger-closer] [--radar-max N] [--radar-step-cm N] [--reverse-see-through] [--framebuffer /dev/fb0 | --raw-framebuffer FILE] [--startup-trace] | --bake-art DIR\nstdin JSON: {{\"key\":\"Right\",\"pressed\":true}}, {{\"snapshot\":\"home\"}}, {{\"advance_ms\":160}}, {{\"action\":\"home\"}}, {{\"action\":\"quit\"}}, {{\"signal\":\"reverse\",\"on\":true}}, {{\"signal\":\"steering\",\"side\":0,\"step\":10}}, {{\"signal\":\"radar\",\"d\":[0,0,0,0,6,6,0,0]}}"
-+                    "openp2000_simulator --width 1280 --height 480 --output DIR [--check] [--interactive [--partial-repaint]] [--core [--core-wait MS] [--keep-black] [--no-headlight-night] [--telemetry HOST:PORT] [--exit-with-input]] [--steering-left-side 0|1] [--radar-front-first|--radar-rear-first] [--radar-order A,B,C,D] [--radar-larger-closer] [--radar-max N] [--radar-step-cm N] [--reverse-see-through] [--touch-matrix A,B,C,D,E,F] [--framebuffer /dev/fb0 | --raw-framebuffer FILE] [--startup-trace] | --bake-art DIR\nstdin JSON: {{\"key\":\"Right\",\"pressed\":true}}, {{\"snapshot\":\"home\"}}, {{\"advance_ms\":160}}, {{\"action\":\"home\"}}, {{\"action\":\"quit\"}}, {{\"signal\":\"reverse\",\"on\":true}}, {{\"signal\":\"steering\",\"side\":0,\"step\":10}}, {{\"signal\":\"radar\",\"d\":[0,0,0,0,6,6,0,0]}}, {{\"signal\":\"touch\",\"pressed\":true,\"x\":32512,\"y\":32512}}, {{\"signal\":\"touch\",\"pressed\":false}}"
+-                    "openp2000_simulator --width 1280 --height 480 --output DIR [--check] [--interactive [--partial-repaint]] [--core [--core-wait MS] [--keep-black] [--no-headlight-night] [--telemetry HOST:PORT]] [--steering-left-side 0|1] [--radar-front-first|--radar-rear-first] [--radar-order A,B,C,D] [--radar-larger-closer] [--radar-max N] [--radar-step-cm N] [--reverse-see-through] [--reverse-camera FILE] [--framebuffer /dev/fb0 | --raw-framebuffer FILE] [--startup-trace] | --bake-art DIR\nstdin JSON: {{\"key\":\"Right\",\"pressed\":true}}, {{\"snapshot\":\"home\"}}, {{\"advance_ms\":160}}, {{\"action\":\"home\"}}, {{\"action\":\"quit\"}}, {{\"signal\":\"reverse\",\"on\":true}}, {{\"signal\":\"steering\",\"side\":0,\"step\":10}}, {{\"signal\":\"radar\",\"d\":[0,0,0,0,6,6,0,0]}}"
++                    "openp2000_simulator --width 1280 --height 480 --output DIR [--check] [--interactive [--partial-repaint]] [--core [--core-wait MS] [--keep-black] [--no-headlight-night] [--telemetry HOST:PORT] [--exit-with-input]] [--steering-left-side 0|1] [--radar-front-first|--radar-rear-first] [--radar-order A,B,C,D] [--radar-larger-closer] [--radar-max N] [--radar-step-cm N] [--reverse-see-through] [--reverse-camera FILE] [--touch-matrix A,B,C,D,E,F] [--framebuffer /dev/fb0 | --raw-framebuffer FILE] [--startup-trace] | --bake-art DIR\nstdin JSON: {{\"key\":\"Right\",\"pressed\":true}}, {{\"snapshot\":\"home\"}}, {{\"advance_ms\":160}}, {{\"action\":\"home\"}}, {{\"action\":\"quit\"}}, {{\"signal\":\"reverse\",\"on\":true}}, {{\"signal\":\"steering\",\"side\":0,\"step\":10}}, {{\"signal\":\"radar\",\"d\":[0,0,0,0,6,6,0,0]}}, {{\"signal\":\"touch\",\"pressed\":true,\"x\":32512,\"y\":32512}}, {{\"signal\":\"touch\",\"pressed\":false}}"
                  );
                  return Ok(());
              }
-@@ -4721,6 +4748,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+@@ -4729,6 +4756,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
      ui.set_stream_height(height as i32);
      setup_reverse(&ui, &reverse_cfg);
      let mut reversing = reverse::Reverse::new(reverse_cfg);
@@ -383,16 +384,16 @@ index b35cb27d..78ca3817 100644
      trace::mark("window size and plain properties");
      if checking {
          car_setting_test_files(&output)?;
-@@ -4912,6 +4940,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
-             hold,
+@@ -4921,6 +4949,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
              night,
              reverse: reversing,
+             camera: reverse::Camera::new(reverse_camera),
 +            touch,
 +            exit_with_input,
          };
          return run_with_core(&ui, &window, &controller, &output, size, with);
      }
-@@ -4971,6 +5001,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+@@ -4980,6 +5010,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                  if let Some(key) = command["key"].as_str() {
                      dispatch(&ui, key, command["pressed"].as_bool().unwrap_or(true))?;
                  }
@@ -402,25 +403,25 @@ index b35cb27d..78ca3817 100644
                  // The listener's reversing lines, as `--core` takes them;
                  // the automatic switch as the settings pages now have it.
                  if let Some(signal) = reverse::signal(&command) {
-@@ -5084,6 +5117,8 @@ struct CoreRun {
-     hold: core_link::Hold,
-     night: night::Night,
+@@ -5095,6 +5128,8 @@ struct CoreRun {
      reverse: reverse::Reverse,
+     /// `--reverse-camera`: the camera driver's flag.
+     camera: reverse::Camera,
 +    touch: touch::Touch,
 +    exit_with_input: bool,
  }
  
  /// The `--core` loop: key lines from stdin and core's state changes, one at
-@@ -5102,6 +5137,8 @@ fn run_with_core(
-         mut hold,
+@@ -5114,6 +5149,8 @@ fn run_with_core(
          mut night,
          reverse: mut reversing,
+         mut camera,
 +        mut touch,
 +        exit_with_input,
      } = with;
      use core_link::{Msg, Route};
      use livi_core_proto::input::Input;
-@@ -5269,6 +5306,7 @@ fn run_with_core(
+@@ -5298,6 +5335,7 @@ fn run_with_core(
              Msg::Cover => {}
              // The connecting overlay is stepped below, on every pass.
              Msg::Tick => {}
@@ -428,7 +429,7 @@ index b35cb27d..78ca3817 100644
              Msg::InputClosed => {
                  eprintln!("openp2000-ui: key input closed; running without keys");
                  continue;
-@@ -5310,9 +5348,13 @@ fn run_with_core(
+@@ -5339,9 +5377,13 @@ fn run_with_core(
                      night.heard(on);
                      continue;
                  }

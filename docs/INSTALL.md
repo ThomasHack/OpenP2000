@@ -103,7 +103,7 @@ checked about it.
 ## 1. Download and check the release
 
 Open the repository's **Releases** page on GitHub and pick a versioned
-release, for example `v0.6.1-alpha`. The release marked "latest build of
+release, for example `v0.7.0-alpha`. The release marked "latest build of
 main" is an untested build of the newest commit; install it only to test.
 
 Download these files from the release:
@@ -217,7 +217,7 @@ stick.
 - SSH is off by default; see [SSH.md](SSH.md).
 - Before you drive with it, read [Driving](SAFETY.md#driving). The reverse
   view and the parking sensor display are aids only, the live camera picture
-  is not confirmed, and the screen can fail at any time. Pair the phone and
+  is not confirmed on a car, and the screen can fail at any time. Pair the phone and
   change settings while parked.
 
 ## Updating to a newer release

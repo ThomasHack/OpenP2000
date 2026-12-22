@@ -1,13 +1,14 @@
 # The OpenP2000 fork of LIVI as patches
 
-`openp2000-0001` to `openp2000-0116` are the whole OpenP2000 fork of LIVI
+`openp2000-0001` to `openp2000-0117` are the whole OpenP2000 fork of LIVI
 (https://github.com/f-io/LIVI, by Lasse Heitgres and the LIVI authors, GPL-3.0-or-later)
-as one hundred and sixteen topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
-`git format-patch --zero-commit --no-signature 6f08c8c8` from the fork branch `openp2000/fix2` (`openp2000/rc` plus patches 0105 to 0116); do not edit
+as one hundred and seventeen topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
+`git format-patch --zero-commit --no-signature 6f08c8c8` from the fork branch `openp2000/fix2` (`openp2000/rc` plus patches 0105 to 0116; 0117 from `openp2000/revcam1`, test build only, see below); do not edit
 them by hand.
 
-`openp2000-0117` to `openp2000-0123` are this repository's own commits for the Porsche PCM 3.0
-(LIVI branch `pcm30`), written with `git format-patch -7 --start-number 117 --zero-commit --no-signature`.
+`openp2000-0501` and up are this repository's own commits for the Porsche PCM 3.0
+(LIVI branch `pcm30-sync-0.7.1`), written with `git format-patch --start-number 501 --zero-commit --no-signature`
+from upstream's last patch. The gap keeps them behind upstream's next patches.
 
 ```bash
 git clone https://github.com/f-io/LIVI && cd LIVI && git checkout 6f08c8c8
@@ -132,22 +133,23 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0114 | Core logs whether forgetting a phone removed its bond. Tested offline |
 | 0115 | The helper logs why it drops a Bluetooth link (the reason of each disconnect). Tested offline |
 | 0116 | Settings > Phones puts Forget on each phone's row (Forget all phones stays). Tested in the simulator; not yet on the car |
-| 0117 | The P2000 UI builds on a Mac without GStreamer |
-| 0118 | The UI takes the MCU listener's touch lines; `openp2000_window` shows it in a window |
-| 0119 | Layouts for 400x240 |
-| 0120 | Phones at 400x240: icon buttons, one wide Forget all |
-| 0121 | Touch calibration |
-| 0122 | The car settings are hidden when the image has no default file |
-| 0123 | `openp2000_window --mcu`: the simulated MCU in between |
-| 0124 | A picture larger than the panel is scaled down by the video layer |
-| 0125 | Android phones get 30 s from the Bluetooth link to the session; `LIVI_BT_EXTERNAL=1`: the helper leaves bluetoothd alone |
-| 0126 | P2000 defaults for the PCM 3.0: 800x480 at 30 pictures/s, touch, wireless Android Auto on |
-| 0127 | Settings: Wireless Android Auto, kept across a power-off |
-| 0128 | Touches on the phone's picture go to the phone |
-| 0129 | The desktop UI builds again (three fields of 0120 were missing there) |
-| 0130 | The reverse view draws no parking sensors unless `--parking-sensors` is given |
+| 0117 | Reverse view: `--reverse-camera FILE` makes the camera area see-through only while the camera driver's `showing` file reads 1 (`../revcam-build-20261222.md`). Only on the local test branch `test/revcam1` (fork branch `openp2000/revcam1`); unit test only, not on the car |
+| 0501 | The P2000 UI builds on a Mac without GStreamer |
+| 0502 | The UI takes the MCU listener's touch lines; `openp2000_window` shows it in a window |
+| 0503 | Layouts for 400x240 |
+| 0504 | Phones at 400x240: icon buttons, one wide Forget all |
+| 0505 | Touch calibration |
+| 0506 | The car settings are hidden when the image has no default file |
+| 0507 | `openp2000_window --mcu`: the simulated MCU in between |
+| 0508 | A picture larger than the panel is scaled down by the video layer |
+| 0509 | Android phones get 30 s from the Bluetooth link to the session; `LIVI_BT_EXTERNAL=1`: the helper leaves bluetoothd alone |
+| 0510 | P2000 defaults for the PCM 3.0: 800x480 at 30 pictures/s, touch, wireless Android Auto on |
+| 0511 | Settings: Wireless Android Auto, kept across a power-off |
+| 0512 | Touches on the phone's picture go to the phone |
+| 0513 | The desktop UI builds again (three fields of 0504 were missing there) |
+| 0514 | The reverse view draws no parking sensors unless `--parking-sensors` is given |
 
-0117 to 0130 are tested in the simulator and with unit tests only, not on a unit.
+0501 to 0514 are tested in the simulator and with unit tests only, not on a unit.
 
 Patches 0001 through 0016 correspond to the fork branch `openp2000/main-pr` (2026-12-16): the branches named above with the author address of 0009 and 0010 set to the GitHub noreply address; same tree (`c5396452`).
 

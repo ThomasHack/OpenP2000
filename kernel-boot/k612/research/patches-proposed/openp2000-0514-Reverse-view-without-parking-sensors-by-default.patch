@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Thomas Hack <mail.thomas.hack+github@gmail.com>
 Date: Tue, 22 Dec 2026 08:43:09 +0100
-Subject: [PATCH] Reverse view without parking sensors by default
+Subject: [PATCH 514/514] Reverse view without parking sensors by default
 
 The PCM 3.0's MCU reads no parking sensors but reports "nothing near"
 while reversing, which looked like a free path. Radar lines are ignored,
@@ -22,10 +22,10 @@ Signed-off-by: Thomas Hack <mail.thomas.hack+github@gmail.com>
  4 files changed, 81 insertions(+), 8 deletions(-)
 
 diff --git a/native/crates/livi-ui/examples/openp2000/reverse.rs b/native/crates/livi-ui/examples/openp2000/reverse.rs
-index b1d0a897..d17df2e7 100644
+index a492a774..fe94733a 100644
 --- a/native/crates/livi-ui/examples/openp2000/reverse.rs
 +++ b/native/crates/livi-ui/examples/openp2000/reverse.rs
-@@ -212,6 +212,10 @@ pub struct Config {
+@@ -217,6 +217,10 @@ pub struct Config {
      /// The MCU's steering `side` that means the wheel is turned left
      /// (default 0, seen on the unit).
      pub left_side: u8,
@@ -36,7 +36,7 @@ index b1d0a897..d17df2e7 100644
      /// The radar bytes' meaning.
      pub radar: RadarMap,
      /// The camera area is left transparent, for an analogue camera shown on
-@@ -224,6 +228,7 @@ impl Default for Config {
+@@ -229,6 +233,7 @@ impl Default for Config {
      fn default() -> Self {
          Self {
              left_side: 0,
@@ -44,7 +44,7 @@ index b1d0a897..d17df2e7 100644
              radar: RadarMap::default(),
              see_through: false,
          }
-@@ -347,7 +352,8 @@ impl Reverse {
+@@ -397,7 +402,8 @@ impl Reverse {
                  let step = i32::from(step.min(STEER_STEPS));
                  self.steer = if side == self.cfg.left_side { step } else { -step };
              }
@@ -54,7 +54,7 @@ index b1d0a897..d17df2e7 100644
          }
      }
  
-@@ -386,6 +392,9 @@ impl Reverse {
+@@ -436,6 +442,9 @@ impl Reverse {
              out.guides = Some(guides(self.steer));
              self.told_steer = Some(self.steer);
          }
@@ -64,7 +64,7 @@ index b1d0a897..d17df2e7 100644
          let zones = self.cfg.radar.zones(&self.raw);
          if self.told_levels != Some(zones.levels()) {
              out.zones = Some(zone_shapes(&zones.levels()));
-@@ -883,8 +892,22 @@ mod tests {
+@@ -968,8 +977,22 @@ mod tests {
      }
  
      #[test]
@@ -123,7 +123,7 @@ index bc8142c1..f459be17 100644
  zones red and draws two bars; steering changes the path and the frame, a
  repeat draws nothing; front values light only front zones and draw no
 diff --git a/native/crates/livi-ui/examples/openp2000_simulator.rs b/native/crates/livi-ui/examples/openp2000_simulator.rs
-index ffbbde60..61d6b218 100644
+index 844dea0f..4aeba82e 100644
 --- a/native/crates/livi-ui/examples/openp2000_simulator.rs
 +++ b/native/crates/livi-ui/examples/openp2000_simulator.rs
 @@ -2458,6 +2458,7 @@ fn apply_reverse(ui: &AppWindow, reverse: &mut reverse::Reverse) -> bool {
@@ -197,7 +197,7 @@ index ffbbde60..61d6b218 100644
      reverse_auto_checks(ui, c, &mut capture, &last)?;
      tap(ui, "Home")?;
      setup_checks(ui, c, &mut capture, &last)?;
-@@ -5196,6 +5232,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+@@ -5197,6 +5233,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                      _ => return Err("--steering-left-side needs 0 or 1".into()),
                  }
              }

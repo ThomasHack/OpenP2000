@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Thomas Hack <mail.thomas.hack+github@gmail.com>
 Date: Mon, 21 Dec 2026 16:53:09 +0100
-Subject: [PATCH 119/123] Give the P2000 UI layouts for the PCM 3.0's 400x240
+Subject: [PATCH 503/514] Give the P2000 UI layouts for the PCM 3.0's 400x240
 
 At 400x240 the wide layout lost content: the settings' fourth row, the
 volume slider, half of the equalizer and the buttons of a pairing request
@@ -118,7 +118,7 @@ index 83861494..00e04305 100644
  
  On the P2000 (`p2000-mcu-ready` installed, or `OPENP2000_PROFILE=p2000`) the
 diff --git a/native/crates/livi-ui/examples/openp2000_simulator.rs b/native/crates/livi-ui/examples/openp2000_simulator.rs
-index 78ca3817..12a333b4 100644
+index 5cff821f..cae296a0 100644
 --- a/native/crates/livi-ui/examples/openp2000_simulator.rs
 +++ b/native/crates/livi-ui/examples/openp2000_simulator.rs
 @@ -26,8 +26,8 @@ use serde_json::{Value, json};
@@ -565,7 +565,7 @@ index 78ca3817..12a333b4 100644
      // Not an image: the placeholder.
      feed(now(Some("AAAA"), "Next album"));
      assert!(!ui.get_has_artwork());
-@@ -4730,6 +4927,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+@@ -4738,6 +4935,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
          }
      }
      window.set_size(PhysicalSize::new(width, height));

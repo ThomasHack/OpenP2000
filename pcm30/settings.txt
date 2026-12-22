@@ -191,7 +191,7 @@ SPLASH=/k612/branding/local/splash.oms
 === kernel-boot/k612/install/build.sh
 # fingerprint of our kernel: changes with every kernel or start script change
 --- upstream
-BASE=48c7897d76f05f073d4c72a9382576ad2676081c46a4e28d0c24bb63ccca33af
+BASE=7bcdea905764351ff48fa589cc6c01f3799861b700e4f075813349855919feec
 --- ours
 BASE=8275c5fc6cc8dce6ec6b410f654bbfdf51c34d85f0cd20a6d64ca77b789f1992
 --- end
@@ -355,12 +355,12 @@ ExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=sap,midi
 --- upstream
 step nand-root "NAND root (trim, modules, carry files, MCU_READY=1 STATE_FLASH=1 DSP_EQ=1, check-inside)"
 --- ours
-step nand-root "NAND root (trim, modules, carry files, MCU_READY=1 CAR_SETTINGS=0 DSP_EQ=0 STATE_FLASH=1, check-inside)"
+step nand-root "NAND root (trim, modules, carry files, MCU_READY=1 CAR_SETTINGS=0 DSP_EQ=1 STATE_FLASH=1, check-inside)"
 --- end
 --- upstream
 	MCU_READY=1 STATE_FLASH=1 DSP_EQ=1 CHECK_INSIDE=1 OPENP2000_BINS="$LA/openp2000-app" \
 --- ours
-	MCU_READY=1 CAR_SETTINGS=0 DSP_EQ=0 STATE_FLASH=1 CHECK_INSIDE=1 OPENP2000_BINS="$LA/openp2000-app" \
+	MCU_READY=1 CAR_SETTINGS=0 DSP_EQ=1 STATE_FLASH=1 CHECK_INSIDE=1 OPENP2000_BINS="$LA/openp2000-app" \
 --- end
 --- upstream
 	echo "image flags         MCU_READY=1 STATE_FLASH=1 DSP_EQ=1; no access point passphrase (made on each unit);"
@@ -368,5 +368,81 @@ step nand-root "NAND root (trim, modules, carry files, MCU_READY=1 CAR_SETTINGS=
 	echo "unit                P2000 in a Porsche PCM 3.0, 400x240"
 	echo "local pictures      splash.oms $(sha "$LOCAL/splash.oms" | cut -c1-16), carplay.png $(sha "$LOCAL/carplay.png" | cut -c1-16), android-auto.png $(sha "$LOCAL/android-auto.png" | cut -c1-16)"
 	echo "                    third-party trademarks: DO NOT PUBLISH THIS IMAGE"
-	echo "image flags         MCU_READY=1 CAR_SETTINGS=0 DSP_EQ=0 STATE_FLASH=1; no access point passphrase (made on each unit);"
+	echo "image flags         MCU_READY=1 CAR_SETTINGS=0 DSP_EQ=1 STATE_FLASH=1; no access point passphrase (made on each unit);"
+--- end
+
+=== kernel-boot/k612/install/p2000-autostart
+# screen: size of the interface, touch calibration (the same as in initramfs/p2000-autostart)
+--- upstream
+		exec "$UI_BIN" --width 1280 --height 480 \
+--- ours
+		OPENP2000_TOUCH_FILE=$ROOT/var/lib/openp2000/touch.conf \
+		OPENP2000_TOUCH_CALIBRATE=$touch_calibrate \
+		exec "$UI_BIN" --width 400 --height 240 \
+--- end
+# screen: the camera picture fills it, there is no sensor panel beside it
+--- upstream
+#   REVCAM_OUT=848,480,0,0 picture width,height,x,y on the panel (the UI's camera area)
+--- ours
+#   REVCAM_OUT=400,240,0,0 picture width,height,x,y on the panel (the UI's camera area)
+--- end
+--- upstream
+REVCAM_STATUS_MS=200 REVCAM_OUT=848,480,0,0 REVCAM_CAMERA=ntsc REVCAM_UI=1
+--- ours
+REVCAM_STATUS_MS=200 REVCAM_OUT=400,240,0,0 REVCAM_CAMERA=ntsc REVCAM_UI=1
+--- end
+--- upstream
+# out_ok W,H,X,Y: a rectangle on the 1280x480 panel, at least 16x16
+--- ours
+# out_ok W,H,X,Y: a rectangle on the 400x240 panel, at least 16x16
+--- end
+--- upstream
+	[ $# -eq 4 ] && num_in "$1" 16 1280 && num_in "$2" 16 480 && num_in "$3" 0 1264 && num_in "$4" 0 464 &&
+		[ $(($1 + $3)) -le 1280 ] && [ $(($2 + $4)) -le 480 ]
+--- ours
+	[ $# -eq 4 ] && num_in "$1" 16 400 && num_in "$2" 16 240 && num_in "$3" 0 384 && num_in "$4" 0 224 &&
+		[ $(($1 + $3)) -le 400 ] && [ $(($2 + $4)) -le 240 ]
+--- end
+
+=== kernel-boot/k612/install/autostart-test.sh
+# checks for the camera picture's size
+--- upstream
+D="mode=2 layer=3 prio=1 hide_video2=1 frame_timeout_ms=250 status_ms=200 out_w=848 out_h=480 out_x=0 out_y=0 cam_mode=ntsc"
+--- ours
+D="mode=2 layer=3 prio=1 hide_video2=1 frame_timeout_ms=250 status_ms=200 out_w=400 out_h=240 out_x=0 out_y=0 cam_mode=ntsc"
+--- end
+--- upstream
+fresh; printf '# test\r\nREVCAM_PRIO=0\r\nREVCAM_LAYER=5\nREVCAM_OUT=1280,480,0,0\nREVCAM_TIMEOUT_MS=abc\nREVCAM_FOO=1\nREVCAM_CAMERA=pal\nnot a pair\nREVCAM_OUT=1280,480,10,0\n' > "$U/mnt/p2000-revcam.conf"
+--- ours
+fresh; printf '# test\r\nREVCAM_PRIO=0\r\nREVCAM_LAYER=5\nREVCAM_OUT=320,200,40,20\nREVCAM_TIMEOUT_MS=abc\nREVCAM_FOO=1\nREVCAM_CAMERA=pal\nnot a pair\nREVCAM_OUT=400,240,10,0\n' > "$U/mnt/p2000-revcam.conf"
+--- end
+--- upstream
+E="mode=2 layer=3 prio=0 hide_video2=1 frame_timeout_ms=250 status_ms=200 out_w=1280 out_h=480 out_x=0 out_y=0 cam_mode=pal"
+--- ours
+E="mode=2 layer=3 prio=0 hide_video2=1 frame_timeout_ms=250 status_ms=200 out_w=320 out_h=200 out_x=40 out_y=20 cam_mode=pal"
+--- end
+--- upstream
+P="mode=2 layer=3 prio=1 hide_video2=1 frame_timeout_ms=250 status_ms=200 out_w=848 out_h=480 out_x=0 out_y=0 cam_mode=pal"
+--- ours
+P="mode=2 layer=3 prio=1 hide_video2=1 frame_timeout_ms=250 status_ms=200 out_w=400 out_h=240 out_x=0 out_y=0 cam_mode=pal"
+--- end
+
+=== kernel-boot/k612/src/revcam/ark-revcam.c
+# screen: the camera picture fills it
+--- upstream
+/* The camera area of the UI's reverse view (ui/reverse.slint: 1280 - 432 px sensor panel). */
+static int out_x, out_y, out_w = 848, out_h = 480;
+--- ours
+/* The camera area of the UI's reverse view (ui/reverse.slint: the whole 400x240 panel). */
+static int out_x, out_y, out_w = 400, out_h = 240;
+--- end
+--- upstream
+MODULE_PARM_DESC(out_w, "picture width on the panel (default 848: the camera area of the UI's reverse view; 1280 full screen as stock)");
+--- ours
+MODULE_PARM_DESC(out_w, "picture width on the panel (default 400, full screen as stock)");
+--- end
+--- upstream
+	    out_x < 0 || out_y < 0 || out_x + out_w > 1280 || out_y + out_h > 480 || frame_timeout_ms < 60)
+--- ours
+	    out_x < 0 || out_y < 0 || out_x + out_w > 400 || out_y + out_h > 240 || frame_timeout_ms < 60)
 --- end

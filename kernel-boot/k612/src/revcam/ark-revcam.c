@@ -129,13 +129,13 @@ static int status_ms = 200;
 module_param(status_ms, int, 0444);
 MODULE_PARM_DESC(status_ms, "decoder status poll while capturing; status bit 4 (no video) hides the picture (default 200, 0 off)");
 
-/* The camera area of the UI's reverse view (ui/reverse.slint: 1280 - 432 px sensor panel). */
-static int out_x, out_y, out_w = 848, out_h = 480;
+/* The camera area of the UI's reverse view (ui/reverse.slint: the whole 400x240 panel). */
+static int out_x, out_y, out_w = 400, out_h = 240;
 module_param(out_x, int, 0444);
 module_param(out_y, int, 0444);
 module_param(out_w, int, 0444);
 module_param(out_h, int, 0444);
-MODULE_PARM_DESC(out_w, "picture width on the panel (default 848: the camera area of the UI's reverse view; 1280 full screen as stock)");
+MODULE_PARM_DESC(out_w, "picture width on the panel (default 400, full screen as stock)");
 
 /* ---- hardware ---------------------------------------------------------- */
 
@@ -1290,7 +1290,7 @@ static int revcam_probe(struct platform_device *pdev)
 	int i, ret;
 
 	if (mode < 0 || mode > 2 || (layer != 3 && layer != 4) || out_w < 16 || out_h < 16 ||
-	    out_x < 0 || out_y < 0 || out_x + out_w > 1280 || out_y + out_h > 480 || frame_timeout_ms < 60)
+	    out_x < 0 || out_y < 0 || out_x + out_w > 400 || out_y + out_h > 240 || frame_timeout_ms < 60)
 		return -EINVAL;
 	rc = devm_kzalloc(dev, sizeof(*rc), GFP_KERNEL);
 	if (!rc)

@@ -29,8 +29,9 @@
 # They are tagged with the names the build scripts use (p2000-k419:0.3, mrlivi-builder:0.1, ...),
 # replacing local images of those names.
 #
-# This fork builds for one unit only, the P2000 in a Porsche PCM 3.0. The image sends only the
-# MCU's ready command (MCU_READY=1 CAR_SETTINGS=0 DSP_EQ=0). The pictures in
+# This fork builds for one unit only, the P2000 in a Porsche PCM 3.0. The image sends the MCU
+# its ready command at the start and the equalizer when it is changed on the screen or in the
+# web interface, nothing else (MCU_READY=1 CAR_SETTINGS=0 DSP_EQ=1). The pictures in
 # kernel-boot/k612/branding/local/ (ignored by Git) go into it: splash.oms, carplay.png and
 # android-auto.png. They are other companies' trademarks: NEVER PUBLISH AN IMAGE.
 # release/out/listen-only/ is for a start from RAM: its kernel cannot send to the MCU.
@@ -357,13 +358,13 @@ cmp -s "$B/rootfs/packages.txt" "$WORK/root-pass1/packages.txt" || die "the two 
 echo "   stick root $(size "$ROOT") bytes $(sha "$ROOT")"
 
 # ---------------------------------------------------------------------------- NAND root
-step nand-root "NAND root (trim, modules, carry files, MCU_READY=1 STATE_FLASH=1 DSP_EQ=1, check-inside)"
+step nand-root "NAND root (trim, modules, carry files, MCU_READY=1 CAR_SETTINGS=0 DSP_EQ=1 STATE_FLASH=1, check-inside)"
 NO=$WORK/rootfs-nand
 run nand-root env -u AP_PASSPHRASE_FILE -u OTA_PUBKEY -u OTA_VERSION -u STOCK_ZIP -u SETTINGS -u UPDATE_REMOVED \
 	OUT="$NO" SRC_SQSH="$ROOT" SRC_SHA256="$(sha "$ROOT")" \
 	KMOD_SQSH="$B/install/p2000-modules.sqsh" KMOD_TAR="$B/install/nand/p2000-kmod-nand.tar" \
 	DROPBEAR="$DROPBEAR" CARRY_FILES=1 AP_PASSPHRASE_FILE=none GST_REGISTRY="$GSTREG" \
-	MCU_READY=1 STATE_FLASH=1 DSP_EQ=1 CHECK_INSIDE=1 OPENP2000_BINS="$LA/openp2000-app" \
+	MCU_READY=1 CAR_SETTINGS=0 DSP_EQ=1 STATE_FLASH=1 CHECK_INSIDE=1 OPENP2000_BINS="$LA/openp2000-app" \
 	OPENP2000_VERSION="$FULL" OPENP2000_BUILD_SHA="$COMMIT" sh "$K/rootfs-nand/build.sh"
 # check-inside compared the image's LIVI binaries with this build's (OPENP2000_BINS above)
 [ "$(grep -c 'equals the local build' "$NO/check-inside.txt")" = 4 ] || die "check-inside did not find this build's 4 LIVI binaries in the NAND root"
@@ -404,7 +405,10 @@ fw() { echo "$(sha "$B/dl/$1")  $1"; }
 	echo "commit              $COMMIT ($SOURCE_URL)"
 	echo "commit date         $(git -C "$REPO" log -1 --format=%cI "$COMMIT") (SOURCE_DATE_EPOCH $EPOCH)"
 	echo "built by            release/build-release.sh"
-	echo "image flags         MCU_READY=1 STATE_FLASH=1 DSP_EQ=1; no access point passphrase (made on each unit);"
+	echo "unit                P2000 in a Porsche PCM 3.0, 400x240"
+	echo "local pictures      splash.oms $(sha "$LOCAL/splash.oms" | cut -c1-16), carplay.png $(sha "$LOCAL/carplay.png" | cut -c1-16), android-auto.png $(sha "$LOCAL/android-auto.png" | cut -c1-16)"
+	echo "                    third-party trademarks: DO NOT PUBLISH THIS IMAGE"
+	echo "image flags         MCU_READY=1 CAR_SETTINGS=0 DSP_EQ=1 STATE_FLASH=1; no access point passphrase (made on each unit);"
 	echo "                    GStreamer registry (GST_REGISTRY=$GSTREG): $(sed -n 's/^gst registry  *//p' "$NO/build-info.txt" | head -n 1)"
 	echo "                    wired CarPlay on (LIVI_CP_WIRED=1, release/check-wired.sh)"
 	echo "                    core url-video: $CORE_URL_VIDEO"

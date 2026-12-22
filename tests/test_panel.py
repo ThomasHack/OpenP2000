@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Thomas Hack
 """Panel values of the device trees, checked on the preprocessed source."""
 
 import re

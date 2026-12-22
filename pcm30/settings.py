@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Thomas Hack
 """The Porsche PCM 3.0's values in files that otherwise belong to upstream.
 
   settings.py check   every value of settings.txt is in place (exit 1 if not)

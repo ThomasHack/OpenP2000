@@ -238,6 +238,8 @@ int ark168vin_set_display(int layer, unsigned int cmd, void *arg);
 int ark168vin_set_scal(int layer, int src_w, int src_h, int out_w, int out_h);
 /* -1 while the LCD driver has not started (its register base is still NULL) */
 int ark_disp_set_layer_en(int layer_id, int enable);
+/* k612 patch 0021: a video layer's owner still has a picture (dmabuf) on it */
+bool ark1668_lcdfb_video_held(int layer);
 #define VIN_SHOW_WINDOW		_IO('O', 55)
 #define VIN_HIDE_WINDOW		_IO('O', 56)
 #define VIN_SET_WINDOW_POS	_IO('O', 57)
@@ -291,7 +293,7 @@ struct revcam {
 	bool prio_set;			/* LCDC 0x60 swapped by us; prio0_saved restores it */
 	u32 prio0_saved;
 	unsigned long last_shown;	/* jiffies of the last frame put on the layer */
-	unsigned long n_shows, n_hides, n_lost_timeout, n_lost_decoder, n_v2_rehide;
+	unsigned long n_shows, n_hides, n_lost_timeout, n_lost_decoder, n_v2_rehide, n_v2_left;
 	struct timer_list watch_timer;	/* frozen-frame watchdog */
 	struct delayed_work status_work;/* decoder status poll */
 	int dec_status;			/* last status register value, -errno */
@@ -588,9 +590,19 @@ static void display_restore(struct revcam *rc, const char *why)
 {
 	layer_hide(rc, why);
 	if (rc->v2_hidden) {
-		ark168vin_set_display(4, VIN_SHOW_WINDOW, NULL);
+		/*
+		 * Only if CarPlay still has a picture there: a session that ended
+		 * during reverse gave the layer up and its last buffer was released
+		 * (patch 0010); the next session shows the layer itself.
+		 */
+		if (ark1668_lcdfb_video_held(4)) {
+			ark168vin_set_display(4, VIN_SHOW_WINDOW, NULL);
+			dev_info(rc->dev, "VIDEO2 (CarPlay) shown again\n");
+		} else {
+			rc->n_v2_left++;
+			dev_info(rc->dev, "VIDEO2 left hidden: CarPlay gave its layer up during reverse\n");
+		}
 		rc->v2_hidden = false;
-		dev_info(rc->dev, "VIDEO2 (CarPlay) shown again\n");
 	}
 	rc->busy = false;
 }
@@ -1135,11 +1147,11 @@ static ssize_t status_show(struct device *dev, struct device_attribute *a, char 
 		       rc->n_dein_err, rc->n_dein_skip, rc->n_restart, rc->last_frame, rc->last_field);
 	n += sysfs_emit_at(buf, n, "display layer %d prio %d hide_video2 %d out %dx%d at %d,%d: lcd %d no-video %d busy %d "
 			   "video2-hidden %d order-swapped %d shown %lu hidden %lu lost (no frame) %lu lost (decoder) %lu "
-			   "video2 re-hidden %lu\n"
+			   "video2 re-hidden %lu video2 left hidden %lu\n"
 			   "decoder status %02x (%s) read errors %lu\n",
 			   layer, prio, hide_video2, out_w, out_h, out_x, out_y, rc->lcd_ok, rc->no_video, rc->busy,
 			   rc->v2_hidden, rc->prio_set, rc->n_shows, rc->n_hides, rc->n_lost_timeout,
-			   rc->n_lost_decoder, rc->n_v2_rehide, rc->dec_status < 0 ? 0 : rc->dec_status,
+			   rc->n_lost_decoder, rc->n_v2_rehide, rc->n_v2_left, rc->dec_status < 0 ? 0 : rc->dec_status,
 			   rc->dec_status < 0 ? "no answer" : rc->dec_status & 0x10 ? "no video" : "video",
 			   rc->n_status_err);
 	return n + sysfs_emit_at(buf, n, "%s", rc->report);

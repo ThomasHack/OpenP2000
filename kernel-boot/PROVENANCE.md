@@ -87,8 +87,9 @@ was taken from another source.
 
 | Patch | Changes | Origin |
 | --- | --- | --- |
-| `0001-ark1668-lcdfb-linux-6.12.patch` | The 4.19 tree's LCD controller driver `drivers/video/fbdev/arkmicro/ark1668_lcdfb.c`, `ark1668_lcdc_funcs.c`, `ark1668_lcdc.h` (author "Sim", "Licensed under GPLv2 or later") | Port to the 6.12 interfaces, as a patch. The driver's files are not stored here: the build reads them from the 4.19 tree at the pinned commit, applies `k419/patches/0002`-`0004`, then this patch and `0010`. The originals keep their notices |
+| `0001-ark1668-lcdfb-linux-6.12.patch` | The 4.19 tree's LCD controller driver `drivers/video/fbdev/arkmicro/ark1668_lcdfb.c`, `ark1668_lcdc_funcs.c`, `ark1668_lcdc.h` (author "Sim", "Licensed under GPLv2 or later") | Port to the 6.12 interfaces, as a patch. The driver's files are not stored here: the build reads them from the 4.19 tree at the pinned commit, applies `k419/patches/0002`-`0004`, then this patch, `0010` and `0021`. The originals keep their notices |
 | `0010-ark1668-lcdfb-dmabuf-import.patch` | The same driver and `ark_lcdc_common.h` | New feature (dma-buf import), written new |
+| `0021-ark1668-lcdfb-video-layer-held.patch` | The same driver (`ark1668_lcdc_funcs.c`) | One exported query for the reverse camera driver, written new |
 | `0002-amba-pl011-p2000-rx-only.patch`, `install-mcu-tx-gate.patch` | `drivers/tty/serial/amba-pl011.c` (ARM Ltd, Deep Blue Solutions, and others) | Written new |
 | `0003-media-hantro-ark1668-g1-h264.patch` | `drivers/media/platform/verisilicon/` (Hantro driver), new file `ark1668_vdec_hw.c` | Written new. The clock gate bits and the register-write order follow `hx170dec.c` and the device tree of the 4.19 tree |
 | `0004-serial-imx-ark1668-uart.patch`, `0012-serial-imx-ark1668-rx-dma-and-rx-trigger.patch` | `drivers/tty/serial/imx.c`, `Kconfig` | Written new. Divider and FIFO values are those the 4.19 tree's `ark_hsuart.c` programs and the stock kernel was observed to use |

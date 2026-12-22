@@ -224,9 +224,15 @@ mcu_ready_collect() {
 # ---- reverse camera (src/revcam; research/revcam-build-20261222.md) -------------------
 # The driver (group revcam of the modules: i2c-algo-bit, i2c-gpio, ark-revcam) is loaded
 # in the background right after the UI's start, with the settings of the first existing of
-# the stick's p2000-revcam.conf and the root's /etc/openp2000/revcam.conf (never merged;
-# neither: the defaults below). KEY=value lines, '#' comments, CR tolerated; each key's value
-# is checked, anything else is reported and ignored, a bad value keeps the default:
+# the stick's p2000-revcam.conf (a stick in the unit at power-on), the copy kept from the last
+# stick that had one (/var/lib/openp2000/revcam.conf, in the flash state) and the root's
+# /etc/openp2000/revcam.conf (never merged; none: the defaults below). A stick plugged in
+# while the unit runs is not seen by the start (car log 2026-12-22 run33: the stick came at
+# 53 s, the start read "no revcam.conf"); init hands its file to "p2000-autostart
+# revcam-stick FILE" (diag.sh), which keeps it for the next starts and loads the driver again
+# with it once reverse is off (revcam_stick below). KEY=value lines, '#' comments, CR
+# tolerated; each key's value is checked, anything else is reported and ignored, a bad value
+# keeps the default; a file with no settings means the defaults:
 #   REVCAM=1            0: nothing is loaded (the UI's reverse view as before), 1: on
 #   REVCAM_MODE=2       ark-revcam mode: 0 read-only probe, 1 capture to RAM, 2 display
 #   REVCAM_LAYER=3      3 VIDEO1, 4 VIDEO2 (stock's; refused while CarPlay shows on it)
@@ -239,15 +245,25 @@ mcu_ready_collect() {
 #   REVCAM_UI=1         the UI opens its camera area while the driver shows a picture
 #                       (--reverse-camera; only with REVCAM=1 and mode 2)
 # Its status line ("revcam loaded (...)", "off ..." or "failed ...") is written when the
-# load has finished, at the latest before "done". Nothing here touches the MCU or NAND.
+# load has finished, at the latest before "done". Nothing here touches the MCU; the only
+# write is the kept copy in the root's /var/lib/openp2000 (the flash state copies it back).
 REVCAM_STICK_CONF=p2000-revcam.conf	# in $STICK
+REVCAM_KEPT_CONF=var/lib/openp2000/revcam.conf	# in $ROOT (nand-root.sh NAND_STATE_COPY)
 REVCAM_ROOT_CONF=etc/openp2000/revcam.conf	# in $ROOT
 REVCAM_SHOWING=/sys/devices/platform/p2000-revcam/showing
+REVCAM_STATUS=/sys/devices/platform/p2000-revcam/status
 REVCAM_RC=/run/p2000-autostart.revcam-rc
+# the parameters the loaded driver got (written at each load; revcam_stick compares)
+REVCAM_ARGS=/run/p2000-revcam.args
+# revcam_stick: how long it waits for reverse to end before it loads the driver again
+REVCAM_STICK_WAIT_S=${REVCAM_STICK_WAIT_S:-600}
 REVCAM=1 REVCAM_MODE=2 REVCAM_LAYER=3 REVCAM_PRIO=1 REVCAM_HIDE_VIDEO2=1 REVCAM_TIMEOUT_MS=250
 REVCAM_STATUS_MS=200 REVCAM_OUT=848,480,0,0 REVCAM_CAMERA=ntsc REVCAM_UI=1
 revcam_src=defaults revcam_pid=
 revcam_insmod() { insmod "$@"; }
+revcam_rmmod() { rmmod ark_revcam; }
+# the driver sees reverse now (its status line "... reverse 1 ...")
+revcam_reversing() { s_=; { read -r s_ < "$REVCAM_STATUS"; } 2>/dev/null; case " $s_ " in *" reverse 1 "*) return 0 ;; esac; return 1; }
 # num_in V MIN MAX: V a whole number (at most 5 digits) in MIN..MAX
 num_in() {
 	case $1 in '' | *[!0-9]*) return 1 ;; esac
@@ -260,12 +276,18 @@ out_ok() {
 	[ $# -eq 4 ] && num_in "$1" 16 1280 && num_in "$2" 16 480 && num_in "$3" 0 1264 && num_in "$4" 0 464 &&
 		[ $(($1 + $3)) -le 1280 ] && [ $(($2 + $4)) -le 480 ]
 }
+# revcam_conf [FILE]: the settings from FILE, else from the first of the three places
 revcam_conf() {
 	revcam_src=defaults
-	for f in "$STICK/$REVCAM_STICK_CONF" "$ROOT/$REVCAM_ROOT_CONF"; do
+	for f in ${1:+"$1"} "$STICK/$REVCAM_STICK_CONF" "$ROOT/$REVCAM_KEPT_CONF" "$ROOT/$REVCAM_ROOT_CONF"; do
 		[ -f "$f" ] && { revcam_src=$f; break; }
 	done
-	[ "$revcam_src" != defaults ] || { say "revcam: no revcam.conf, defaults"; return 0; }
+	if [ "$revcam_src" = defaults ]; then
+		say "revcam: defaults (no $REVCAM_STICK_CONF on a stick at the start, none kept from an earlier stick, no /$REVCAM_ROOT_CONF)"
+		return 0
+	fi
+	# a stick's file at the start is kept for the starts without it
+	[ "$revcam_src" != "$STICK/$REVCAM_STICK_CONF" ] || revcam_keep "$revcam_src" || true
 	n=0
 	while IFS= read -r line || [ -n "$line" ]; do
 		n=$((n + 1))
@@ -291,6 +313,15 @@ revcam_conf() {
 		fi
 	done < "$revcam_src"
 	say "revcam: settings from $revcam_src"
+}
+# revcam_keep FILE: FILE becomes the kept copy; 0 when it changed, 1 when it was the same,
+# 2 when it could not be written
+revcam_keep() {
+	k_=$ROOT/$REVCAM_KEPT_CONF
+	! cmp -s "$1" "$k_" 2> /dev/null || return 1
+	{ mkdir -p "${k_%/*}" && cp "$1" "$k_.new" && mv -f "$k_.new" "$k_"; } 2> /dev/null || { rm -f "$k_.new"; return 2; }
+	say "revcam: $1 kept as /$REVCAM_KEPT_CONF for the next starts"
+	return 0
 }
 # the module's parameters from the settings
 revcam_args() {
@@ -326,12 +357,69 @@ revcam_collect() {
 	wait "$revcam_pid"; revcam_pid=
 	rc=$(cat "$REVCAM_RC" 2>/dev/null); rm -f "$REVCAM_RC"
 	case $rc in
-	0) mark revcam "loaded ($(revcam_args); settings: $revcam_src)" ;;
+	0) revcam_args > "$REVCAM_ARGS" 2> /dev/null
+	   mark revcam "loaded ($(revcam_args); settings: $revcam_src)" ;;
 	2) mark revcam "failed (insmod of i2c-algo-bit or i2c-gpio)" ;;
 	3) mark revcam "failed (insmod ark-revcam $(revcam_args): see the kernel log)" ;;
 	*) mark revcam "failed (exit ${rc:-unknown})" ;;
 	esac
 }
+# revcam_stick FILE ("p2000-autostart revcam-stick FILE"; init's hot plug, diag.sh): a stick
+# plugged in while the unit runs had p2000-revcam.conf, copied to FILE in RAM. It is kept for
+# the next starts and the driver is loaded again with it, once reverse is off (waits at most
+# REVCAM_STICK_WAIT_S; reverse throughout: it applies at the next start). Unchanged parameters:
+# nothing is reloaded. The UI's switch (REVCAM_UI, and REVCAM=0 for the UI) is read at the UI's
+# start: it follows at the next start. Status lines "revcam-stick ...".
+REVCAM_STICK_LOCK=/run/p2000-revcam-stick.lock
+revcam_stick() {
+	[ -f "${1:-}" ] || { say "revcam-stick: no file"; return 1; }
+	# one at a time (a second stick while the first waits for reverse to end)
+	l_=0
+	while ! mkdir "$REVCAM_STICK_LOCK" 2> /dev/null; do
+		[ "$l_" -lt $((REVCAM_STICK_WAIT_S + 60)) ] || { mark revcam-stick "failed (another revcam-stick still runs)"; return 1; }
+		pause 1; l_=$((l_ + 1))
+	done
+	revcam_stick_locked "$1"; rc_=$?
+	rmdir "$REVCAM_STICK_LOCK" 2> /dev/null
+	return "$rc_"
+}
+revcam_stick_locked() {
+	revcam_keep "$1"; kept=$?
+	case $kept in 0) how="kept for the next starts" ;; 1) how="the same as the kept one" ;; *) how="NOT kept (cannot write /$REVCAM_KEPT_CONF)" ;; esac
+	revcam_conf "$1"
+	loaded=; { read -r loaded < "$REVCAM_ARGS"; } 2> /dev/null
+	is_loaded=; mod_loaded ark-revcam.ko && is_loaded=1
+	if [ "$REVCAM" = 1 ] && [ -n "$is_loaded" ] && [ "$(revcam_args)" = "$loaded" ]; then
+		mark revcam-stick "unchanged ($loaded; $how)"; return 0
+	fi
+	if [ "$REVCAM" = 0 ] && [ -z "$is_loaded" ]; then
+		mark revcam-stick "off (REVCAM=0; not loaded; $how)"; return 0
+	fi
+	if [ "$REVCAM" = 1 ] && [ ! -f "$KMOD_DIR/revcam/ark-revcam.ko" ]; then
+		mark revcam-stick "failed (no revcam/ark-revcam.ko in the modules; $how)"; return 1
+	fi
+	w=0
+	while revcam_reversing && [ "$w" -lt "$REVCAM_STICK_WAIT_S" ]; do pause 1; w=$((w + 1)); done
+	if revcam_reversing; then
+		mark revcam-stick "not applied now (still reversing after $REVCAM_STICK_WAIT_S s; $how)"; return 0
+	fi
+	if [ -n "$is_loaded" ]; then
+		revcam_rmmod > /dev/null 2>&1 || { mark revcam-stick "failed (rmmod ark_revcam; $how)"; return 1; }
+		rm -f "$REVCAM_ARGS"
+	fi
+	if [ "$REVCAM" = 0 ]; then
+		mark revcam-stick "off (REVCAM=0: driver unloaded; the UI's camera area follows at the next start; $how)"; return 0
+	fi
+	revcam_load > /dev/null 2>&1; rc=$?
+	case $rc in
+	0) revcam_args > "$REVCAM_ARGS" 2> /dev/null
+	   mark revcam-stick "loaded again ($(revcam_args); $how)" ;;
+	2) mark revcam-stick "failed (insmod of i2c-algo-bit or i2c-gpio; $how)" ;;
+	*) mark revcam-stick "failed (insmod ark-revcam $(revcam_args): see the kernel log; $how)" ;;
+	esac
+	[ "$rc" = 0 ]
+}
+
 # The shared ui_start with one argument more: while reversing, the UI's camera area is
 # see-through only while the driver's showing file reads 1 (fork patch 0117).
 ui_start() {

@@ -26,6 +26,11 @@
 # autostart's steps 7 and 9, when the finished autostart skipped them because
 # the carry (the access point's passphrase) was not there yet. Nothing else;
 # status lines "livi-late ...". research/wifi-recovery-and-diag.md.
+#
+# "p2000-autostart revcam-stick FILE" (init's hot plug, install/diag.sh): the
+# p2000-revcam.conf of a stick plugged in while the unit runs, copied to FILE:
+# kept for the next starts and applied to the camera driver once reverse is
+# off (install/p2000-autostart revcam_stick). Status lines "revcam-stick ...".
 # P2000_NAND_LIB=1 only defines the functions (install/autostart-test.sh).
 set -u
 P2000_INSTALL_LIB=1
@@ -123,6 +128,7 @@ livi_late() {
 if [ "${P2000_NAND_LIB:-0}" != 1 ]; then
 	case ${1:-} in
 	livi-late) livi_late ;;
+	revcam-stick) revcam_stick "${2:-}" ;;
 	*) main "$@" ;;
 	esac
 fi

@@ -217,7 +217,7 @@ stick.
 - SSH is off by default; see [SSH.md](SSH.md).
 - Before you drive with it, read [Driving](SAFETY.md#driving). The reverse
   view and the parking sensor display are aids only, the live camera picture
-  is not confirmed, and the screen can fail at any time. Pair the phone and
+  is not shown yet, and the screen can fail at any time. Pair the phone and
   change settings while parked.
 
 ## Updating to a newer release

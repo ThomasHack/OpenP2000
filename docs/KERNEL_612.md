@@ -1236,7 +1236,7 @@ this unit. With no console, a damaged bootloader would mean opening the unit.
 | MCU ready message | After a cold start the MCU sends keys only after the SoC's ready command (13/59); the link is receive-only so far. |
 | Watchdog, restart handler | Not ported. |
 | Kernel size | 48 kB over the 4 MiB partition with the initramfs and firmware inside; fits once those move to the root filesystem. |
-| Reverse camera | Not started on 6.12. |
+| Reverse camera | Driver ported (`src/revcam/`); loaded by hand on the unit on 2026-12-07, working up to the camera decoder, no video from the car's camera; not in the image (`research/reverse-camera.md`). |
 
 **Order when resumed.** A soft install first (stock kernel stays in flash and
 jumps to OpenP2000 at start-up: no NAND driver needed, same flashing path and

@@ -32,7 +32,7 @@
 # This fork builds for one unit only, the P2000 in a Porsche PCM 3.0. The image sends the MCU
 # its ready command at the start and the equalizer when it is changed on the screen or in the
 # web interface, nothing else (MCU_READY=1 CAR_SETTINGS=0 DSP_EQ=1). The pictures in
-# kernel-boot/k612/branding/local/ (ignored by Git) go into it: splash.oms, carplay.png and
+# pcm30/assets/ (ignored by Git) go into it: splash.png, carplay.png and
 # android-auto.png. They are other companies' trademarks: NEVER PUBLISH AN IMAGE.
 # release/out/listen-only/ is for a start from RAM: its kernel cannot send to the MCU.
 #
@@ -197,13 +197,9 @@ FFS=$K/rootfs/ffmpeg-slim/build.sh
 fetch "https://ffmpeg.org/releases/ffmpeg-$(pin "$FFS" FFMPEG_VER).tar.xz" "$CACHE/ffslim/ffmpeg-$(pin "$FFS" FFMPEG_VER).tar.xz" "$(pin "$FFS" FFMPEG_SHA)"
 fetch "https://gstreamer.freedesktop.org/src/gst-libav/gst-libav-$(pin "$FFS" GSTLIBAV_VER).tar.xz" \
 	"$CACHE/ffslim/gst-libav-$(pin "$FFS" GSTLIBAV_VER).tar.xz" "$(pin "$FFS" GSTLIBAV_SHA)"
-# The local pictures: the splash for the kernel, the phone logos for the UI (its build.rs)
-LOCAL=$REPO/kernel-boot/k612/branding/local
-for f in splash.oms carplay.png android-auto.png; do [ -s "$LOCAL/$f" ] || die "$LOCAL/$f is missing (branding/README.md, local pictures)"; done
-LLOGOS=$L/native/crates/livi-ui/ui/assets/local
-mkdir -p "$K/branding/local" "$LLOGOS"
-cp "$LOCAL/splash.oms" "$K/branding/local/"
-cp "$LOCAL/carplay.png" "$LOCAL/android-auto.png" "$LLOGOS/"
+# The owner's pictures (pcm30/README.md): the splash for the kernel, the phone logos for the UI
+ASSETS=$REPO/pcm30/assets
+python3 -I "$S/pcm30/assets.py" install "$ASSETS" "$S" "$L" > "$WORK/assets.txt" || die "the pictures in $ASSETS"
 [ -z "$(git -C "$L" status --porcelain)$(git -C "$S" status --porcelain)" ] || die "the local pictures are not ignored by Git"
 mkdir -p "$B/dl"
 cp "$CACHE/dl/"* "$B/dl/" 2>/dev/null || true
@@ -406,7 +402,7 @@ fw() { echo "$(sha "$B/dl/$1")  $1"; }
 	echo "commit date         $(git -C "$REPO" log -1 --format=%cI "$COMMIT") (SOURCE_DATE_EPOCH $EPOCH)"
 	echo "built by            release/build-release.sh"
 	echo "unit                P2000 in a Porsche PCM 3.0, 400x240"
-	echo "local pictures      splash.oms $(sha "$LOCAL/splash.oms" | cut -c1-16), carplay.png $(sha "$LOCAL/carplay.png" | cut -c1-16), android-auto.png $(sha "$LOCAL/android-auto.png" | cut -c1-16)"
+	echo "local pictures      $(tr '\n' ' ' < "$WORK/assets.txt")"
 	echo "                    third-party trademarks: DO NOT PUBLISH THIS IMAGE"
 	echo "image flags         MCU_READY=1 CAR_SETTINGS=0 DSP_EQ=1 STATE_FLASH=1; no access point passphrase (made on each unit);"
 	echo "                    GStreamer registry (GST_REGISTRY=$GSTREG): $(sed -n 's/^gst registry  *//p' "$NO/build-info.txt" | head -n 1)"

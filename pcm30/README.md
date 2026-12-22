@@ -7,6 +7,20 @@ normal commits, not in here.
 
 `python3 -I pcm30/settings.py check` tells whether all of them are in place.
 
+## Our own pictures
+
+They lie in `pcm30/assets/`, which Git ignores: they are other companies' trademarks. Never push them,
+and never publish an image built with them. The folder is a Git repository of its own, for the
+history; a normal `git clean -fdx` leaves it alone.
+
+| File | Size | Where it shows |
+| --- | --- | --- |
+| `splash.png` | 400x240 | while our system starts (reduced to 256 colours) |
+| `carplay.png`, `android-auto.png` | 60x60 | the tiles on Home |
+
+Replace a file, commit it in `pcm30/assets/`, build. The build stops if one is missing or has another
+size. A new picture needs one line in `pcm30/assets.py`.
+
 ## Taking over upstream's changes
 
 ```sh

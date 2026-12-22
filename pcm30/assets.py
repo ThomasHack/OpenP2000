@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Thomas Hack
+"""The owner's own pictures from pcm30/assets/ (never in this repository).
+
+  assets.py check ASSETS                 every picture is there, a PNG and the right size
+  assets.py install ASSETS OPENP2000 LIVI   check, then put them where the build reads them
+
+The build calls `install` on its own copies of the two repositories.
+"""
+import hashlib
+import os
+import shutil
+import struct
+import subprocess
+import sys
+
+KERNEL = "kernel-boot/k612/branding/local"
+UI = "native/crates/livi-ui/ui/assets/local"
+# name: (width, height), which repository, target
+PICTURES = {
+    "splash.png": ((400, 240), "openp2000", KERNEL + "/splash.oms"),
+    "carplay.png": ((60, 60), "livi", UI + "/carplay.png"),
+    "android-auto.png": ((60, 60), "livi", UI + "/android-auto.png"),
+}
+
+
+def problem(path, size):
+    try:
+        head = open(path, "rb").read(24)
+    except OSError:
+        return "is missing"
+    if head[:8] != b"\x89PNG\r\n\x1a\n" or head[12:16] != b"IHDR":
+        return "is not a PNG"
+    got = struct.unpack(">II", head[16:24])
+    return None if got == size else "is %dx%d, not %dx%d" % (got + size)
+
+
+def main(argv):
+    if len(argv) not in (3, 5) or argv[1] != {3: "check", 5: "install"}[len(argv)]:
+        print(__doc__.strip())
+        return 2
+    src = argv[2]
+    bad = ["%s %s" % (os.path.join(src, n), p) for n, (size, _, _) in PICTURES.items()
+           if (p := problem(os.path.join(src, n), size))]
+    if bad:
+        print("\n".join(bad) + "\n(pcm30/README.md lists the pictures)", file=sys.stderr)
+        return 1
+    for name, (_, repo, target) in PICTURES.items():
+        path = os.path.join(src, name)
+        if argv[1] == "install":
+            out = os.path.join(argv[3] if repo == "openp2000" else argv[4], target)
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            if out.endswith(".oms"):
+                tool = os.path.join(argv[3], "kernel-boot/k612/branding/make-brand.py")
+                subprocess.run([sys.executable, "-I", tool, "png-to-oms", path, out], check=True, stdout=subprocess.DEVNULL)
+            else:
+                shutil.copyfile(path, out)
+        print("%s %s" % (hashlib.sha256(open(path, "rb").read()).hexdigest()[:16], name))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

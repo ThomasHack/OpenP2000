@@ -366,7 +366,7 @@ step nand-root "NAND root (trim, modules, carry files, MCU_READY=1 CAR_SETTINGS=
 	echo "image flags         MCU_READY=1 STATE_FLASH=1 DSP_EQ=1; no access point passphrase (made on each unit);"
 --- ours
 	echo "unit                P2000 in a Porsche PCM 3.0, 400x240"
-	echo "local pictures      splash.oms $(sha "$LOCAL/splash.oms" | cut -c1-16), carplay.png $(sha "$LOCAL/carplay.png" | cut -c1-16), android-auto.png $(sha "$LOCAL/android-auto.png" | cut -c1-16)"
+	echo "local pictures      $(tr '\n' ' ' < "$WORK/assets.txt")"
 	echo "                    third-party trademarks: DO NOT PUBLISH THIS IMAGE"
 	echo "image flags         MCU_READY=1 CAR_SETTINGS=0 DSP_EQ=1 STATE_FLASH=1; no access point passphrase (made on each unit);"
 --- end

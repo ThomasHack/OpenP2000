@@ -113,6 +113,7 @@ wrong-key.*
 !/kernel-boot/k612/branding/carplay-icon-*.png
 # Pictures of other companies' brands for the owner's own unit: never in the repository.
 /kernel-boot/k612/branding/local/
+/pcm30/assets/
 # And the documentation screenshots (simulator and mock web interface, no unit identifiers).
 !/docs/images/*.png
 !/kernel-boot/k612/research/screens-openp2000/*/*.png

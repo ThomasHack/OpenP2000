@@ -16,6 +16,22 @@
 > new `branding/bootlogo.jpg` is 10,611 bytes (`3b721bee…`); the next NAND root moves a flash
 > state's `var/lib/openmmi/*.conf` to `var/lib/openp2000/` once (`install/nand-root.sh` state_migrate).
 
+## OpenP2000 0.7.0-alpha.revcam1 test build: reverse camera driver (built 2026-12-22; built, not confirmed on the car)
+
+**Built from** `33d2bc6` (local branch `test/revcam1` on `117bcb8`, not pushed, not a release) by
+`release/build-release.sh`, VERSION 0.7.0, `release/STAGE` `alpha.revcam1`, 1,429 s, 117 fork patches (0117: the UI's
+camera area follows the driver). The 0.7.0-alpha system plus the reverse camera driver: module group `revcam`
+(i2c-algo-bit, i2c-gpio, ark-revcam, W=1 clean) in the kernel id and the NAND root, loaded at boot after the UI,
+switches in `p2000-revcam.conf` on the stick (`REVCAM=0` = off), `revcam.txt` in the stick dump
+(`research/revcam-build-20261222.md`). Kernel id `486d24ff…`, zImage 3,671,373 bytes (391,859 to spare),
+root 54,001,664 bytes = 412 of 688 PEBs, `check-ubi.py` 50 ok, NAND root checks 0 failed. Local copy:
+`.local/releases/0.7.0-alpha-revcam1-33d2bc6/`.
+
+- zImage `d9c07afcc6fc0b8439f04bbf56a06efb2930676d09bf62eaa6e35ab9a8e3ac05`
+- rootfs.img `13b0ae57d8c5a7aa34d4c7a0376a0bf1c90b0492083b94fd27fd939bed568a7a`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`
+- BUILDINFO `1e118f7e90377042306753318e75ff37153560003c712d2eda28a5fe364647ff`
+
 ## OpenP2000 0.6.1-slim1 test build (built 2026-12-21; installed on the car 2026-12-22, owner: it worked)
 
 **Built from** the uncommitted slimming change on main `a9938e8` (now `release/0.7.0`) with the released 0.6.1-alpha

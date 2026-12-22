@@ -21,6 +21,12 @@ history; a normal `git clean -fdx` leaves it alone.
 Replace a file, commit it in `pcm30/assets/`, build. The build stops if one is missing or has another
 size. A new picture needs one line in `pcm30/assets.py`.
 
+## The pictures in the README
+
+`pcm30/images/` holds pictures of the interface for the public README, so they must show no logos. Make
+them with a clone of `livi/` that has no `ui/assets/local/`:
+`openp2000_simulator --width 400 --height 240 --output DIR --check`.
+
 ## Taking over upstream's changes
 
 ```sh
@@ -39,3 +45,5 @@ python3 -I pcm30/settings.py in && git commit -sam "PCM 3.0 values in"
   in `livi/` on top of upstream's last patch, cherry-pick our commits onto that and write ours again.
 - Then a full build. It stops at the first kernel and names the new `BASE`: put it into `settings.txt`
   (ours) and `install/build.sh`, commit, build again.
+- `README.md` is ours: if the merge stops there, keep ours (`git checkout --ours README.md`) and look
+  at what upstream changed.

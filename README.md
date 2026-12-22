@@ -1,173 +1,127 @@
-# OpenP2000
+# OpenP2000 for the Porsche PCM 3.0
 
-**An open source alternative operating system for P2000 MMI head units.**
+**A fork of [OpenP2000](https://github.com/gozmanyoni/OpenP2000), an open source alternative
+operating system for P2000 MMI head units, for a P2000 in a Porsche PCM 3.0.**
 
-P2000 units are aftermarket CarPlay and Android Auto boxes that plug into a
-car's original screen and controls, built around the ARK1668 SoC. OpenP2000
-replaces the unit's Linux system with a Linux 6.12 kernel, a small
-Debian-based root file system and a new user interface with wireless CarPlay.
-It contains none of the head unit vendor's software, though it still boots
-through the unit's original boot loaders, installs through the original
-updater, talks to the original MCU firmware, and some of its kernel drivers
-are ports of the chip maker's GPL source ([details](docs/WHY.md#what-i-did)).
+P2000 units are aftermarket CarPlay and Android Auto boxes that plug into a car's original screen
+and controls. OpenP2000 by Yoni Gozman replaces the unit's Linux system with a Linux 6.12 kernel, a
+small Debian-based root file system and a new user interface. It is made for the BMW CIC: a wide
+1280x480 screen and the iDrive knob. The PCM 3.0 has a 400x240 touchscreen, so this fork changes the
+screen, the input and the interface. It is based on OpenP2000 0.7.1-alpha.
 
-This is my project. It is experimental, and so far it has run on one unit in
-one car: my right-hand-drive BMW with CIC.
+> [!IMPORTANT]
+> **This fork has not run on a unit yet.** Everything below is tested on a computer only: with
+> simulated flash memory, a simulated MCU and the interface in a window.
 
-Most of the kernel work is about the ARK1668 chip, not my car, and should be
-reusable on other ARK1668 head units. [docs/PORTING.md](docs/PORTING.md) says
-what carries over, what is specific to the P2000, and how to start safely.
-
-| Home | CarPlay | Media |
+| Home | Phones | CarPlay |
 | --- | --- | --- |
-| <img src="kernel-boot/k612/research/screens-openp2000/8-amber/home.png" width="270" alt="Amber home screen: CarPlay, Media and Settings in a vertical menu, the phone's state and a mountain landscape on the right"> | <img src="kernel-boot/k612/research/screens-openp2000/8-amber/projection-disconnected.png" width="270" alt="CarPlay page waiting for an iPhone, with a glowing phone over the landscape"> | <img src="kernel-boot/k612/research/screens-openp2000/8-amber/artwork-media.png" width="270" alt="Media player with album art, title, artist and controls"> |
+| <img src="pcm30/images/home.png" width="270" alt="Home screen with five tiles: CarPlay, Android Auto, Media, Phones and Settings"> | <img src="pcm30/images/phones.png" width="270" alt="List of paired phones with buttons to forget or open each one"> | <img src="pcm30/images/carplay.png" width="270" alt="CarPlay page, no phone connected"> |
 
-| Settings | Equalizer | Reverse view |
+| Media | Settings | Equalizer |
 | --- | --- | --- |
-| <img src="kernel-boot/k612/research/screens-openp2000/8-amber/settings.png" width="270" alt="Settings menu with a preview picture on the right"> | <img src="kernel-boot/k612/research/screens-openp2000/8-amber/dsp-eq-touch.png" width="270" alt="16-band graphic equalizer, 600 Hz band selected"> | <img src="kernel-boot/k612/research/screens-openp2000/8-amber/reverse-right-20-front-rear.png" width="270" alt="Reverse view turning right, with guide lines and front and rear parking sensors"> |
+| <img src="pcm30/images/media.png" width="270" alt="Media player with album art, title, artist and controls"> | <img src="pcm30/images/settings.png" width="270" alt="Settings list: Phones, CarPlay, Car, Audio, System"> | <img src="pcm30/images/equalizer.png" width="270" alt="16-band equalizer"> |
 
-| Web interface: overview | Web interface: equalizer |
+| Reverse view | Touch calibration | First start |
+| --- | --- | --- |
+| <img src="pcm30/images/reverse.png" width="270" alt="Reverse view with guide lines that follow the steering wheel"> | <img src="pcm30/images/touch-calibration.png" width="270" alt="Touch calibration, first of four crosses"> | <img src="pcm30/images/first-start.png" width="270" alt="Welcome page of the first start"> |
+
+The pictures come from the interface's own test at 400x240, not from a car. Phone names and album art
+are test data.
+
+## What this fork changes
+
+| | OpenP2000 (BMW CIC) | This fork (PCM 3.0) |
+| --- | --- | --- |
+| Screen | 1280x480 | 400x240, with layouts of its own: tiles, large rows, a Home button on the pages |
+| Input | iDrive knob and keys | touch, with a calibration at the first start; the PCM's knob and keys use the same codes |
+| Phone picture | 1280x480 | 800x480, scaled down by the display controller; touches go to the phone |
+| Android Auto | off | on, wireless and by cable |
+| Reverse view | guide lines, parking sensors | guide lines only: the PCM 3.0's MCU firmware reads no parking sensors |
+| Reverse camera | driver on, 848x480 | driver on, 400x240 |
+| Sent to the MCU | ready message, BMW car settings | ready message; the equalizer when it is changed; no BMW settings |
+| Driving side at first start | right-hand drive | left-hand drive |
+
+How the PCM 3.0's MCU reports touch and buttons is described in
+[docs/vendor-system/MCU.md](docs/vendor-system/MCU.md), and `kernel-boot/k612/tools/p2000-mcu-sim.py`
+simulates it for tests.
+
+## Status
+
+| | Status |
 | --- | --- |
-| <img src="docs/images/web-overview.png" width="250" alt="Web interface overview page on a phone: kernel, root, memory"> | <img src="docs/images/web-equalizer.png" width="250" alt="Web interface equalizer page on a phone, with the curve and band table"> |
+| Touch, calibration, layouts, phone list | Tested with the simulated MCU |
+| Installing, keeping settings across power cuts | Tested with simulated flash |
+| Wireless CarPlay | Confirmed on upstream's car; here with new picture scaling and touch, not on a unit |
+| Android Auto | Never tried on a P2000, neither here nor upstream |
+| Equalizer | Confirmed on upstream's car; not on this unit |
+| Live reverse camera picture | Never seen on any unit |
 
-The screen shots show the Amber interface of release 0.4.0-alpha. They come
-from the UI simulator at the unit's 1280x480, and the web shots from the web
-interface running against a mock unit on my Mac, not from the car. The album
-art is a test image. More in [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md).
+Upstream's status of everything else, tested on a BMW: [docs/STATUS.md](docs/STATUS.md).
 
 > [!WARNING]
 > **UNOFFICIAL EXPERIMENTAL SOFTWARE. INSTALL AND USE AT YOUR OWN RISK.**
 >
-> - Installing OpenP2000 rewrites the kernel and root file system partitions
->   of the unit's flash. It can erase settings and pairings, stop functions
->   the unit had, or leave the unit unable to start. Going back needs the
->   vendor's own update package, which I cannot give you. Mr12Volt publishes
->   P2000 packages per car brand on its
->   [iPhone 17 CarPlay fix page](https://www.mr12volt.com/pages/iphone-17-series-carplay-disconnection-fix)
->   (P2000 only, never a P3000). Its BMW package brought my unit back to the
->   original system once, after an OpenP2000 install.
-> - It has run on one unit in one car. Nobody has tested it on yours.
-> - It comes as is, with no warranty and no promise of support. As far as the
->   law allows, I accept no liability for damage or loss from installing or
->   using it. The full terms are in [LICENSE](LICENSE), sections 15 to 17.
->   Rights the law gives you that cannot be excluded are not affected.
-> - In the car, you are responsible: for driving safely, and for the road,
->   radio and other rules where you live.
+> - Installing rewrites the kernel and root file system partitions of the unit's flash. It can erase
+>   settings and pairings, stop functions the unit had, or leave the unit unable to start. Going back
+>   needs the vendor's own update package for your car, which is not included here.
+> - **P2000 only. Never install it on a P3000 (green case)**: different hardware, it would very likely
+>   not start any more. This fork is for the PCM 3.0 only, not the PCM 3.1 (800x480) or another car.
+> - Do not rely on the reverse view: the camera picture can be late, wrong or missing.
+> - It comes as is, with no warranty and no promise of support. The full terms are in
+>   [LICENSE](LICENSE), sections 15 to 17. Rights the law gives you that cannot be excluded are not
+>   affected.
+> - In the car, you are responsible: for driving safely, and for the road, radio and other rules where
+>   you live.
 >
-> Read [docs/SAFETY.md](docs/SAFETY.md) before you install. The notices are
-> collected in [docs/LEGAL.md](docs/LEGAL.md).
+> Read [docs/SAFETY.md](docs/SAFETY.md) and [docs/LEGAL.md](docs/LEGAL.md) first.
 
-## Install
+## Build
 
-Releases are on the [Releases page](https://github.com/gozmanyoni/OpenP2000/releases).
-All of them are alpha. Follow [docs/INSTALL.md](docs/INSTALL.md): BMW CIC
-only, and keep the original vendor update package before you start.
+There are no ready-made images here, and upstream's releases are for the BMW CIC, not for a PCM 3.0.
 
-> [!CAUTION]
-> **P2000 only. Never install OpenP2000 on a P3000 (green case).** It is
-> different hardware and would very likely be left unable to start. Tested on
-> the grey P2000 only; the older blue P2000 is untested. See
-> [Which unit you have](docs/COMPATIBILITY.md#which-unit-you-have).
+```sh
+sh release/build-release.sh
+```
 
-## Independent project
+It needs Docker; the result is in `release/out/`. [docs/BUILDING.md](docs/BUILDING.md) has the details.
+The build expects three pictures of your own in `pcm30/assets/`: the start picture and the two phone
+icons. They are not in this repository, because the usual ones are other companies' trademarks.
+[pcm30/README.md](pcm30/README.md) lists names and sizes. Do not publish an image that contains
+trademarks you have no right to use.
 
-OpenP2000 is my own project. It is not affiliated with, sponsored by or
-endorsed by BMW, Apple, Google, Mr12Volt (the unit's maker), any other
-seller of the unit, ArkMicro, or the LIVI project. None of them supports
-it, so do not ask them for help with a unit that runs it. I use their names
-only to say what the software runs on and works with. "P2000" is Mr12Volt's
-model name for the hardware; "OpenP2000" means an open system for that
-hardware, not a product of Mr12Volt.
-
-BMW and iDrive are trademarks of BMW AG. Apple, CarPlay, iPhone and Siri are
-trademarks of Apple Inc., registered in the U.S. and other countries and
-regions. Android Auto is a trademark of Google LLC. Other names belong to
-their owners. OpenP2000 works with CarPlay; it is not certified by Apple, and
-no certification is implied.
-
-The project is free and non-commercial. More in
-[docs/LEGAL.md](docs/LEGAL.md).
-
-## Why
-
-The hardware is capable, but the original software is old and closed: a
-Linux 3.4 kernel that gets no security fixes, a closed Qt 4.7 interface,
-CarPlay video at 30 fps, call audio I found poor, a 2.4 GHz access point
-(on 5 GHz the vendor driver kept dropping my phone), and no way to log in,
-read logs or fix anything. I wanted a current kernel, an open system I can
-read, build and change, and better features.
-[docs/WHY.md](docs/WHY.md) has the full comparison with the original
-firmware and what I did to get here.
-
-## What works
-
-Status labels: **confirmed on the car** means it ran on my unit in my car;
-**built** means it is in the current build ("r4") and passes its offline
-tests but I have not yet seen it work on the unit; **offline** means it has
-never run on a unit.
-
-| | Status |
-| --- | --- |
-| Linux 6.12 and the OpenP2000 root installed in NAND, booting without a stick | Confirmed on the car |
-| Wireless CarPlay with hardware H.264 decoding, music, Siri, calls | Confirmed on the car |
-| Wired CarPlay (iPhone in the USB port), music and Siri | Confirmed on the car |
-| iDrive knob, keys and steering wheel buttons | Confirmed on the car |
-| Call echo cancellation (WebRTC, 2024) | Confirmed on the car |
-| Reverse view with steering guide lines and parking sensors | Confirmed on the car, also when the unit starts in reverse (0.7.1) |
-| Live reverse camera picture | Driver included and on by default (0.7.1), not confirmed on the car: my car's camera gave no video, so the picture on the screen has never been seen |
-| 16-band graphic equalizer, on the screen and in the web interface | Confirmed on the car |
-| Settings and phone pairing kept across power-offs | Confirmed on the car |
-| SSH, off by default, switched on from the screen | Confirmed on the car |
-| Web interface at `http://openp2000.local` (plain http) | Confirmed on the car |
-| 5 GHz Wi-Fi access point on the mainline `rtw88` driver | Confirmed on the car (20 MHz; 80 MHz not yet) |
-| UI and CarPlay on upstream LIVI 10.7.0 | Confirmed on the car |
-| Per-unit Wi-Fi passphrase | Built |
-| U-Boot boot logo, signed over-the-air updates | Offline |
-| Android Auto, touch input | Not working |
-
-Start-up is faster than the original firmware: on my unit, wireless CarPlay's
-first picture comes about 22-24 s after power-on (best runs about 22 s; it varies by
-a second or two with the phone's own Bluetooth and Wi-Fi timing), against about
-30 s for the original, timed by eye. Every feature, with notes, is in
-[docs/STATUS.md](docs/STATUS.md), together with the known gaps and risks.
-
-**Compatibility: BMW CIC only.** The vendor sells the same unit for BMW
-CCC/NBT, Audi MMI, Mercedes-Benz NTG, Porsche PCM, Jaguar and Land Rover;
-none of those has been tried. See [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
-
-## Documentation
+## This repository
 
 | Page | What it covers |
 | --- | --- |
-| [docs/WHY.md](docs/WHY.md) | Why I started, the comparison with the original firmware, what I did. |
-| [docs/STATUS.md](docs/STATUS.md) | Every feature and its status, known gaps and risks. |
-| [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) | Car platforms and what is known about each. |
-| [docs/SAFETY.md](docs/SAFETY.md) | What is written to the unit and what never is, flashing, driving, radio, security and privacy. Read before installing. |
-| [docs/LEGAL.md](docs/LEGAL.md) | The notices in one place: no warranty, your responsibility, names and trademarks, how the original system was studied. |
-| [docs/INSTALL.md](docs/INSTALL.md) | Installing a release from a USB stick, first start, updating. |
-| [docs/BUILDING.md](docs/BUILDING.md) | Building, installing, tests, repository layout. |
-| [docs/RECOVERY.md](docs/RECOVERY.md) | What to do when the unit does not start; going back to the original system. |
-| [docs/HARDWARE.md](docs/HARDWARE.md) | What is inside the unit. |
-| [docs/PORTING.md](docs/PORTING.md) | Reusing the kernel work on other ARK1668 units. |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | What comes next. |
-| [docs/TESTERS.md](docs/TESTERS.md) | Testing on your own unit and writing a useful report. |
-| [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md) | All screens of the UI and the web interface. |
-| [docs/README.md](docs/README.md) | Index of everything else: kernel port history, SSH, research on the original firmware. |
+| [pcm30/README.md](pcm30/README.md) | The PCM 3.0's values, own pictures, taking over upstream's changes |
+| [patches-proposed/README.md](kernel-boot/k612/research/patches-proposed/README.md) | The changes to LIVI as patches; ours are 0501 and up |
+| [docs/README.md](docs/README.md) | Index of all documentation |
+| [docs/INSTALL.md](docs/INSTALL.md), [docs/RECOVERY.md](docs/RECOVERY.md) | Installing, and what to do when the unit does not start |
+| [docs/HARDWARE.md](docs/HARDWARE.md) | What is inside the unit |
 
-## Testers and contributions
+Apart from the MCU notes, the pages in `docs/` are upstream's. They describe the BMW version, and "I"
+in them is Yoni Gozman. The screens in [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md) are the BMW version's
+too.
 
-OpenP2000 is one unit's worth of evidence. I am looking for testers,
-especially owners of units for other car platforms or with touchscreens, and
-anyone with a spare unit for the bench. Read [docs/TESTERS.md](docs/TESTERS.md)
-first: testing means flashing experimental software onto your own unit.
-Issues, patches and reports are welcome; [CONTRIBUTING.md](CONTRIBUTING.md)
-has the few rules that matter.
+## Independent project
+
+This fork is not affiliated with, sponsored by or endorsed by Porsche, BMW, Apple, Google, Mr12Volt (the
+unit's maker), any other seller of the unit, ArkMicro, or the LIVI project. None of them supports it, so
+do not ask them for help with a unit that runs it. Please do not report problems of this fork to upstream
+either. The names only say what the software runs on and works with.
+
+Porsche is a trademark of Dr. Ing. h.c. F. Porsche AG. BMW and iDrive are trademarks of BMW AG. Apple,
+CarPlay, iPhone and Siri are trademarks of Apple Inc., registered in the U.S. and other countries and
+regions. Android Auto is a trademark of Google LLC. Other names belong to their owners. This software is
+not certified by any of them.
+
+The project is free and non-commercial.
 
 ## Licence
 
-OpenP2000 is free software under the GPL: GPL-3.0-or-later for my own
-programs and documentation, GPL-2.0 for everything that is part of the Linux
-kernel. The ArkMicro kernel drivers I ported keep their original GPL notices.
+OpenP2000 is free software under the GPL: GPL-3.0-or-later for the
+project's own programs and documentation, GPL-2.0 for everything that is part of the Linux
+kernel. The ported ArkMicro kernel drivers keep their original GPL notices.
 Details in [LICENSING.md](LICENSING.md), the parts of an image and their
 licences in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), where to get the
 corresponding source in [SOURCE.md](SOURCE.md), and the origin of every kernel
@@ -175,6 +129,8 @@ file in [kernel-boot/PROVENANCE.md](kernel-boot/PROVENANCE.md).
 
 ## Credits
 
+- **OpenP2000 by Yoni Gozman** ([gozmanyoni/OpenP2000](https://github.com/gozmanyoni/OpenP2000)): the
+  kernel port, the installer, the system image, the interface and the CarPlay work this fork builds on.
 - **Based on LIVI by Lasse Heitgres (https://github.com/f-io/LIVI).** The
   OpenP2000 user interface, with LIVI's CarPlay and Android Auto stacks, is
   a fork of LIVI, used under GPL-3.0-or-later with LIVI's attribution term. The About screen on the unit carries the same
@@ -182,14 +138,14 @@ file in [kernel-boot/PROVENANCE.md](kernel-boot/PROVENANCE.md).
 - **ArkMicro's Linux 4.19 SDK for the ARK1668**, as published by Wh1terat in
   [`Wh1terat/linux-arkmicro`](https://github.com/Wh1terat/linux-arkmicro).
   It is the source of the chip maker's GPL drivers (display, NAND, USB,
-  sound, timer, GPIO, Hantro decoder access) that I ported to Linux 6.12.
-- **yogihybo's P305 project** (an independent open source project for the Limcet P305 unit, not affiliated with Limcet, like mine for the P2000): the copy of that SDK at
+  sound, timer, GPIO, Hantro decoder access) that OpenP2000 ported to Linux 6.12.
+- **yogihybo's P305 project** (an independent open source project for the Limcet P305 unit, not affiliated with Limcet): the copy of that SDK at
   [`yogihybo/linux-arkmicro`](https://github.com/yogihybo/linux-arkmicro),
   which carries the same ArkMicro history plus that project's own
-  changes and is the tree my build reads at a pinned commit, and the
+  changes and is the tree the build reads at a pinned commit, and the
   [P305 research notes](https://github.com/yogihybo/Limcet-P305-Box-Android-Auto-Carplay)
-  on a sister unit with the same SoC and boot chain, which helped me
-  understand the boot loaders, the NAND layout and the video decoder.
+  on a sister unit with the same SoC and boot chain, which helped
+  OpenP2000 understand the boot loaders, the NAND layout and the video decoder.
 - The Linux kernel and its mainline drivers (`hantro`, `rtw88`, `musb`,
   `btrtl` and others), Debian, BusyBox, PipeWire, GStreamer, BlueZ, WebRTC
   audio processing, Dropbear and [Monocypher](kernel-boot/k612/ota/monocypher/README.md).

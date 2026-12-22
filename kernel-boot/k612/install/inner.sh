@@ -519,6 +519,7 @@ cp /k612/src/revcam/Kbuild /k612/src/revcam/ark-revcam.c /k612/src/revcam/rn6752
 make -s -C "$S" O="$O" M="$O/revcam" W=1 modules > $OUTD/w1-revcam.log 2>&1 ||
   { cat $OUTD/w1-revcam.log >&2; die "src/revcam failed to build"; }
 for m in i2c-algo-bit.ko i2c-gpio.ko; do
+  ! grep -qx "audio-bus/$m" "$OUTD/modules/builtin-dropped.txt" || { echo "revcam: $m built in"; continue; }
   [ -f "$OUTD/modules/audio-bus/$m" ] || die "revcam: $m not built (audio-bus group)"
   cp "$OUTD/modules/audio-bus/$m" $OUTD/modules/revcam/; echo "$m" >> $OUTD/modules/revcam/load-order.txt
 done

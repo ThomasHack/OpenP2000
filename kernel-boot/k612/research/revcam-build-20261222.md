@@ -71,7 +71,9 @@ camera area stays black with `showing` = 1. Fallbacks, all without a rebuild (se
 ## 3. Switches (no rebuild)
 
 A file `p2000-revcam.conf` in the stick's top directory, else `/etc/openp2000/revcam.conf` in the
-root (the image ships none), else the defaults. Never merged. `KEY=value`, `#` comments; a bad value
+root (the image ships none), else the defaults. Never merged. (Since 0.7.1-rc1, section 6: the
+stick's file, else the copy kept from the last stick, else the root's; a stick plugged in while
+the unit runs applies too.) `KEY=value`, `#` comments; a bad value
 keeps the default, an unknown key is ignored (both logged). Defaults and checks:
 `install/p2000-autostart` lines 224–262.
 
@@ -102,7 +104,8 @@ Examples: off — `REVCAM=0`; stock layer — `REVCAM_LAYER=4`; picture on top w
   when frames come back.
 - **Leaving reverse** (and unload): picture hidden, 0x60 restored, VIDEO2 shown again if it was
   hidden, capture stopped; the UI closes its area. If the CarPlay session ended during reverse,
-  VIDEO2 comes back with its last buffer, visible only through the projection page's holes [I].
+  VIDEO2 came back with its last (released) buffer; since 0.7.1-rc1 it stays hidden then
+  (section 6).
 - **Driver or decoder failure**: logged, nothing on screen; CarPlay and the UI untouched.
 
 ## 5. Checks
@@ -125,3 +128,73 @@ See ARTIFACTS.md for the build's hashes. Run offline:
 
 Not run: anything on the car; the simulator `--check` snapshots for the reverse view with the flag
 (the flag changes nothing outside reverse); clippy (fails in `livi-ui-model`, untouched).
+
+## 6. 0.7.1-rc1 (2026-12-22): fixes after the car test of revcam1
+
+The owner drove revcam1 (stick dump `run33`, kept outside the repository). The branch became the
+local release candidate `release/0.7.1` (VERSION 0.7.1, `release/STAGE` `rc1`, not pushed).
+
+**Start or restart in reverse: no reverse view [V log].** `mcu.log`: GPIO 5 low from the listener's
+start, the MCU's one status frame `13/13 0e` (reverse=1) at 1.73 s, then nothing about reverse
+until 20.40 s: the MCU sends 13/13 once at its start and then only on a change (no 8 s repeat in
+this run). The UI started at 4.11 s (`ui started`); `ui.log` `"reverse":false`. The listener
+(`k419/tools/mculisten.c` `forward_reverse`) wrote the line at 1.73 s to a FIFO with no reader
+(dropped) and remembered it as sent, so it never came again. The kernel driver follows GPIO 5
+itself and was capturing from 4.88 s. Steering and radar had the same filter.
+Fix (`afb81f0`, test fix `e9b6b32`): the listener keeps the last headlight, steering, radar and
+reverse state and writes all of it whenever a reader appears (non-blocking open every 0.1 s
+without a reader, 0.25 s with one; a failed write marks it gone), steering and radar before
+reverse; before the first 13/13 the reverse state is GPIO 5's level. The UI acts on changes only
+(`reverse.rs` `Reverse::changes`, `night.rs`), so a repeated state draws nothing. No UI change.
+Host test: a late reader and a reader that comes again get the state; the old listener fails both.
+This also fixes released 0.7.0.
+
+**`p2000-revcam.conf` not read [V log].** Not a path or name problem: the stick was not in the unit
+at the start. kmsg: no USB disk until `usb 1-1` at 53.44 s; `init quiet at 12.01 s (... stick not
+mounted)`; the boot history shows `usb=0` for every start; the dump was the hot-plug record at
+57.99 s. The start read only a stick present at power-on. Fix (`1cb9688`): init's hot plug
+(`diag.sh` `diag_revcam_stick`) copies the stick's file to RAM and runs `p2000-autostart
+revcam-stick FILE` in the background: the file is kept as `/var/lib/openp2000/revcam.conf` (added
+to the flash state's copy list) and the driver is unloaded and loaded with the new parameters once
+reverse is off (never while reversing, at most 600 s of waiting; unchanged parameters: nothing
+reloaded; `REVCAM=0` unloads). The start reads the stick's file, then the kept copy, then the
+root's; the defaults line names the three places. `revcam.txt` in the dump now shows the
+`revcam`/`revcam-stick` lines, the parameters given and the kept settings. The UI's camera-area
+flag is read at the UI's start and follows at the next start.
+
+**CarPlay's layer after a session that ended during reverse [I code].** The driver hid VIDEO2 with
+`ark168vin_set_display` (no buffer drop); the media host's `fd -1` or last close then released
+the layer's last dmabuf (patch 0010), and at reverse's end the driver enabled VIDEO2 again on the
+released buffer. Fix (`2a6d93c`): LCD patch 0021 exports `ark1668_lcdfb_video_held(layer)`
+(a dmabuf queued or scanned out); VIDEO2 is shown again only then, else left hidden and counted
+(`video2 left hidden N` in `status`). The spike pin `BASE` moved to `7a002ce0` (`be64ec2`).
+
+**Decoder "no video" [V log, I meaning].** The RN6752 status register 0x00 read `10` at the start
+and `10` or `90` at each later reverse; `decoder sees no signal` after the ~3 s detection; 0
+lines measured, 0 fields. Bit 4 is "no video" (stock `rn6752v1_input_signal_check` waits for it to
+be 0 on five reads); bits 7, 5 and 0 give the format only when bit 4 is 0, so the flicker of bit 7
+(`10`/`90`, as on 2026-12-07: `90 90 10 10 10 10 10 90`) carries no information. The decoder
+answers (ID 0401), was reset as stock does it (GPIO 0 low 30 ms, high, 60 ms), took the NTSC
+table and reads channel 0. Our side does not power the camera (the MCU's PC10, at its reverse)
+or select its video input (the MCU's PB0/PB1 mux, from car setting 0x83 "Reverse camera" = 1,
+the owner's stock value, sent at every start). The start format (`cam_mode`) sets the decoder's
+output decoding, not its input detection, so it cannot set bit 4. The same "no video" came at all
+eight reverses of the run (six `10`, two `90` at the first read; the car settings went out
+right after the MCU's announcements), and on 2026-12-07 with the stock
+reset order, and the owner reports the camera failing on stock too. Nothing found on our side;
+no driver change. To narrow it down on the car: another camera or the camera's video line
+measured at the unit, or "Reverse camera" set to another value on the Car Setting page.
+
+**Known, not changed:** the MCU's 13/13 leads GPIO 5 by about 0.4 s when reverse ends (run33:
+20.40 / 20.83, 24.60 / 25.00), so the UI leaves its reverse view about 0.4 s before the driver
+hides the picture and shows VIDEO2 again; in that window a CarPlay page shows the camera
+picture (or black) in its video area. Cosmetic.
+
+Checks (offline): `install/autostart-test.sh` 0 failures (10 new: kept copy, defaults line, the
+run33 hot-plug case, unchanged, while reversing, `REVCAM=0`, an empty file, the diag hook, the
+dispatch); `install/wifi-test.sh` 0; `install/init-test.sh` 0; `install/nand-test.sh` the 4
+failures also at `e4a3a43` (late stick, migration old-only, hot plug, hot plug diag.on; macOS
+timing, a fifth, `quiet`, appears when the machine is loaded); listener host test 0 failures on
+macOS and in the build container (3 runs), glibc/nolibc comparison "same". Patch 0021 applies
+after 0010 on the pinned 4.19 files. UI unchanged: simulator tests not run. Release build: see
+`../install/ARTIFACTS.md` (0.7.1-rc1).

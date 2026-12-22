@@ -129,9 +129,10 @@ for f in ark1668_lcdfb.c ark1668_lcdc_funcs.c ark1668_lcdc.h ark_lcdc_common.h; 
   git -c safe.directory='*' -C /src419/repo show "$P305_COMMIT:$LD/$f" > "/tmp/lcd/$LD/$f"
 done
 git -c safe.directory='*' -C /src419/repo show "$P305_COMMIT:linux/include/linux/soc/arkmicro/ark1668_lcdc_regs.h" > "/tmp/lcd/$LD/ark1668_lcdc_regs.h"
-# 0010: dmabuf import on the video layers (research/video-display-dmabuf.md).
+# 0010: dmabuf import on the video layers (research/video-display-dmabuf.md); 0021: whether a
+# video layer's owner still holds a picture (the reverse camera asks before it shows VIDEO2 again).
 for p in /k419/patches/0002-*.patch /k419/patches/0003-*.patch /k419/patches/0004-*.patch /k612/patches/0001-*.patch \
-         /k612/patches/0010-*.patch; do
+         /k612/patches/0010-*.patch /k612/patches/0021-*.patch; do
   (cd /tmp/lcd && git apply "$p") || { echo "LCD driver: $p does not apply" >&2; exit 1; }
 done
 mkdir -p "$S/drivers/video/fbdev/arkmicro" && cp /tmp/lcd/$LD/*.[ch] "$S/drivers/video/fbdev/arkmicro/"

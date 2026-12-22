@@ -24,7 +24,7 @@ case "$VARIANT" in
 esac
 D=arch/arm/boot/dts/arkmicro
 LIMIT=4063232	# 0x3E0000: the 4 MiB kernel partition less 128 KiB (U-Boot's updater checks nothing)
-GROUPS="bt i2c audio media"
+GROUPS="bt i2c audio media revcam"
 # The Bluetooth firmware (linux-firmware 20261019, pinned): in the modules image
 # (firmware/rtl_bt/) and, when install/nand-builtin.fragment builds it in, in the
 # NAND kernel itself (EXTRA_FIRMWARE, below).
@@ -508,6 +508,23 @@ for g in /spike/modules/*/; do
     cp "$p" "$OUTD/modules/$g/"; echo "$m" >> "$OUTD/modules/$g/load-order.txt"
   done
 done
+# The reverse camera group (src/revcam, research/revcam-build-20261222.md): the
+# bit-banged I2C pair of THIS build (copied into the audio-bus group above) and
+# ark-revcam built against this kernel with W=1 (its Kbuild adds -Werror). In
+# the modules image and the root's module tree like the other groups; the
+# autostart loads it with the settings of revcam.conf (install/p2000-autostart).
+rm -rf $OUTD/modules/revcam "$O/revcam" && mkdir -p $OUTD/modules/revcam "$O/revcam"
+: > $OUTD/modules/revcam/load-order.txt
+cp /k612/src/revcam/Kbuild /k612/src/revcam/ark-revcam.c /k612/src/revcam/rn6752-tables.h "$O/revcam/"
+make -s -C "$S" O="$O" M="$O/revcam" W=1 modules > $OUTD/w1-revcam.log 2>&1 ||
+  { cat $OUTD/w1-revcam.log >&2; die "src/revcam failed to build"; }
+for m in i2c-algo-bit.ko i2c-gpio.ko; do
+  ! grep -qx "audio-bus/$m" "$OUTD/modules/builtin-dropped.txt" || { echo "revcam: $m built in"; continue; }
+  [ -f "$OUTD/modules/audio-bus/$m" ] || die "revcam: $m not built (audio-bus group)"
+  cp "$OUTD/modules/audio-bus/$m" $OUTD/modules/revcam/; echo "$m" >> $OUTD/modules/revcam/load-order.txt
+done
+cp "$O/revcam/ark-revcam.ko" $OUTD/modules/revcam/ && echo ark-revcam.ko >> $OUTD/modules/revcam/load-order.txt
+echo "revcam group: $(tr '\n' ' ' < $OUTD/modules/revcam/load-order.txt)"
 # A group this kernel builds in completely has an empty load order and an empty
 # SHA256SUMS (sha256sum without names would hash its standard input).
 for g in $GROUPS; do

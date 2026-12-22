@@ -16,6 +16,54 @@
 > new `branding/bootlogo.jpg` is 10,611 bytes (`3b721bee…`); the next NAND root moves a flash
 > state's `var/lib/openmmi/*.conf` to `var/lib/openp2000/` once (`install/nand-root.sh` state_migrate).
 
+## OpenP2000 0.7.1-rc2 second release candidate: listener survives a closing UI (built 2026-12-22; built, not confirmed on the car)
+
+**Built from** `d9528db` (local branch `release/0.7.1`, not pushed) by `release/build-release.sh`, VERSION 0.7.1,
+`release/STAGE` `rc2` (to become `alpha` before any publication), 2,005 s. Against rc1: `p2000-mculisten` ignores
+SIGPIPE (`fddf327`), so a UI that closes the key FIFO between the listener's reader check and its write can no
+longer end the listener (keys and reverse lost until a restart); the spike pin `BASE` moved to `7bcdea90` for it
+(`d9528db`). Listener host test 0 failed; release gates: kernel 3,671,621 bytes (391,611 to spare), kernel id
+`581337e3…`, `check-ubi.py` 50 ok, root 412 of 688 PEBs, update tokens ok. Local copy:
+`.local/releases/0.7.1-rc2-d9528db/`.
+
+- zImage `c4cf404e1836535098d80361c687b01b95a13b615c4c96fc4725a0b767120d23`
+- rootfs.img `d630be18a46c0cf45cf53df4d618210b4b4b4e06ffbcfaa4ed5ae9de75e8abc7`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`
+- BUILDINFO `a3f3069c9f5830737fdb1d032babe69691c5c2da85895d7df76f3448e21cc8d0`
+
+## OpenP2000 0.7.1-rc1 first release candidate: reverse camera fixes (built 2026-12-22; built, not confirmed on the car)
+
+**Built from** `be64ec2` (local branch `release/0.7.1` on `117bcb8`, not pushed) by `release/build-release.sh`,
+VERSION 0.7.1, `release/STAGE` `rc1` (to become `alpha` before any publication), 1,207 s, 117 fork patches (unchanged
+from revcam1: the UI is the same). Against revcam1: the MCU listener writes the car's state to a UI that starts or
+restarts in reverse; a stick's `p2000-revcam.conf` applies when plugged in later and is kept in the flash state;
+VIDEO2 stays hidden after reverse when CarPlay gave its layer up (LCD patch 0021); dump and docs
+(`research/revcam-build-20261222.md` section 6). Spike `7a002ce0…` = the new `BASE`. Kernel id `581337e3…`, zImage
+3,671,541 bytes (391,691 to spare), root 54,001,664 bytes = 412 of 688 PEBs, `check-ubi.py` 50 ok, NAND root checks
+0 failed, install verify 0 failed (18 revcam autostart checks), nolibc listener test and comparison ok, `ark-revcam.c`
+W=1 clean. Local copy: `.local/releases/0.7.1-rc1-be64ec2/`.
+
+- zImage `8816f58927c89c3b2d1006c09fcc632a15c0e7fd23d906121b1df7776c4956f5`
+- rootfs.img `61057a8aef4d215bf94dac51f9d1fba93f34789752dc85b79558e70d653dbd6f`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`
+- BUILDINFO `026271a37986b9230e58a1a544538d01e9adfdfb3900690129919016b822544b`
+
+## OpenP2000 0.7.0-alpha.revcam1 test build: reverse camera driver (built 2026-12-22; built, not confirmed on the car)
+
+**Built from** `33d2bc6` (local branch `test/revcam1` on `117bcb8`, not pushed, not a release) by
+`release/build-release.sh`, VERSION 0.7.0, `release/STAGE` `alpha.revcam1`, 1,429 s, 117 fork patches (0117: the UI's
+camera area follows the driver). The 0.7.0-alpha system plus the reverse camera driver: module group `revcam`
+(i2c-algo-bit, i2c-gpio, ark-revcam, W=1 clean) in the kernel id and the NAND root, loaded at boot after the UI,
+switches in `p2000-revcam.conf` on the stick (`REVCAM=0` = off), `revcam.txt` in the stick dump
+(`research/revcam-build-20261222.md`). Kernel id `486d24ff…`, zImage 3,671,373 bytes (391,859 to spare),
+root 54,001,664 bytes = 412 of 688 PEBs, `check-ubi.py` 50 ok, NAND root checks 0 failed. Local copy:
+`.local/releases/0.7.0-alpha-revcam1-33d2bc6/`.
+
+- zImage `d9c07afcc6fc0b8439f04bbf56a06efb2930676d09bf62eaa6e35ab9a8e3ac05`
+- rootfs.img `13b0ae57d8c5a7aa34d4c7a0376a0bf1c90b0492083b94fd27fd939bed568a7a`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`
+- BUILDINFO `1e118f7e90377042306753318e75ff37153560003c712d2eda28a5fe364647ff`
+
 ## OpenP2000 0.6.1-slim1 test build (built 2026-12-21; installed on the car 2026-12-22, owner: it worked)
 
 **Built from** the uncommitted slimming change on main `a9938e8` (now `release/0.7.0`) with the released 0.6.1-alpha

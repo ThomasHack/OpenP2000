@@ -451,7 +451,7 @@ if nand:
 say(not any(re.search(r"(test|modlist)\.sh$|quiet-test|autostart-test", n) for n in kinds), "initramfs carries no test harness or build helper")
 kid = rd(os.path.join(out, "p2000-kernel-id"))
 say(files.get("etc/p2000-kernel-id") == kid and re.fullmatch(rb"[0-9a-f]{64}\n", kid) is not None, "initramfs /etc/p2000-kernel-id = %s" % kid.decode().strip()[:16])
-groups = ("bt", "i2c", "audio", "media")
+groups = ("bt", "i2c", "audio", "media", "revcam")
 for g in groups:
     p = "lib/modules/p2000/%s/" % g
     mine = sorted(n[len(p):] for n in files if n.startswith(p))
@@ -528,7 +528,7 @@ say(os.path.exists(mp) and os.access(mp, os.X_OK) and static_arm(rd(mp)),
 dp = os.path.join(x, "bin/openp2000-dsp")
 say(os.path.exists(dp) and os.access(dp, os.X_OK) and static_arm(rd(dp)),
     "p2000-modules.sqsh bin/openp2000-dsp: static ARM, executable (%d bytes)" % (len(rd(dp)) if os.path.exists(dp) else 0))
-say(sorted(want) == have, "p2000-modules.sqsh holds exactly the four groups, the Bluetooth firmware, hostapd, p2000-mcu-ready, openp2000-dsp and the id%s"
+say(sorted(want) == have, "p2000-modules.sqsh holds exactly the five groups (bt i2c audio media revcam), the Bluetooth firmware, hostapd, p2000-mcu-ready, openp2000-dsp and the id%s"
     % ("" if sorted(want) == have else " (extra: %s; missing: %s)" % (sorted(set(have) - set(want)), sorted(set(want) - set(have)))))
 say(rd(os.path.join(x, "p2000-kernel-id")) == kid, "%s id = the initramfs id" % modimg)
 if nand:

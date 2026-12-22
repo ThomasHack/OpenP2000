@@ -457,3 +457,11 @@ of ui-0007 reverse view except for the shared simulator file); renders `car-sett
   opening the CarPlay tile sends the phone to its CarPlay home screen (core `projection/screens.rs`
   `asked()` sends `Do::Home` when the main screen switches to projection); fix in progress as a config
   flag (off on the P2000).
+
+## 11. Driver in a local test build (2026-12-22, offline; not yet on the car)
+
+The driver is in the local test build 0.7.0-alpha.revcam1 (branch `test/revcam1`, not pushed):
+loaded at boot after the UI, picture on VIDEO1 moved under the UI's layer, hidden when the decoder
+reports no video or frames stop, CarPlay's layer hidden during the picture, switches in
+`p2000-revcam.conf` (`REVCAM=0` = off). Design, evidence, switches and checks:
+`revcam-build-20261222.md`.

@@ -34,6 +34,7 @@ fresh() {
 	done
 	: > "$U/mnt/p2000-modules.sqsh"
 	mkdir -p "$U/img/bin"; printf '#!/bin/sh\n' > "$U/img/bin/p2000-mcu-ready"; chmod 755 "$U/img/bin/p2000-mcu-ready"
+	mkdir -p "$U/img/revcam"; for m in i2c-algo-bit i2c-gpio ark-revcam; do echo "$m" > "$U/img/revcam/$m.ko"; done
 	printf 'kernel\r\n' > "$U/mnt/update"
 	zimage "$ID"
 	echo "$ID" > "$U/state/dt-id"
@@ -85,6 +86,10 @@ kmod_umount() { rec UMOUNT; rm -rf "\$KMOD_DIR" "\$U/state/mounted"; }
 fw_path_set() { rec "FWPATH \$1"; }
 mcu_ready_send() { rec MCU_SEND; return \$(cat "\$U/state/mcu-rc" 2>/dev/null || echo 0); }
 kmod_insmod() { rec "INSMOD \${1#\$U/}"; [ -f "\$1" ] || return 1; : > "\$U/state/mod-\${1##*/}"; }
+REVCAM_RC=\$U/run/revcam-rc REVCAM_ARGS=\$U/run/revcam.args REVCAM_STICK_WAIT_S=3 REVCAM_STICK_LOCK=\$U/run/revcam-stick.lock
+revcam_rmmod() { rec RMMOD; rm -f "\$U/state/mod-ark-revcam.ko"; }
+revcam_reversing() { [ -e "\$U/state/reversing" ]; }
+revcam_insmod() { f=\$1; shift; rec "REVCAM \${f#\$U/} \$*"; [ ! -e "\$U/state/revcam-fail" ] || return 1; : > "\$U/state/mod-\${f##*/}"; }
 $1
 main
 EOF
@@ -105,7 +110,7 @@ fresh; run ""
 	ok "kernel-only update with the running kernel's zImage: renamed to update.done" || bad "update not renamed: $(st update)"
 # audio loads in the background (from services-bt on): its own order only
 want="INSMOD kmod/bt/bt-m1.ko INSMOD kmod/bt/bt-m2.ko INSMOD kmod/bt/bt-m3.ko INSMOD kmod/i2c/i2c-m1.ko INSMOD kmod/i2c/i2c-m2.ko INSMOD kmod/i2c/i2c-m3.ko INSMOD kmod/media/media-m1.ko INSMOD kmod/media/media-m2.ko INSMOD kmod/media/media-m3.ko"
-[ "$(grep '^INSMOD' "$U/trace" | grep -v /audio/ | tr '\n' ' ' | sed 's/ $//')" = "$want" ] &&
+[ "$(grep '^INSMOD' "$U/trace" | grep -v -e /audio/ -e /revcam/ | tr '\n' ' ' | sed 's/ $//')" = "$want" ] &&
 	[ "$(grep '^INSMOD kmod/audio/' "$U/trace" | tr '\n' ' ' | sed 's/ $//')" = "INSMOD kmod/audio/audio-m1.ko INSMOD kmod/audio/audio-m2.ko INSMOD kmod/audio/audio-m3.ko" ] &&
 	ok "modules: read from the mounted p2000-modules.sqsh, bt i2c media in order, audio in its own order" || bad "module paths: $(grep '^INSMOD' "$U/trace" | tr '\n' ' ')"
 grep -qx "FWPATH $U/kmod/firmware" "$U/trace" && [ "$(grep -n -m1 FWPATH "$U/trace" | cut -d: -f1)" -lt "$(grep -n -m1 INSMOD "$U/trace" | cut -d: -f1)" ] &&
@@ -187,7 +192,7 @@ fresh; : > "$U/mnt/p2000-mcu-ready.enable"; run 'mcu_ready_send() { sleep 1; rec
 o=$(cut -d' ' -f2 "$U/run/status" | tr '\n' ' ')
 [ "$(grep -n -m1 '^MCU_SEND' "$U/trace" | cut -d: -f1)" -gt "$(grep -n -m1 '^UI_START' "$U/trace" | cut -d: -f1)" ] &&
 	[ "$(grep -n -m1 '^MCU_SEND' "$U/trace" | cut -d: -f1)" -gt "$(grep -n -m1 '^INSMOD kmod/bt/bt-m3.ko' "$U/trace" | cut -d: -f1)" ] &&
-	case "$o" in "start update modules lcd "*" mcu-ready done ") true ;; *) false ;; esac &&
+	case "$o" in "start update modules lcd "*" mcu-ready revcam done ") true ;; *) false ;; esac &&
 	[ "$(st mcu-ready)" = "sent (enabled by p2000-mcu-ready.enable on the stick)" ] && [ "$(last_status)" = "done 0" ] &&
 	grep -q "autostart mcu-ready sending in the background" "$U/root/run/p2000-boot-times" &&
 	ok "mcu-ready: same gate and send, in the background (LCD, UI, Bluetooth do not wait); marked before done" || bad "mcu-ready background: $o / $(tr '\n' '|' < "$U/trace")"
@@ -382,6 +387,92 @@ sb=$(steps_in "$K/initramfs/p2000-autostart" '/^main() {/,/^}/p')
 ib=$(steps_in "$K/install/p2000-autostart" '/^bt_bg_start() {/,/^}/p; /^bt_join() {/,/^}/p; /^net_config() {/,/^}/p; /^main() {/,/^}/p')
 [ -n "$sb" ] && [ "$sb" = "$ib" ] && ok "install main() has the shared main's steps ($(printf '%s\n' "$sb" | wc -l | tr -d ' ') kinds), only in another order" ||
 	bad "install main() and the shared main differ in their steps: $(printf '%s\n' "$sb" > "$T/sb"; printf '%s\n' "$ib" > "$T/ib"; diff "$T/sb" "$T/ib" | grep '^[<>]' | tr '\n' ' ')"
+
+# ---- reverse camera (revcam group, revcam.conf, the UI's flag) ---------------------------
+D="mode=2 layer=3 prio=1 hide_video2=1 frame_timeout_ms=250 status_ms=200 out_w=848 out_h=480 out_x=0 out_y=0 cam_mode=ntsc"
+fresh; run ""
+grep -q "^REVCAM kmod/revcam/ark-revcam.ko $D\$" "$U/trace" && grep -q "^INSMOD kmod/revcam/i2c-algo-bit.ko\$" "$U/trace" &&
+	grep -q "^INSMOD kmod/revcam/i2c-gpio.ko\$" "$U/trace" && [ "$(st revcam)" = "loaded ($D; settings: defaults)" ] &&
+	[ "$(sed -n '/LCD_START/=' "$U/trace")" -lt "$(sed -n '/^REVCAM /=' "$U/trace")" ] && [ "$(last_status)" = "done 0" ] &&
+	ok "revcam: no revcam.conf: the I2C pair, then ark-revcam with the defaults, after the LCD; done 0" ||
+	bad "revcam defaults: $(st revcam) / $(grep -i revcam "$U/trace" | tr '\n' '|')"
+fresh; printf '# test\r\nREVCAM_PRIO=0\r\nREVCAM_LAYER=5\nREVCAM_OUT=1280,480,0,0\nREVCAM_TIMEOUT_MS=abc\nREVCAM_FOO=1\nREVCAM_CAMERA=pal\nnot a pair\nREVCAM_OUT=1280,480,10,0\n' > "$U/mnt/p2000-revcam.conf"
+mkdir -p "$U/root/etc/openp2000"; echo REVCAM=0 > "$U/root/etc/openp2000/revcam.conf"
+run ""
+E="mode=2 layer=3 prio=0 hide_video2=1 frame_timeout_ms=250 status_ms=200 out_w=1280 out_h=480 out_x=0 out_y=0 cam_mode=pal"
+grep -q "^REVCAM kmod/revcam/ark-revcam.ko $E\$" "$U/trace" && [ "$(st revcam)" = "loaded ($E; settings: $U/mnt/p2000-revcam.conf)" ] &&
+	grep -q "line 3: bad value for REVCAM_LAYER" "$U/out" && grep -q "line 5: bad value for REVCAM_TIMEOUT_MS" "$U/out" &&
+	grep -q "line 6: unknown key REVCAM_FOO" "$U/out" && grep -q "line 8: not KEY=value" "$U/out" && grep -q "line 9: bad value for REVCAM_OUT" "$U/out" &&
+	ok "revcam.conf on the stick wins over the root's (never merged); CRs, comments, bad values (default kept), unknown keys, a rectangle off the panel" ||
+	bad "revcam.conf: $(st revcam) / $(grep -i revcam "$U/out" | tr '\n' '|')"
+cmp -s "$U/mnt/p2000-revcam.conf" "$U/root/var/lib/openp2000/revcam.conf" && [ "$(cat "$U/run/revcam.args")" = "$E" ] &&
+	ok "revcam: the stick's file at the start is kept as /var/lib/openp2000/revcam.conf; the loaded parameters recorded" ||
+	bad "revcam keep at start: $(ls "$U/root/var/lib/openp2000" 2>&1) / $(cat "$U/run/revcam.args" 2>&1)"
+fresh; mkdir -p "$U/root/var/lib/openp2000" "$U/root/etc/openp2000"; echo REVCAM_CAMERA=pal > "$U/root/var/lib/openp2000/revcam.conf"
+echo REVCAM=0 > "$U/root/etc/openp2000/revcam.conf"; run ""
+P="mode=2 layer=3 prio=1 hide_video2=1 frame_timeout_ms=250 status_ms=200 out_w=848 out_h=480 out_x=0 out_y=0 cam_mode=pal"
+grep -q "^REVCAM kmod/revcam/ark-revcam.ko $P\$" "$U/trace" && [ "$(st revcam)" = "loaded ($P; settings: $U/root/var/lib/openp2000/revcam.conf)" ] &&
+	ok "revcam: no stick at the start: the copy kept from an earlier stick wins over the root's" || bad "revcam kept copy: $(st revcam)"
+fresh; run ""
+grep -q "revcam: defaults (no p2000-revcam.conf on a stick at the start, none kept from an earlier stick, no /etc/openp2000/revcam.conf)" "$U/out" &&
+	ok "revcam: defaults say where nothing was found" || bad "revcam defaults message: $(grep revcam "$U/out" | tr '\n' '|')"
+# A stick plugged in while the unit runs (car log 2026-12-22 run33: the stick came at 53 s,
+# after the start had read "no revcam.conf"): init hands its file to revcam-stick.
+stick_hot() {	# stick_hot FILE-CONTENT [setup]: the driver loaded with $D, then revcam-stick
+	fresh; mkdir -p "$U/kmod"; cp -R "$U/img/." "$U/kmod/"; : > "$U/state/mod-ark-revcam.ko"; echo "$D" > "$U/run/revcam.args"
+	printf "$1" > "$U/hot.conf"; eval "${2:-:}"
+	run 'main() { revcam_stick "$U/hot.conf"; }'
+}
+stick_hot 'REVCAM_CAMERA=pal\r\n'
+grep -q '^RMMOD$' "$U/trace" && grep -q "^REVCAM kmod/revcam/ark-revcam.ko $P\$" "$U/trace" &&
+	[ "$(sed -n '/^RMMOD$/=' "$U/trace")" -lt "$(sed -n '/^REVCAM /=' "$U/trace")" ] &&
+	[ "$(st revcam-stick)" = "loaded again ($P; kept for the next starts)" ] && cmp -s "$U/hot.conf" "$U/root/var/lib/openp2000/revcam.conf" &&
+	[ "$(cat "$U/run/revcam.args")" = "$P" ] &&
+	ok "revcam-stick: a stick plugged in later: kept, the driver unloaded and loaded with its settings" ||
+	bad "revcam-stick: $(st revcam-stick) / $(tr '\n' '|' < "$U/trace")"
+stick_hot 'REVCAM_CAMERA=pal\n' 'mkdir -p "$U/root/var/lib/openp2000"; cp "$U/hot.conf" "$U/root/var/lib/openp2000/revcam.conf"; echo "$P" > "$U/run/revcam.args"'
+! grep -q '^RMMOD\|^REVCAM ' "$U/trace" && [ "$(st revcam-stick)" = "unchanged ($P; the same as the kept one)" ] &&
+	ok "revcam-stick: the same settings again: nothing reloaded" || bad "revcam-stick unchanged: $(st revcam-stick)"
+stick_hot 'REVCAM_CAMERA=pal\n' ': > "$U/state/reversing"'
+! grep -q '^RMMOD\|^REVCAM ' "$U/trace" && [ "$(st revcam-stick)" = "not applied now (still reversing after 3 s; kept for the next starts)" ] &&
+	cmp -s "$U/hot.conf" "$U/root/var/lib/openp2000/revcam.conf" &&
+	ok "revcam-stick: never reloaded while reversing; kept for the next start" || bad "revcam-stick reversing: $(st revcam-stick)"
+stick_hot '# off\nREVCAM=0\n'
+grep -q '^RMMOD$' "$U/trace" && ! grep -q '^REVCAM ' "$U/trace" && [ ! -e "$U/run/revcam.args" ] &&
+	[ "$(st revcam-stick)" = "off (REVCAM=0: driver unloaded; the UI's camera area follows at the next start; kept for the next starts)" ] &&
+	ok "revcam-stick: REVCAM=0 unloads the driver" || bad "revcam-stick off: $(st revcam-stick)"
+stick_hot '# defaults\n' 'rm -f "$U/state/mod-ark-revcam.ko" "$U/run/revcam.args"'
+! grep -q '^RMMOD$' "$U/trace" && grep -q "^REVCAM kmod/revcam/ark-revcam.ko $D\$" "$U/trace" && [ "$(st revcam-stick)" = "loaded again ($D; kept for the next starts)" ] &&
+	ok "revcam-stick: a file without settings: the defaults, loaded when it was not" || bad "revcam-stick defaults: $(st revcam-stick)"
+# init's side (diag.sh): the stick's file copied to RAM, then revcam-stick in the background
+mkdir -p "$T/dg/mnt" "$T/dg/run" "$T/dg/logs"; printf 'REVCAM_PRIO=0\n' > "$T/dg/mnt/p2000-revcam.conf"
+printf '#!/bin/sh\necho "$*" > "%s/dg/called"; cat "$2" > "%s/dg/seen"\n' "$T" "$T" > "$T/dg/as"; chmod 755 "$T/dg/as"
+( DIAG_MNT=$T/dg/mnt DIAG_RUN=$T/dg/run DIAG_LOGS=$T/dg/logs DIAG_AUTOSTART=$T/dg/as; . "$K/install/diag.sh"; diag_note() { echo "$*" >> "$T/dg/notes"; }; diag_revcam_stick )
+i=0; while [ ! -s "$T/dg/seen" ] && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+[ "$(cat "$T/dg/called" 2>/dev/null)" = "revcam-stick $T/dg/run/p2000-revcam.stick" ] && [ "$(cat "$T/dg/seen")" = REVCAM_PRIO=0 ] &&
+	grep -q "p2000-revcam.conf on the stick: kept and applied" "$T/dg/notes" &&
+	ok "diag.sh: a hot-plugged stick's p2000-revcam.conf goes to p2000-autostart revcam-stick (a RAM copy)" ||
+	bad "diag revcam-stick hook: $(cat "$T/dg/called" "$T/dg/notes" 2>&1 | tr '\n' '|')"
+grep -q 'revcam-stick) revcam_stick "${2:-}" ;;' "$K/install/p2000-autostart-nand" &&
+	ok "p2000-autostart-nand dispatches revcam-stick" || bad "no revcam-stick in p2000-autostart-nand"
+fresh; mkdir -p "$U/root/etc/openp2000"; printf 'REVCAM=0\n' > "$U/root/etc/openp2000/revcam.conf"; run ""
+! grep -q -i 'revcam' "$U/trace" && [ "$(st revcam)" = "off (REVCAM=0 in $U/root/etc/openp2000/revcam.conf)" ] && [ "$(last_status)" = "done 0" ] &&
+	ok "revcam: REVCAM=0 in the root's revcam.conf: nothing loaded, done 0" || bad "REVCAM=0: $(st revcam)"
+fresh; : > "$U/state/revcam-fail"; run ""
+[ "$(st revcam)" = "failed (insmod ark-revcam $D: see the kernel log)" ] && [ "$(last_status)" = "done 1" ] && [ "$(st livi)" = started ] &&
+	ok "revcam: a failed insmod is marked and counted; the rest of the start goes on" || bad "revcam insmod fail: $(st revcam) / $(st livi)"
+fresh; rm -rf "$U/img/revcam"; run ""
+[ "$(st revcam)" = "failed (no revcam/ark-revcam.ko in the modules: not attached, or built without it)" ] && ! grep -q '^REVCAM ' "$U/trace" &&
+	ok "revcam: modules without the revcam group: failed, nothing loaded" || bad "revcam missing: $(st revcam)"
+fresh; run 'lcd_start() { rec LCD_START; }
+pause() { :; }'
+! grep -q '^REVCAM \|revcam' "$U/trace" && [ -z "$(st revcam)" ] && ok "revcam: no LCD, no reverse camera (its exports need the LCD driver)" || bad "revcam without LCD: $(st revcam)"
+( P2000_INSTALL_LIB=1 P2000_AUTOSTART_BASE="$K/initramfs/p2000-autostart" P2000_HYGIENE_LIB="$K/install/stick-hygiene.sh"; . "$K/install/p2000-autostart"
+  revcam_ui || exit 1; REVCAM_MODE=1; ! revcam_ui || exit 1; REVCAM_MODE=2 REVCAM=0; ! revcam_ui || exit 1; REVCAM=1 REVCAM_UI=0; ! revcam_ui ) &&
+	ok "revcam: the UI follows the driver only with REVCAM=1, mode 2 and REVCAM_UI=1" || bad "revcam_ui"
+b=$(sed -n '/^ui_start() {/,/^}/p' "$K/initramfs/p2000-autostart" | sed 's/ --core </ --core "$@" </')
+i=$(sed -n '/^ui_start() {/,/^}/p' "$K/install/p2000-autostart" | grep -v 'revcam_ui; then set --')
+[ -n "$b" ] && [ "$b" = "$i" ] && ok "install ui_start() = the shared one + the --reverse-camera argument" || bad "install ui_start() drifted from the shared one"
 
 # ---- settings without a program per line ----------------------------------------------
 # The same file through the shared settings() and the install one: the same values and messages;

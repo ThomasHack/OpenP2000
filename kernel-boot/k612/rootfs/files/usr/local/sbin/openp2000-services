@@ -26,6 +26,12 @@
 # pipewire-pulse at 5 (pipewire*.conf.d/45-p2000-nice.conf: module-rt's nice level; their
 # data threads stay real-time), wireplumber at 10 (WirePlumber takes no module-rt override:
 # its threads are reniced once it runs; its data thread stays real-time).
+# Once the start is over (the autostart's "done", or at once when no autostart runs, plus
+# OPENP2000_PW_RENICE_DELAY, 20 s) a detached waiter puts the main threads of pipewire and
+# pipewire-pulse back to module-rt's own -11 (OPENP2000_NICE_PW_RUN; equal to the start's
+# nice: no waiter). pipewire-pulse's main thread moves every block of a call's downlink and
+# microphone between LIVI and the data loop; at nice 5 on the single core, during a call
+# that keeps the core 90-100 % busy, it fell behind (research/call-audio-choppy-20261222.md).
 # Idempotent: a component that is already running is left alone; two runs of the same part
 # at once are serialised (flock). Logs go to /tmp. One "<uptime> services <what>" line per
 # daemon in /run/p2000-boot-times (no secrets).
@@ -47,6 +53,9 @@ TIMES=${OPENP2000_BOOT_TIMES:-/run/p2000-boot-times}
 # niceness of the PipeWire trio at start (module-rt then applies 45-p2000-nice.conf)
 NICE_PW=${OPENP2000_NICE_PW:-5}
 NICE_WP=${OPENP2000_NICE_WP:-10}
+# ...and of pipewire's and pipewire-pulse's main threads once the start is over (module-rt's own)
+NICE_PW_RUN=${OPENP2000_NICE_PW_RUN:--11}
+PW_RENICE_DELAY=${OPENP2000_PW_RENICE_DELAY:-20}
 
 say() { echo "openp2000-services: $*"; }
 die() { echo "openp2000-services: $*" >&2; stamp "failed: $*"; exit 1; }
@@ -143,6 +152,54 @@ ready() {
 # renice_all PID N: every thread of PID to nice N (renice works per thread on Linux)
 renice_all() {
 	for t in /proc/"$1"/task/*; do renice -n "$2" -p "${t##*/}" > /dev/null 2>&1; done
+	return 0
+}
+# p2000-autostart is starting the unit: a line with " autostart start " in the timing record and
+# none with " autostart done " (the same function as openp2000-carplay's; shell builtins only)
+autostart_running() {
+	s_= d_=
+	{ while IFS= read -r l_ || [ -n "$l_" ]; do
+		case $l_ in *' autostart start '*) s_=1 ;; esac
+		case $l_ in *' autostart done '*) d_=1 ;; esac
+	done < "$TIMES"; } 2>/dev/null
+	[ -n "$s_" ] && [ -z "$d_" ]
+}
+# nice_of PID: the nice value of that thread (field 19 of /proc/PID/stat), ? if it cannot be read
+nice_of() {
+	s_=; { read -r s_ < "/proc/$1/stat"; } 2>/dev/null
+	case $s_ in *') '*) ;; *) echo '?'; return 0 ;; esac
+	set -- ${s_##*) }
+	echo "${17:-?}"
+}
+# pw_renice: the main threads of pipewire and pipewire-pulse (the thread whose id is the pid; their
+# data loops stay SCHED_FIFO, WirePlumber stays as it is) to NICE_PW_RUN. The value comes first,
+# without -n: absolute in util-linux and in BusyBox alike (BusyBox's -n adds to the present
+# value). Idempotent; a daemon that is not running is skipped; never fails.
+pw_renice() {
+	for n_ in pipewire pipewire-pulse; do
+		p_=$(pidf "$RUN/$n_.pid")
+		[ -n "$p_" ] && kill -0 "$p_" 2>/dev/null || continue
+		renice "$NICE_PW_RUN" -p "$p_" > /dev/null 2>&1
+		stamp "$n_ main thread at nice $(nice_of "$p_")"
+	done
+	return 0
+}
+# pw_renice_late: pw_renice in a detached waiter, once the start is over: after the autostart's
+# "done" (at most 300 s of waiting for it; at once when no autostart runs), plus PW_RENICE_DELAY
+# seconds (CarPlay's first picture and the first streams' set-up, the window nice 5 is for). One
+# waiter at a time ($RUN/pw-renice.pid); `stop` ends it. Nothing when NICE_PW_RUN is the start's.
+pw_renice_late() {
+	[ "$NICE_PW_RUN" = "$NICE_PW" ] && return 0
+	alive pw-renice && return 0
+	case $PW_RENICE_DELAY in '' | *[!0-9]*) PW_RENICE_DELAY=20 ;; esac
+	( trap '' HUP
+	  i_=0
+	  while [ "$i_" -lt 300 ] && autostart_running; do sleep 1; i_=$((i_ + 1)); done
+	  sleep "$PW_RENICE_DELAY"
+	  pw_renice
+	  rm -f "$RUN/pw-renice.pid" ) > /dev/null 2>&1 < /dev/null 9>&- 7>&- &
+	echo $! > "$RUN/pw-renice.pid"
+	stamp "pipewire renice to $NICE_PW_RUN scheduled"
 	return 0
 }
 # lock PART: one start of a part at a time (a second waits, then finds it running)
@@ -330,6 +387,8 @@ start_audio() {
 	if alive wireplumber; then renice_all "$(pidf "$RUN/wireplumber.pid")" "$NICE_WP"
 	else say "warning: wireplumber is not running (see /tmp/wireplumber.log)"; stamp "wireplumber exited"; fi
 	stamp "audio up"
+	# nice 5 is for the start only (see the top): back to module-rt's -11 once it is over
+	if alive pipewire || alive pipewire-pulse; then pw_renice_late; fi
 	return 0
 }
 
@@ -444,7 +503,7 @@ stopone() {
 
 stop() {
 	if alive btmon-ring; then pkill -x btmon 2>/dev/null; fi
-	for n in btmon-ring pipewire-pulse wireplumber pipewire dbus-session avahi bluetoothd; do stopone "$n"; done
+	for n in pw-renice btmon-ring pipewire-pulse wireplumber pipewire dbus-session avahi bluetoothd; do stopone "$n"; done
 	rm -f "$SESSBUS"
 	p=$(cat /run/dbus/pid 2>/dev/null) && kill "$p" 2>/dev/null && say "system dbus stopped"
 	return 0

@@ -13,7 +13,7 @@ To release, add bullets under "Unreleased" and run
 
 ## Unreleased
 
-Nothing yet.
+- Steadier call and Siri audio on a busy system: the call's audio path gets a higher priority, the audio cycle no longer changes size when a call or Siri starts, and a short hiccup costs one short gap instead of repeated drops. *Offline.*
 
 ## 0.7.1 (2026-12-22)
 

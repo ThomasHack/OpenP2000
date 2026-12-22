@@ -145,8 +145,9 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0127 | Settings: Wireless Android Auto, kept across a power-off |
 | 0128 | Touches on the phone's picture go to the phone |
 | 0129 | The desktop UI builds again (three fields of 0120 were missing there) |
+| 0130 | The reverse view draws no parking sensors unless `--parking-sensors` is given |
 
-0117 to 0129 are tested in the simulator and with unit tests only, not on a unit.
+0117 to 0130 are tested in the simulator and with unit tests only, not on a unit.
 
 Patches 0001 through 0016 correspond to the fork branch `openp2000/main-pr` (2026-12-16): the branches named above with the author address of 0009 and 0010 set to the GitHub noreply address; same tree (`c5396452`).
 

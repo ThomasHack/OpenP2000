@@ -12,9 +12,10 @@
  * one interrupt per field and one per frame; no pixel is copied. Userspace is
  * not involved: the camera picture appears even if the UI is dead.
  *
- * Differences to stock: the picture goes to VIDEO1 (layer 3, priority 4 =
- * topmost with the firmware priorities) instead of VIDEO2, so CarPlay's video
- * on VIDEO2 and the UI on OSD1 keep running untouched underneath; only every
+ * Differences to stock: the picture goes to VIDEO1 (layer 3; priority 4 =
+ * topmost with the firmware priorities, inferred; a 4.19 test on 2026-11-18
+ * saw nothing on VIDEO1 at that priority) instead of VIDEO2, so CarPlay's
+ * decoder can keep writing VIDEO2 meanwhile; only every
  * second field is deinterlaced (30 frames/s for NTSC); the reverse input is
  * polled (our GPIO driver has no interrupts); the RN6752 tables are stock's
  * bytes (rn6752-tables.h, generated from the vendor kernel).
@@ -26,7 +27,17 @@
  * mode=1 CAPTURE: configures the decoder; on reverse (or "force") captures
  *        capture_frames frames into RAM, stops and keeps the last field and
  *        frame for the "field" and "frame" sysfs files. No display change.
- * mode=2 DISPLAY: on reverse shows the camera on VIDEO1 until reverse ends.
+ * mode=2 DISPLAY: on reverse shows the camera on VIDEO1 until reverse ends,
+ *        in the camera area of the UI's reverse view (out_*), with VIDEO1
+ *        moved under the UI's layer (prio=1) so the UI's guide lines stay on
+ *        top, and VIDEO2 (CarPlay) hidden until reverse ends (hide_video2).
+ *        Never a frozen frame: the picture is hidden while the decoder
+ *        reports no video (status bit 4, polled every status_ms) and when no
+ *        new frame came for frame_timeout_ms; it shows again with fresh
+ *        frames. Leaving reverse, a failed set-up or unloading puts the
+ *        layer order and VIDEO2 back. "showing" in sysfs reads 1 while the
+ *        picture is up; the UI makes its camera area see-through only then
+ *        (research/revcam-build-20261222.md).
  *
  * Without a device-tree node (board=1, the default) the module creates its
  * own devices for hand loading: i2c-gpio bus 1 on gpio0 lines 3 (SDA) and 2
@@ -98,14 +109,33 @@ MODULE_PARM_DESC(poll_ms, "reverse input poll period; a change must hold for two
 
 static int layer = 3;
 module_param(layer, int, 0444);
-MODULE_PARM_DESC(layer, "LCD layer: 3 VIDEO1 (default, topmost), 4 VIDEO2 (stock's, shared with CarPlay)");
+MODULE_PARM_DESC(layer, "LCD layer: 3 VIDEO1 (default), 4 VIDEO2 (stock's, CarPlay's: refused while CarPlay shows on it)");
 
-static int out_x, out_y, out_w = 1280, out_h = 480;
+static int prio = 1;
+module_param(prio, int, 0444);
+MODULE_PARM_DESC(prio, "layer 3 only: 1 (default) VIDEO1 and OSD1 swap places in the layer order while the picture shows "
+		 "(camera under the UI's guide lines, over VIDEO2), 0 the firmware's order (VIDEO1 above the UI, inferred)");
+
+static bool hide_video2 = true;
+module_param(hide_video2, bool, 0444);
+MODULE_PARM_DESC(hide_video2, "layer 3 only: from the first picture until reverse ends, VIDEO2 (CarPlay) is hidden, "
+		 "so nothing of the phone can show in the camera area (default 1)");
+
+static int frame_timeout_ms = 250;
+module_param(frame_timeout_ms, int, 0444);
+MODULE_PARM_DESC(frame_timeout_ms, "mode 2: no new frame for this long hides the picture (never a frozen frame; default 250)");
+
+static int status_ms = 200;
+module_param(status_ms, int, 0444);
+MODULE_PARM_DESC(status_ms, "decoder status poll while capturing; status bit 4 (no video) hides the picture (default 200, 0 off)");
+
+/* The camera area of the UI's reverse view (ui/reverse.slint: 1280 - 432 px sensor panel). */
+static int out_x, out_y, out_w = 848, out_h = 480;
 module_param(out_x, int, 0444);
 module_param(out_y, int, 0444);
 module_param(out_w, int, 0444);
 module_param(out_h, int, 0444);
-MODULE_PARM_DESC(out_w, "picture width on the panel (default 1280, full screen as stock)");
+MODULE_PARM_DESC(out_w, "picture width on the panel (default 848: the camera area of the UI's reverse view; 1280 full screen as stock)");
 
 /* ---- hardware ---------------------------------------------------------- */
 
@@ -206,6 +236,8 @@ struct ark_disp_addr {
 };
 int ark168vin_set_display(int layer, unsigned int cmd, void *arg);
 int ark168vin_set_scal(int layer, int src_w, int src_h, int out_w, int out_h);
+/* -1 while the LCD driver has not started (its register base is still NULL) */
+int ark_disp_set_layer_en(int layer_id, int enable);
 #define VIN_SHOW_WINDOW		_IO('O', 55)
 #define VIN_HIDE_WINDOW		_IO('O', 56)
 #define VIN_SET_WINDOW_POS	_IO('O', 57)
@@ -250,6 +282,20 @@ struct revcam {
 
 	int dec_id, dec_fmt;
 	char report[1536];
+
+	/* mode 2: what the display may do and what was changed (rc->lock) */
+	bool lcd_ok;			/* the LCD driver answered at capture start */
+	bool no_video;			/* decoder status bit 4 at the last poll */
+	bool busy;			/* layer 4 refused: CarPlay shows on VIDEO2 */
+	bool v2_hidden;			/* VIDEO2 hidden by us until reverse ends */
+	bool prio_set;			/* LCDC 0x60 swapped by us; prio0_saved restores it */
+	u32 prio0_saved;
+	unsigned long last_shown;	/* jiffies of the last frame put on the layer */
+	unsigned long n_shows, n_hides, n_lost_timeout, n_lost_decoder, n_v2_rehide;
+	struct timer_list watch_timer;	/* frozen-frame watchdog */
+	struct delayed_work status_work;/* decoder status poll */
+	int dec_status;			/* last status register value, -errno */
+	unsigned long n_status_err;
 };
 
 /* ---- register helpers --------------------------------------------------- */
@@ -445,12 +491,66 @@ static void layer_setup(struct revcam *rc)
 	rc->crop_off = crop * sw * 2;
 }
 
+#define CTL_VIDEO1		BIT(5)
+#define CTL_VIDEO2		BIT(6)
+#define PRIO_VIDEO1(v)		((v) & 0x7)		/* LCDC 0x60 [2:0] */
+#define PRIO_OSD1(v)		(((v) >> 8) & 0x7)	/* LCDC 0x60 [10:8] */
+
+/*
+ * Before the first picture of a reverse (layer 3 only): VIDEO1 under the UI's
+ * layer (prio=1) and VIDEO2 hidden (hide_video2). The firmware's priorities
+ * (0x60 = 03000204: VIDEO1 4, OSD1 2, OSD2 0, OSD3 3; 0x64 [2:0] VIDEO2 1) put
+ * VIDEO1 on top if a higher number is higher up, which is inferred from
+ * CarPlay's VIDEO2 (1) showing only through transparent OSD1 (2) pixels. The
+ * swap gives VIDEO1 2 and OSD1 4: from the bottom OSD2, VIDEO2, VIDEO1, OSD3,
+ * OSD1. The LCD driver never writes 0x60. Called with rc->lock held.
+ */
+static void display_take(struct revcam *rc)
+{
+	u32 p;
+
+	if (layer != 3)
+		return;
+	if (prio && !rc->prio_set) {
+		p = rd(rc->lcdc, LCDC_PRIO0);
+		if (PRIO_VIDEO1(p) > PRIO_OSD1(p)) {
+			rc->prio0_saved = p;
+			wr(rc->lcdc, LCDC_PRIO0, (p & ~0x707) | PRIO_OSD1(p) | PRIO_VIDEO1(p) << 8);
+			rc->prio_set = true;
+			dev_info(rc->dev, "layer order: VIDEO1 under the UI (0x60 %08x -> %08x)\n",
+				 p, rd(rc->lcdc, LCDC_PRIO0));
+		}
+	}
+	if (hide_video2 && !rc->v2_hidden && (rd(rc->lcdc, LCDC_CONTROL) & CTL_VIDEO2)) {
+		ark168vin_set_display(4, VIN_HIDE_WINDOW, NULL);
+		rc->v2_hidden = true;
+		dev_info(rc->dev, "VIDEO2 (CarPlay) hidden until reverse ends\n");
+	}
+}
+
 static void layer_show(struct revcam *rc, dma_addr_t a)
 {
 	struct ark_disp_addr addr = { .yaddr = a + rc->crop_off };
-	u32 bit = layer == 3 ? BIT(5) : BIT(6);
+	u32 bit = layer == 3 ? CTL_VIDEO1 : CTL_VIDEO2;
 
+	/* never without the LCD driver, without video, or over CarPlay's picture */
+	if (!rc->lcd_ok || rc->no_video || rc->busy)
+		return;
+	if (!rc->showing) {
+		if (layer == 4 && (rd(rc->lcdc, LCDC_CONTROL) & CTL_VIDEO2)) {
+			rc->busy = true;
+			dev_warn(rc->dev, "layer 4 (VIDEO2) is in use (CarPlay?): no picture this reverse\n");
+			return;
+		}
+		layer_setup(rc);
+		display_take(rc);
+	} else if (rc->v2_hidden && (rd(rc->lcdc, LCDC_CONTROL) & CTL_VIDEO2)) {
+		/* CarPlay showed its layer again (a session started): hide it again */
+		ark168vin_set_display(4, VIN_HIDE_WINDOW, NULL);
+		rc->n_v2_rehide++;
+	}
 	ark168vin_set_display(layer, VIN_SET_WINDOW_ADDR, &addr);
+	rc->last_shown = jiffies;
 	/*
 	 * The LCD driver changes LCDC_CONTROL with unlocked read-modify-writes
 	 * (CarPlay's layer show/hide); one racing with ours could drop our
@@ -458,18 +558,41 @@ static void layer_show(struct revcam *rc, dma_addr_t a)
 	 */
 	if (!rc->showing || !(rd(rc->lcdc, LCDC_CONTROL) & bit)) {
 		ark168vin_set_display(layer, VIN_SHOW_WINDOW, NULL);
-		dev_info(rc->dev, "picture %s on layer %d (%ux%u)\n",
-			 rc->showing ? "re-enabled" : "shown", layer, rc->width, rc->height);
+		dev_info(rc->dev, "picture %s on layer %d (%ux%u to %dx%d at %d,%d)\n",
+			 rc->showing ? "re-enabled" : "shown", layer, rc->width, rc->height,
+			 out_w, out_h, out_x, out_y);
+		if (!rc->showing)
+			rc->n_shows++;
 		rc->showing = true;
 	}
 }
 
-static void layer_hide(struct revcam *rc)
+/* Hides the picture and puts the layer order back. Called with rc->lock held. */
+static void layer_hide(struct revcam *rc, const char *why)
 {
 	if (rc->showing) {
 		ark168vin_set_display(layer, VIN_HIDE_WINDOW, NULL);
 		rc->showing = false;
+		rc->n_hides++;
+		dev_info(rc->dev, "picture hidden (%s)\n", why);
 	}
+	if (rc->prio_set) {
+		wr(rc->lcdc, LCDC_PRIO0, rc->prio0_saved);
+		rc->prio_set = false;
+		dev_info(rc->dev, "layer order restored (0x60 %08x)\n", rd(rc->lcdc, LCDC_PRIO0));
+	}
+}
+
+/* Reverse ends (or the module goes): everything as it was. rc->lock held. */
+static void display_restore(struct revcam *rc, const char *why)
+{
+	layer_hide(rc, why);
+	if (rc->v2_hidden) {
+		ark168vin_set_display(4, VIN_SHOW_WINDOW, NULL);
+		rc->v2_hidden = false;
+		dev_info(rc->dev, "VIDEO2 (CarPlay) shown again\n");
+	}
+	rc->busy = false;
 }
 
 /* ---- capture ---------------------------------------------------------------- */
@@ -516,8 +639,6 @@ static void frame_done(struct revcam *rc, int idx)
 		return;
 	}
 	if (mode == 2) {
-		if (!rc->showing)
-			layer_setup(rc);
 		layer_show(rc, rc->frame[idx]);
 	} else if (mode == 1 && ++rc->captured >= capture_frames && !rc->done) {
 		rc->done = true;
@@ -543,7 +664,7 @@ static irqreturn_t itu_irq(int irq, void *data)
 		change |= ITU_INT_ACTIVE_PIX;
 	if (st & change) {
 		/* the input format changed: stop writing and measure again */
-		layer_hide(rc);
+		layer_hide(rc, "input format changed");
 		wr(rc->itu, ITU_MODULE_EN, rd(rc->itu, ITU_MODULE_EN) | BIT(2));
 		rc->measured = false;
 		mod_timer(&rc->measure_timer, jiffies + msecs_to_jiffies(50));
@@ -691,12 +812,17 @@ static void capture_start(struct revcam *rc)
 	rc->running = true;
 	/* the line-count interrupt may not come if the signal was stable already */
 	mod_timer(&rc->measure_timer, jiffies + msecs_to_jiffies(60));
+	if (mode == 2)
+		mod_timer(&rc->watch_timer, jiffies + msecs_to_jiffies(50));
 	spin_unlock_irqrestore(&rc->lock, f);
+	if (status_ms > 0)
+		mod_delayed_work(system_unbound_wq, &rc->status_work, msecs_to_jiffies(status_ms));
 	dev_info(rc->dev, "capture started (%s, %s)\n", fmt_name[rc->dec_fmt],
 		 rc->interlaced ? "interlaced" : "progressive");
 }
 
-static void capture_stop(struct revcam *rc)
+/* restore: put the display back as before the reverse (else only the picture is hidden: a restart) */
+static void capture_stop(struct revcam *rc, bool restore)
 {
 	unsigned long f;
 
@@ -706,12 +832,17 @@ static void capture_stop(struct revcam *rc)
 		return;
 	}
 	rc->running = false;
-	layer_hide(rc);
+	if (restore)
+		display_restore(rc, "capture stopped");
+	else
+		layer_hide(rc, "capture restarts");
 	wr(rc->itu, ITU_MODULE_EN, rd(rc->itu, ITU_MODULE_EN) | BIT(2));
 	wr(rc->itu, ITU_IMR, 0);
 	wr(rc->itu, ITU_ENABLE, rd(rc->itu, ITU_ENABLE) & ~1);
 	spin_unlock_irqrestore(&rc->lock, f);
 	del_timer_sync(&rc->measure_timer);
+	del_timer_sync(&rc->watch_timer);
+	/* status_work ends by itself once it sees !running (it may wait for mlock, held here) */
 	msleep(40);	/* let a running deinterlace finish (stock waits 20-100 ms) */
 	wr(rc->dein, DI_INT_MASK, 0);
 	sys_rmw(rc, SYS_DEV_CLK_CFG1, 1, rc->sys_cfg1_saved);
@@ -738,7 +869,7 @@ static void detect_work(struct work_struct *w)
 			if (fmt != rc->dec_fmt && !dec_set_format(rc, fmt)) {
 				/* stock rn6752_test_and_dvr_restart */
 				rc->n_restart++;
-				capture_stop(rc);
+				capture_stop(rc, false);
 				capture_start(rc);
 			}
 			dev_info(rc->dev, "decoder sees %s\n", fmt_name[fmt]);
@@ -751,20 +882,155 @@ static void detect_work(struct work_struct *w)
 	dev_info(rc->dev, "decoder sees no signal\n");
 }
 
+/* Decoder status register, -errno. Called with rc->mlock held. */
+static int dec_status(struct revcam *rc)
+{
+	int st = dec_read(rc, RN_STATUS);
+
+	if (st < 0)
+		rc->n_status_err++;
+	rc->dec_status = st;
+	return st;
+}
+
+/* Records the decoder's video state; hides the picture when it has none. */
+static void video_state(struct revcam *rc, int st, bool quiet)
+{
+	unsigned long f;
+	bool nv;
+
+	if (st < 0)
+		return;		/* no answer: keep the last state, the frame watchdog still runs */
+	nv = st & 0x10;
+	spin_lock_irqsave(&rc->lock, f);
+	if (nv != rc->no_video) {
+		rc->no_video = nv;
+		if (nv) {
+			if (rc->showing)
+				rc->n_lost_decoder++;
+			layer_hide(rc, "decoder reports no video");
+		} else {
+			/* a few fresh frames before the picture shows again */
+			rc->discard = max(rc->discard, 2);
+		}
+		if (!quiet)
+			dev_info(rc->dev, "decoder: %s (status %02x)\n", nv ? "no video" : "video", st);
+	}
+	spin_unlock_irqrestore(&rc->lock, f);
+}
+
+/* Decoder status poll while capturing (I2C, so in process context). */
+static void status_work(struct work_struct *w)
+{
+	struct revcam *rc = container_of(to_delayed_work(w), struct revcam, status_work);
+
+	/* never wait for mlock: switch_work holds it while it stops the capture */
+	if (mutex_trylock(&rc->mlock)) {
+		if (!rc->running) {
+			mutex_unlock(&rc->mlock);
+			return;
+		}
+		video_state(rc, dec_status(rc), false);
+		mutex_unlock(&rc->mlock);
+	} else if (!READ_ONCE(rc->running)) {
+		return;
+	}
+	queue_delayed_work(system_unbound_wq, &rc->status_work, msecs_to_jiffies(status_ms));
+}
+
+/* Frozen-frame watchdog (mode 2): no new frame for frame_timeout_ms hides the picture. */
+static void watch(struct timer_list *t)
+{
+	struct revcam *rc = from_timer(rc, t, watch_timer);
+	unsigned long f;
+
+	spin_lock_irqsave(&rc->lock, f);
+	if (!rc->running) {
+		spin_unlock_irqrestore(&rc->lock, f);
+		return;
+	}
+	if (rc->showing && time_after(jiffies, rc->last_shown + msecs_to_jiffies(frame_timeout_ms))) {
+		rc->n_lost_timeout++;
+		dev_info(rc->dev, "no new frame for %u ms\n", jiffies_to_msecs(jiffies - rc->last_shown));
+		layer_hide(rc, "video lost");
+		rc->discard = max(rc->discard, 2);
+	}
+	mod_timer(&rc->watch_timer, jiffies + msecs_to_jiffies(50));
+	spin_unlock_irqrestore(&rc->lock, f);
+}
+
+static int cam_fmt(void)
+{
+	if (!strcmp(cam_mode, "pal"))
+		return FMT_PAL;
+	if (!strcmp(cam_mode, "720p25"))
+		return FMT_720P25;
+	if (!strcmp(cam_mode, "720p30"))
+		return FMT_720P30;
+	return FMT_NTSC;
+}
+
+/* Reset, identify and set up the decoder. Called with rc->mlock held. */
+static void decoder_init(struct revcam *rc)
+{
+	if (rc->dec_reset && hard_reset) {
+		/* stock rn6752_reset with GPIO 0: low 30 ms, high, 60 ms */
+		gpiod_set_value_cansleep(rc->dec_reset, 1);
+		msleep(30);
+		gpiod_set_value_cansleep(rc->dec_reset, 0);
+		msleep(60);
+	} else {
+		dec_write(rc, RN_RESET, 0x31);
+		msleep(100);
+		dec_write(rc, RN_RESET, 0x30);
+	}
+	dec_write(rc, RN_CHANNEL, 0);
+	dec_write(rc, 0x1a, 0x83);	/* no blue screen */
+	rc->dec_id = dec_identify(rc);
+	if (rc->dec_id <= DEC_UNKNOWN)
+		dev_err(rc->dev, "no RN6752 at 0x%02x after reset (%d): no picture\n", DEC_ADDR, rc->dec_id);
+	else
+		dec_set_format(rc, cam_fmt());
+}
+
 static void switch_work(struct work_struct *w)
 {
 	struct revcam *rc = container_of(w, struct revcam, switch_work);
 	bool on = rc->rev_state || rc->force;
+	unsigned long f;
+	int st;
 
 	/* init_work ran first: same ordered queue, queued at probe */
 	dev_info(rc->dev, "reverse %s%s\n", rc->rev_state ? "on" : "off", rc->force ? " (forced)" : "");
 	mutex_lock(&rc->mlock);
-	if (on && !rc->running && rc->dec_id > DEC_UNKNOWN) {
+	if (on && !rc->running) {
+		if (rc->dec_id <= DEC_UNKNOWN) {
+			/* not there at load (camera power, cold start): one more try */
+			decoder_init(rc);
+			if (rc->dec_id <= DEC_UNKNOWN) {
+				mutex_unlock(&rc->mlock);
+				return;
+			}
+		}
+		spin_lock_irqsave(&rc->lock, f);
+		rc->busy = false;
+		/* the LCD driver's exports dereference its register base: only once it runs */
+		rc->lcd_ok = mode != 2 || ark_disp_set_layer_en(3, 0) == 0;
+		spin_unlock_irqrestore(&rc->lock, f);
+		if (!rc->lcd_ok)
+			dev_warn(rc->dev, "LCD driver not started: no picture this reverse\n");
+		/* the decoder's state before any frame can show */
+		st = dec_status(rc);
+		rc->no_video = st < 0 || (st & 0x10);
+		if (st < 0)
+			dev_info(rc->dev, "decoder: no answer (%d)\n", st);
+		else
+			dev_info(rc->dev, "decoder: %s (status %02x)\n", st & 0x10 ? "no video" : "video", st);
 		capture_start(rc);
 		/* not on rc->wq: it may take seconds, and a release must not wait */
 		queue_work(system_unbound_wq, &rc->detect_work);
 	} else if (!on && rc->running) {
-		capture_stop(rc);
+		capture_stop(rc, true);
 	}
 	mutex_unlock(&rc->mlock);
 }
@@ -787,34 +1053,9 @@ static void poll_reverse(struct timer_list *t)
 static void init_work(struct work_struct *w)
 {
 	struct revcam *rc = container_of(w, struct revcam, init_work);
-	int fmt = FMT_NTSC;
-
-	if (!strcmp(cam_mode, "pal"))
-		fmt = FMT_PAL;
-	else if (!strcmp(cam_mode, "720p25"))
-		fmt = FMT_720P25;
-	else if (!strcmp(cam_mode, "720p30"))
-		fmt = FMT_720P30;
 
 	mutex_lock(&rc->mlock);
-	if (rc->dec_reset && hard_reset) {
-		/* stock rn6752_reset with GPIO 0: low 30 ms, high, 60 ms */
-		gpiod_set_value_cansleep(rc->dec_reset, 1);
-		msleep(30);
-		gpiod_set_value_cansleep(rc->dec_reset, 0);
-		msleep(60);
-	} else {
-		dec_write(rc, RN_RESET, 0x31);
-		msleep(100);
-		dec_write(rc, RN_RESET, 0x30);
-	}
-	dec_write(rc, RN_CHANNEL, 0);
-	dec_write(rc, 0x1a, 0x83);	/* no blue screen */
-	rc->dec_id = dec_identify(rc);
-	if (rc->dec_id <= DEC_UNKNOWN)
-		dev_err(rc->dev, "no RN6752 at 0x%02x after reset (%d)\n", DEC_ADDR, rc->dec_id);
-	else
-		dec_set_format(rc, fmt);
+	decoder_init(rc);
 	mutex_unlock(&rc->mlock);
 }
 
@@ -892,9 +1133,27 @@ static ssize_t status_show(struct device *dev, struct device_attribute *a, char 
 		       rc->lines, rc->pixels, rc->width, rc->height,
 		       rc->interlaced ? "interlaced" : "progressive", rc->n_fields, rc->n_frames,
 		       rc->n_dein_err, rc->n_dein_skip, rc->n_restart, rc->last_frame, rc->last_field);
+	n += sysfs_emit_at(buf, n, "display layer %d prio %d hide_video2 %d out %dx%d at %d,%d: lcd %d no-video %d busy %d "
+			   "video2-hidden %d order-swapped %d shown %lu hidden %lu lost (no frame) %lu lost (decoder) %lu "
+			   "video2 re-hidden %lu\n"
+			   "decoder status %02x (%s) read errors %lu\n",
+			   layer, prio, hide_video2, out_w, out_h, out_x, out_y, rc->lcd_ok, rc->no_video, rc->busy,
+			   rc->v2_hidden, rc->prio_set, rc->n_shows, rc->n_hides, rc->n_lost_timeout,
+			   rc->n_lost_decoder, rc->n_v2_rehide, rc->dec_status < 0 ? 0 : rc->dec_status,
+			   rc->dec_status < 0 ? "no answer" : rc->dec_status & 0x10 ? "no video" : "video",
+			   rc->n_status_err);
 	return n + sysfs_emit_at(buf, n, "%s", rc->report);
 }
 static DEVICE_ATTR_RO(status);
+
+/* "1" while a live camera picture is on the screen (the UI opens its camera area then). */
+static ssize_t showing_show(struct device *dev, struct device_attribute *a, char *buf)
+{
+	struct revcam *rc = dev_get_drvdata(dev);
+
+	return sysfs_emit(buf, "%d\n", READ_ONCE(rc->showing) ? 1 : 0);
+}
+static DEVICE_ATTR_RO(showing);
 
 static ssize_t force_store(struct device *dev, struct device_attribute *a, const char *buf,
 			   size_t len)
@@ -915,6 +1174,7 @@ static DEVICE_ATTR_WO(force);
 static struct attribute *revcam_attrs[] = {
 	&dev_attr_status.attr,
 	&dev_attr_force.attr,
+	&dev_attr_showing.attr,
 	NULL
 };
 
@@ -1001,10 +1261,12 @@ static void stop_all(void *data)
 	cancel_work_sync(&rc->detect_work);
 	flush_workqueue(rc->wq);
 	mutex_lock(&rc->mlock);
-	capture_stop(rc);
+	capture_stop(rc, true);
 	mutex_unlock(&rc->mlock);
 	cancel_work_sync(&rc->detect_work);
+	cancel_delayed_work_sync(&rc->status_work);
 	timer_shutdown_sync(&rc->measure_timer);
+	timer_shutdown_sync(&rc->watch_timer);
 	destroy_workqueue(rc->wq);
 }
 
@@ -1015,7 +1277,8 @@ static int revcam_probe(struct platform_device *pdev)
 	size_t fsz;
 	int i, ret;
 
-	if (mode < 0 || mode > 2 || (layer != 3 && layer != 4))
+	if (mode < 0 || mode > 2 || (layer != 3 && layer != 4) || out_w < 16 || out_h < 16 ||
+	    out_x < 0 || out_y < 0 || out_x + out_w > 1280 || out_y + out_h > 480 || frame_timeout_ms < 60)
 		return -EINVAL;
 	rc = devm_kzalloc(dev, sizeof(*rc), GFP_KERNEL);
 	if (!rc)
@@ -1025,11 +1288,14 @@ static int revcam_probe(struct platform_device *pdev)
 	mutex_init(&rc->mlock);
 	timer_setup(&rc->measure_timer, measure, 0);
 	timer_setup(&rc->poll_timer, poll_reverse, 0);
+	timer_setup(&rc->watch_timer, watch, 0);
+	INIT_DELAYED_WORK(&rc->status_work, status_work);
 	INIT_WORK(&rc->switch_work, switch_work);
 	INIT_WORK(&rc->init_work, init_work);
 	INIT_WORK(&rc->detect_work, detect_work);
 	rc->last_frame = -1;
 	rc->last_field = -1;
+	rc->dec_status = -ENODATA;
 	platform_set_drvdata(pdev, rc);
 
 	rc->itu = map(pdev, "itu656", ITU656_PHYS, 0x1000);

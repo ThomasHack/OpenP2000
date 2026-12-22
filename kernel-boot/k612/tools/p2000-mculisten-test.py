@@ -78,7 +78,13 @@ def main():
         while time.time() < end:
             r, _, _ = select.select([rd], [], [], 0.05)
             if r:
-                buf += os.read(rd, 4096)
+                # the listener looks for a reader by opening the FIFO (and closing it) every
+                # 0.25 s: on Linux select can report the last close and a read then find the
+                # next look's writer and no data
+                try:
+                    buf += os.read(rd, 4096)
+                except BlockingIOError:
+                    pass
         lines = [json.loads(l) for l in buf.decode().splitlines()]
         buf = b""
         return lines

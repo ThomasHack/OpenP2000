@@ -537,6 +537,24 @@ diag_flash_summary() {
 	return 0
 }
 
+# diag_revcam: the reverse camera driver (src/revcam, research/revcam-build-20261222.md): its
+# status file (decoder, capture and display counters), the module's parameters, the autostart's
+# revcam line and the driver's kernel log lines with their times (also in kmsg-now.txt, which the
+# 128 KiB ring may have cut). Register values, counters and states only.
+diag_revcam() {
+	dg_r=$DIAG_SYS/devices/platform/p2000-revcam
+	echo "== autostart: $(grep ' revcam ' "$DIAG_RUN/p2000-autostart.status" 2>/dev/null || echo 'no revcam line')"
+	if [ -r "$dg_r/status" ]; then
+		echo "== showing $(cat "$dg_r/showing" 2>/dev/null)"
+		echo "== status"; cat "$dg_r/status" 2>/dev/null
+	else
+		echo "== no p2000-revcam device"
+	fi
+	echo "== parameters"
+	for dg_p in "$DIAG_SYS"/module/ark_revcam/parameters/*; do [ -r "$dg_p" ] && echo "${dg_p##*/}=$(cat "$dg_p" 2>/dev/null)"; done
+	echo "== kernel log"; dmesg 2>/dev/null | grep -E 'revcam|i2c-gpio|i2c i2c-1'
+}
+
 # diag_save DIR: everything into DIR (made here), done.txt last. Sets diag_files.
 diag_save() {
 	dg_d=$1
@@ -552,6 +570,7 @@ diag_save() {
 	for dg_s in "$DIAG_DIR"/kmsg-*.txt; do [ -f "$dg_s" ] && diag_put "${dg_s##*/}" < "$dg_s"; done
 	dmesg 2>/dev/null | diag_put kmsg-now.txt
 	dmesg 2>/dev/null | grep 'p2000-coldboot' | diag_put coldboot.txt
+	diag_revcam 2>&1 | diag_put revcam.txt
 	diag_tail "$DIAG_LOGS/net.log" 300 | diag_put net.log
 	diag_tail "$DIAG_LOGS/hostapd.log" 400 | diag_put hostapd.log
 	diag_tail "$DIAG_LOGS/dropbear.log" 200 | diag_put dropbear.log

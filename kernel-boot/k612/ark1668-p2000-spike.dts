@@ -103,7 +103,7 @@
 	lcdclk: clock-lcd {
 		compatible = "fixed-clock";
 		#clock-cells = <0>;
-		clock-frequency = <16200000>;
+		clock-frequency = <40500000>;
 		clock-output-names = "lcdclk";
 	};
 
@@ -282,14 +282,10 @@
 	};
 
 	/*
-	 * ARK LCD controller (fourth step), the 4.19 diagnostic image's node with
-	 * the panel of a Porsche PCM 3.0: 400x240, from static analysis of the
-	 * vendor's arkdata_15.ini, not yet seen on a unit
-	 * (docs/vendor-system/MCU.md, "Panel profile"). Porches and sync lengths
-	 * follow the mapping proven on upstream's BMW CIC panel: the vendor's
-	 * horizontal values and vertical sync length plus one, vertical porches
-	 * as they are. The clock is nominal and inferred (324 MHz / 10 / 2, about
-	 * 61 Hz): U-Boot sets it from the profile stored on the unit. Colour
+	 * ARK LCD controller (fourth step), exactly the 4.19 diagnostic image's
+	 * node: the P2000 panel is parallel RGB888 1280x480, timings read back
+	 * from the live registers the stock kernel programmed (TIMING0
+	 * 0x40F0243B, TIMING1 0x002884FF, TIMING2 0x00477C04, 60.02 Hz), colour
 	 * adjust registers 0x0040807B. The second reg entry is the firmware's
 	 * OSD1 buffer, which the boot console below also uses until the driver
 	 * takes it over. No backlight, panel power, pinctrl or lcd-priority, so
@@ -317,16 +313,16 @@
 			display-timings {
 				native-mode = <&p2000_timing>;
 				p2000_timing: timing0 {
-					clock-frequency = <16200000>;
-					hactive = <400>;
-					vactive = <240>;
-					hfront-porch = <480>;
-					hback-porch = <92>;
-					hsync-len = <47>;
-					vfront-porch = <2>;
-					vback-porch = <14>;
-					vsync-len = <4>;
-					hsync-active = <0>;
+					clock-frequency = <40500000>;
+					hactive = <1280>;
+					vactive = <480>;
+					hfront-porch = <60>;
+					hback-porch = <10>;
+					hsync-len = <16>;
+					vfront-porch = <5>;
+					vback-porch = <4>;
+					vsync-len = <5>;
+					hsync-active = <1>;
 					vsync-active = <0>;
 					de-active = <0>;
 					pixelclk-active = <0>;
@@ -561,7 +557,7 @@
 	};
 
 	/*
-	 * Vendor fb0: 0x0B400000, ARGB8888 (1280x960 virtual on the BMW unit); above
+	 * Vendor fb0: 0x0B400000, ARGB8888, stride 5120, 1280x960 virtual; above
 	 * mem=180M, so not kernel RAM. One simple framebuffer per half, as in the
 	 * 4.19 diag image: the console goes on the first (the half scanned out when
 	 * measured) and init copies it to the second.
@@ -569,18 +565,18 @@
 	framebuffer@b658000 {
 		compatible = "simple-framebuffer";
 		reg = <0x0b658000 0x258000>;
-		width = <400>;
-		height = <240>;
-		stride = <1600>;
+		width = <1280>;
+		height = <480>;
+		stride = <5120>;
 		format = "a8r8g8b8";
 	};
 
 	framebuffer@b400000 {
 		compatible = "simple-framebuffer";
 		reg = <0x0b400000 0x258000>;
-		width = <400>;
-		height = <240>;
-		stride = <1600>;
+		width = <1280>;
+		height = <480>;
+		stride = <5120>;
 		format = "a8r8g8b8";
 	};
 };

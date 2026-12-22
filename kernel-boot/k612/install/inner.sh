@@ -99,12 +99,11 @@ grep -q 'rx_powered_only' "$S/$R/usb.c" && grep -q 'rx_started' "$S/$R/usb.h" ||
 # The install device trees (the second includes the first, which includes the spike's).
 cp /k612/ark1668-p2000-spike.dts /k612/ark1668-p2000-install.dts /k612/install/ark1668-p2000-install-mcutx.dts "$S/$D/"
 # The OpenP2000 boot splash the install device tree includes with /incbin/
-# (branding/local/splash.oms: not in the repository, made with
-# branding/make-brand.py png-to-oms; research/boot-branding.md). Small: the device tree sits at
+# (branding/splash.oms, research/boot-branding.md). Small: the device tree sits at
 # the end of the zImage, and the stick hygiene and make-stick.sh look for the
 # root properties in its last 64 KiB.
-SPLASH=/k612/branding/local/splash.oms
-[ -f "$SPLASH" ] && [ "$(head -c 4 "$SPLASH")" = OMS1 ] || die "$SPLASH missing or not OMS1 (branding/make-brand.py png-to-oms)"
+SPLASH=/k612/branding/splash.oms
+[ -f "$SPLASH" ] && [ "$(head -c 4 "$SPLASH")" = OMS1 ] || die "$SPLASH missing or not OMS1 (branding/make-brand.py render)"
 [ "$(wc -c < "$SPLASH")" -le 32768 ] || die "$SPLASH is over 32 KiB"
 cp "$SPLASH" "$S/$D/openp2000-splash.oms"
 grep -q 'ark1668-p2000-install\.dtb' "$S/$D/Makefile" ||

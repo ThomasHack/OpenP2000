@@ -29,7 +29,7 @@ prep() {
 	say "console: kernel messages to level 1; $n framebuffer console(s) unbound"
 	if [ ! -e "$MARK" ] || [ "$n" -gt 0 ]; then
 		# the text console drew over the video layer; alpha 0 lets the video show through
-		dd if=/dev/zero of=/dev/fb0 bs=1600 count=240 2> /dev/null && say "fb0 cleared" || say "warning: could not clear fb0"
+		dd if=/dev/zero of=/dev/fb0 bs=5120 count=480 2> /dev/null && say "fb0 cleared" || say "warning: could not clear fb0"
 		mkdir -p /tmp/kboot && : > "$MARK"
 	else
 		say "fb0 already cleared"

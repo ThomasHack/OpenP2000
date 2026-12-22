@@ -16,6 +16,22 @@
 > new `branding/bootlogo.jpg` is 10,611 bytes (`3b721bee…`); the next NAND root moves a flash
 > state's `var/lib/openmmi/*.conf` to `var/lib/openp2000/` once (`install/nand-root.sh` state_migrate).
 
+## OpenP2000 0.7.1-alpha.calltest1 local test build: call audio (built 2026-12-23; built, not confirmed on the car)
+
+**Local test build, not a release.** **Built from** `03b591e` (local branch `claude/call-audio-choppy-issue-f82a23`,
+not pushed) by `release/build-release.sh`, VERSION 0.7.1, `release/STAGE` `alpha.calltest1`, 2,138 s. On top of
+0.7.1: the call-audio changes of `932e1e9` (`../research/call-audio-choppy-20261222.md`); spike pin `BASE`
+unchanged (`7bcdea90`). Release gates: kernel 3,673,509 bytes (389,723 to spare), kernel id `581337e3…`,
+`check-ubi.py` 50 ok, root 412 of 688 PEBs, update tokens ok; NAND root check-inside 0 failed. Seen in the built
+root: the launcher's call-audio settings, max-quantum 1024, `pw_renice_late`, `pw-top`. **`iw` is in neither the
+root nor the initramfs**, so the dump's Wi-Fi station section reads `iw not available`. Local copy:
+`.local/releases/0.7.1-alpha.calltest1-03b591e/`.
+
+- zImage `203ca526c8a32b1aa49d952579a73fc70438402e9b4d0a0d255f70b15259989b`
+- rootfs.img `4bfaacf2cb9f600c22e31c1f7db57396c229c2d472b19e691aee244c07ac0979`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`
+- BUILDINFO `28f41386118aad509d7eb8d34d97784c92cc271feb5005f6c6e82f8b75b62fd8`
+
 ## OpenP2000 0.7.1-rc2 second release candidate: listener survives a closing UI (built 2026-12-22; built, not confirmed on the car)
 
 **Built from** `d9528db` (local branch `release/0.7.1`, not pushed) by `release/build-release.sh`, VERSION 0.7.1,

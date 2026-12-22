@@ -537,6 +537,30 @@ diag_flash_summary() {
 	return 0
 }
 
+# diag_revcam: the reverse camera driver (src/revcam, research/revcam-build-20261222.md): its
+# status file (decoder, capture and display counters), the module's parameters, the autostart's
+# revcam line and the driver's kernel log lines with their times (also in kmsg-now.txt, which the
+# 128 KiB ring may have cut). Register values, counters and states only.
+diag_revcam() {
+	dg_r=$DIAG_SYS/devices/platform/p2000-revcam
+	echo "== autostart: $(grep -E ' revcam(-stick)? ' "$DIAG_RUN/p2000-autostart.status" 2>/dev/null || echo 'no revcam line')"
+	grep -E '^p2000-autostart: revcam' "$DIAG_LOGS/p2000-autostart.log" 2>/dev/null | tail -n 20
+	echo "== parameters given: $(cat "$DIAG_RUN/p2000-revcam.args" 2>/dev/null || echo none)"
+	for dg_c in "$DIAG_ROOT/var/lib/openp2000/revcam.conf" "$DIAG_ROOT/etc/openp2000/revcam.conf"; do
+		[ -f "$dg_c" ] || continue
+		echo "== ${dg_c#"$DIAG_ROOT"} (settings lines)"; grep -E '^[[:space:]]*REVCAM[A-Z0-9_]*=' "$dg_c" 2>/dev/null | head -n 20
+	done
+	if [ -r "$dg_r/status" ]; then
+		echo "== showing $(cat "$dg_r/showing" 2>/dev/null)"
+		echo "== status"; cat "$dg_r/status" 2>/dev/null
+	else
+		echo "== no p2000-revcam device"
+	fi
+	echo "== parameters"
+	for dg_p in "$DIAG_SYS"/module/ark_revcam/parameters/*; do [ -r "$dg_p" ] && echo "${dg_p##*/}=$(cat "$dg_p" 2>/dev/null)"; done
+	echo "== kernel log"; dmesg 2>/dev/null | grep -E 'revcam|i2c-gpio|i2c i2c-1'
+}
+
 # diag_save DIR: everything into DIR (made here), done.txt last. Sets diag_files.
 diag_save() {
 	dg_d=$1
@@ -552,6 +576,7 @@ diag_save() {
 	for dg_s in "$DIAG_DIR"/kmsg-*.txt; do [ -f "$dg_s" ] && diag_put "${dg_s##*/}" < "$dg_s"; done
 	dmesg 2>/dev/null | diag_put kmsg-now.txt
 	dmesg 2>/dev/null | grep 'p2000-coldboot' | diag_put coldboot.txt
+	diag_revcam 2>&1 | diag_put revcam.txt
 	diag_tail "$DIAG_LOGS/net.log" 300 | diag_put net.log
 	diag_tail "$DIAG_LOGS/hostapd.log" 400 | diag_put hostapd.log
 	diag_tail "$DIAG_LOGS/dropbear.log" 200 | diag_put dropbear.log
@@ -644,12 +669,29 @@ diag_gone() {
 	return 0
 }
 
+# diag_revcam_stick: a p2000-revcam.conf on a stick plugged in while the unit runs (the
+# start reads only a stick that was in at power-on): copied to RAM first (the stick may be
+# pulled), then "p2000-autostart revcam-stick FILE" in the background keeps it for the next
+# starts and loads the camera driver again with it once reverse is off.
+DIAG_REVCAM_COPY=${DIAG_REVCAM_COPY:-$DIAG_RUN/p2000-revcam.stick}
+DIAG_AUTOSTART=${DIAG_AUTOSTART:-p2000-autostart}
+diag_revcam_stick() {
+	[ -f "$DIAG_MNT/p2000-revcam.conf" ] || return 0
+	if ! cp "$DIAG_MNT/p2000-revcam.conf" "$DIAG_REVCAM_COPY" 2>/dev/null; then
+		diag_note "init: p2000-revcam.conf on the stick could not be read"; return 0
+	fi
+	diag_note "init: p2000-revcam.conf on the stick: kept and applied (status line revcam-stick)"
+	("$DIAG_AUTOSTART" revcam-stick "$DIAG_REVCAM_COPY" >> "$DIAG_LOGS/p2000-autostart.log" 2>&1 < /dev/null &)
+	return 0
+}
+
 # diag_hot_save: the dump for a stick plugged in after the root is in use;
 # then the stick is remounted read-only (safe to pull) and stays mounted
 # until it is pulled (p2000-state save still finds it). With p2000-diag.on
 # on that stick it stays writable for the kernel log follower.
 diag_hot_save() {
 	diag_note "init: stick $dev plugged in; saving the record to p2000-diag/${dir##*/}"
+	diag_revcam_stick
 	if [ "$(stick_state)" != running ]; then
 		say "diag: stick not running, record not saved"; return 0
 	fi

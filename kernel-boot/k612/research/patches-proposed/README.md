@@ -1,9 +1,9 @@
 # The OpenP2000 fork of LIVI as patches
 
-`openp2000-0001` to `openp2000-0116` are the whole OpenP2000 fork of LIVI
+`openp2000-0001` to `openp2000-0117` are the whole OpenP2000 fork of LIVI
 (https://github.com/f-io/LIVI, by Lasse Heitgres and the LIVI authors, GPL-3.0-or-later)
-as one hundred and sixteen topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
-`git format-patch --zero-commit --no-signature 6f08c8c8` from the fork branch `openp2000/fix2` (`openp2000/rc` plus patches 0105 to 0116); do not edit
+as one hundred and seventeen topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
+`git format-patch --zero-commit --no-signature 6f08c8c8` from the fork branch `openp2000/fix2` (`openp2000/rc` plus patches 0105 to 0116; 0117 from `openp2000/revcam1`, test build only, see below); do not edit
 them by hand.
 
 ```bash
@@ -129,6 +129,7 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0114 | Core logs whether forgetting a phone removed its bond. Tested offline |
 | 0115 | The helper logs why it drops a Bluetooth link (the reason of each disconnect). Tested offline |
 | 0116 | Settings > Phones puts Forget on each phone's row (Forget all phones stays). Tested in the simulator; not yet on the car |
+| 0117 | Reverse view: `--reverse-camera FILE` makes the camera area see-through only while the camera driver's `showing` file reads 1 (`../revcam-build-20261222.md`). Only on the local test branch `test/revcam1` (fork branch `openp2000/revcam1`); unit test only, not on the car |
 
 Patches 0001 through 0016 correspond to the fork branch `openp2000/main-pr` (2026-12-16): the branches named above with the author address of 0009 and 0010 set to the GitHub noreply address; same tree (`c5396452`).
 

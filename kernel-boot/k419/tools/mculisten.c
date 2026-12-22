@@ -14,7 +14,12 @@
  * {"signal":"steering","side":0,"step":0..20} (16/11) and
  * {"signal":"radar","d":[8 raw bytes]} (16/10). Codes are two
  * hex digits. The FIFO is opened for each key without blocking, so keys
- * pressed while nothing reads it are dropped. Nothing here writes to the MCU.
+ * pressed while nothing reads it are dropped. The car signals are not: the
+ * last known state (headlight, steering, radar, reverse) is written again
+ * whenever a reader appears (polled every 0.1 s, 0.25 s while one reads), so
+ * a UI that starts or restarts in reverse shows its reverse view at once (the
+ * MCU reports reverse only on a change). Before the first 13/13 the reverse
+ * state is GPIO 5's level. Nothing here writes to the MCU.
  *
  * The port is opened read-only and the 4.19 driver keeps it receive-only
  * (p2000,rx-only, patch 0005), so nothing is ever sent to the MCU. GPIO 5
@@ -347,79 +352,135 @@ static void forward_key(unsigned code, unsigned state)
 	close(fd);
 }
 
-/* Forward a car signal from the status frame to the UI as one JSON line, on
- * the same FIFO as the keys. Written with every status frame (the MCU repeats
- * it every 8 s), so a reader that starts later learns the state; the reader
- * acts on changes only. */
-static void forward_line(const char *line, int n)
+/* Car signals (research/reverse-camera.md section 7). The UI acts on changes
+ * only, so a line that repeats the state it has is harmless. The MCU sends the
+ * status frame (13/13) only when something changes, and once at its start,
+ * before the UI runs: a line written while nothing reads the FIFO is lost.
+ * So the last known state is kept here and written again, whole, when a
+ * reader appears (sync_reader), and a failed write marks the reader gone. */
+static int reader;			/* a reader had the FIFO at the last look */
+static int sig_light = -1, sig_rev = -1, rev_mcu, sig_side = -1, sig_step = -1;
+static uint8_t sig_radar[8];
+static int sig_radar_have;
+
+static int forward_line(const char *line, int n)
 {
 	int fd;
 
 	if (!key_fifo || n <= 0)
-		return;
+		return 0;
 	fd = open(key_fifo, O_WRONLY | O_NONBLOCK);
-	if (fd < 0)
-		return;
-	if (write(fd, line, n) != n)
+	if (fd < 0) {
+		reader = 0;
+		return -1;
+	}
+	if (write(fd, line, n) != n) {
 		printf("  (signal not delivered: %s)", strerror(errno));
+		reader = 0;
+	}
 	close(fd);
+	return 0;
 }
 
-static void forward_signal(const char *name, unsigned on)
+static int line_signal(char *line, int size, const char *name, unsigned on)
+{
+	return snprintf(line, size, "{\"signal\":\"%s\",\"on\":%s}\n", name, on ? "true" : "false");
+}
+
+static int line_steering(char *line, int size)
+{
+	return snprintf(line, size, "{\"signal\":\"steering\",\"side\":%u,\"step\":%u}\n",
+			(unsigned)sig_side, (unsigned)sig_step);
+}
+
+static int line_radar(char *line, int size)
+{
+	const uint8_t *p = sig_radar;
+
+	return snprintf(line, size, "{\"signal\":\"radar\",\"d\":[%u,%u,%u,%u,%u,%u,%u,%u]}\n",
+			p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]);
+}
+
+/* Headlight: written with every status frame, as before. */
+static void forward_headlight(unsigned on)
 {
 	char line[64];
-	int n = snprintf(line, sizeof line, "{\"signal\":\"%s\",\"on\":%s}\n",
-			 name, on ? "true" : "false");
 
-	forward_line(line, n);
+	sig_light = on;
+	forward_line(line, line_signal(line, sizeof line, "headlight", on));
 }
 
-/* Reverse gear, steering and parking sensors (research/reverse-camera.md
- * section 7): written only when the value changes, the first report always.
- * A reader that starts later sees the next change (reverse and the status
- * frame repeat every 8 s, steering and radar every second or so). */
+/* Reverse, steering and radar: written when the value changes. */
 static void forward_reverse(unsigned on)
 {
-	static int last = -1;
+	char line[64];
 
-	if (last != (int)on) {
-		last = on;
-		forward_signal("reverse", on);
+	if (sig_rev != (int)on) {
+		sig_rev = on;
+		forward_line(line, line_signal(line, sizeof line, "reverse", on));
 	}
 }
 
 /* 16/11: byte 0 side (0/1), byte 2 step 0..20 */
 static void forward_steering(const uint8_t *p)
 {
-	static int last_side = -1, last_step = -1;
 	char line[64];
-	int n;
 
-	if (last_side == p[0] && last_step == p[2])
+	if (sig_side == p[0] && sig_step == p[2])
 		return;
-	last_side = p[0];
-	last_step = p[2];
-	n = snprintf(line, sizeof line, "{\"signal\":\"steering\",\"side\":%u,\"step\":%u}\n",
-		     p[0], p[2]);
-	forward_line(line, n);
+	sig_side = p[0];
+	sig_step = p[2];
+	forward_line(line, line_steering(line, sizeof line));
 }
 
 /* 16/10: the eight raw distance bytes */
 static void forward_radar(const uint8_t *p)
 {
-	static uint8_t last[8];
-	static int have;
 	char line[96];
-	int n;
 
-	if (have && !memcmp(last, p, 8))
+	if (sig_radar_have && !memcmp(sig_radar, p, 8))
 		return;
-	memcpy(last, p, 8);
-	have = 1;
-	n = snprintf(line, sizeof line,
-		     "{\"signal\":\"radar\",\"d\":[%u,%u,%u,%u,%u,%u,%u,%u]}\n",
-		     p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]);
-	forward_line(line, n);
+	memcpy(sig_radar, p, 8);
+	sig_radar_have = 1;
+	forward_line(line, line_radar(line, sizeof line));
+}
+
+/* Called from the main loop: looks for a reader (an open that fails at once
+ * without one) every 0.1 s while there was none, every 0.25 s while there is
+ * one; when one appears, the whole known state goes out in one write,
+ * steering and sensors before reverse so the view's first frame has them. */
+static void sync_reader(double t, double t0)
+{
+	static double next;
+	char all[320];
+	int fd, n = 0;
+
+	if (!key_fifo || t < next)
+		return;
+	next = t + (reader ? 0.25 : 0.1);
+	fd = open(key_fifo, O_WRONLY | O_NONBLOCK);
+	if (fd < 0) {
+		reader = 0;
+		return;
+	}
+	if (!reader) {
+		if (sig_light >= 0)
+			n += line_signal(all + n, sizeof all - n, "headlight", sig_light);
+		if (sig_step >= 0)
+			n += line_steering(all + n, sizeof all - n);
+		if (sig_radar_have)
+			n += line_radar(all + n, sizeof all - n);
+		if (sig_rev >= 0)
+			n += line_signal(all + n, sizeof all - n, "reverse", sig_rev);
+		if (n > 0 && write(fd, all, n) != n)
+			printf("%9.3f (state not delivered: %s)\n", t - t0, strerror(errno));
+		else {
+			reader = 1;
+			if (n > 0)
+				printf("%9.3f reader: state sent (reverse=%d)\n", t - t0, sig_rev);
+		}
+	}
+	close(fd);
 }
 
 static void decode(const uint8_t *f, unsigned len)
@@ -435,7 +496,8 @@ static void decode(const uint8_t *f, unsigned len)
 	else if (grp == 0x13 && cmd == 0x13 && n >= 1) {
 		printf("  status acc=%u bit2=%u reverse=%u headlight=%u",
 		       !!(p[0] & 8), !!(p[0] & 4), !!(p[0] & 2), p[0] & 1);
-		forward_signal("headlight", p[0] & 1);
+		forward_headlight(p[0] & 1);
+		rev_mcu = 1;
 		forward_reverse(!!(p[0] & 2));
 	}
 	else if (grp == 0x13 && cmd == 0x32) {
@@ -538,8 +600,12 @@ int main(int argc, char **argv)
 			if (v != rev) {
 				printf("%9.3f gpio5 reverse=%s\n", now() - t0, v ? "on" : "off");
 				rev = v;
+				/* the reverse state until the MCU's first 13/13 */
+				if (!rev_mcu)
+					forward_reverse(v);
 			}
 		}
+		sync_reader(now(), t0);
 		if (now() - last_stats >= 60) {
 			printf("%9.3f stats bytes=%lu frames=%lu bad=%lu skipped=%lu\n",
 			       now() - t0, bytes, frames, bad, skipped);

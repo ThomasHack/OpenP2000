@@ -10,7 +10,8 @@ with the host's cc. MCU frames are written to a pty; the listener forwards
 JSON lines to a FIFO (keys=), which this test reads. Checks: reverse (13/13
 bit 1) on change only, headlight on every status frame (unchanged behaviour),
 steering and radar on change only, short payloads ignored, bad checksums
-ignored. /dev/mem is not readable on the host; the listener only warns.
+ignored, and the whole last state written to a reader that comes later or
+comes again. /dev/mem is not readable on the host; the listener only warns.
 """
 import json
 import os
@@ -125,8 +126,31 @@ def main():
     got = feed(frame(0x16, 0x11, [0, 0, 9]))
     check(got == [st(0, 9)], "stream recovers after a bad frame (%s)" % got)
 
+    # A reader that comes later (the UI starts after the MCU's one 13/13 at its
+    # start, car log 2026-12-22 run33) or again (a restarted UI) gets the whole
+    # last state at once: headlight, steering, radar, then reverse.
+    os.close(rd)
+    for f in (frame(0x13, 0x13, [0x0c]), frame(0x13, 0x13, [0x0e]), frame(0x16, 0x11, [1, 0, 5])):
+        os.write(master, f)
+        time.sleep(0.15)
+    time.sleep(0.3)
+    snap = [H(False), st(1, 5), rad([1, 2, 3, 4, 5, 6, 7, 255]), S(True)]
+    rd = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
+    got = feed()
+    check(got == snap, "late reader: the last state, reverse last (%s)" % got)
+    got = feed(frame(0x13, 0x13, [0x0e]))
+    check(got == [H(False)], "late reader: reverse not repeated after the state (%s)" % got)
+    got = feed()
+    check(got == [], "reader stays: nothing more (%s)" % got)
+    os.close(rd)
+    time.sleep(0.6)
+    rd = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
+    got = feed()
+    check(got == snap, "reader again (UI restart in reverse): the state again (%s)" % got)
+
     p.terminate()
     out, _ = p.communicate(timeout=5)
+    check(b"reader: state sent (reverse=1)" in out, "console logs the state sent to a new reader")
     check(b"radar" in out and b"steering" in out, "console decode still prints radar and steering")
     os.close(master)
     os.close(rd)

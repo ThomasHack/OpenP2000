@@ -17,9 +17,9 @@ Nothing yet.
 
 ## 0.7.1 (2026-12-22)
 
-- The reverse view now appears when the unit starts, or is restarted, while the car is already in reverse. Before, it showed only after reverse was left and engaged again. *Offline* (the missed start was seen on the car).
+- The reverse view now appears when the unit starts, or is restarted, while the car is already in reverse. Before, it showed only after reverse was left and engaged again. *On the car* (a start in reverse, 22 December 2026); a restart in reverse takes the same path but was not logged separately.
 - Reverse camera driver included and on by default: the live camera picture under the guide lines, hidden whenever the camera gives no video or no new frame (never a frozen picture). `REVCAM=0` in `p2000-revcam.conf` on a stick switches it off. *Offline*: on the car the driver loads and follows reverse, but my car's camera gave no video, so the picture itself has not been seen.
-- `p2000-revcam.conf` from a stick plugged in while the unit runs is applied (once reverse is off) and kept for later starts without the stick. Before, it was read only from a stick that was in at power-on. *Offline.*
+- `p2000-revcam.conf` from a stick plugged in while the unit runs is applied (once reverse is off) and kept for later starts without the stick. Before, it was read only from a stick that was in at power-on. *On the car* (picked up and kept); a changed setting taking effect is tested offline only.
 - After a CarPlay session that ends during reverse, CarPlay's video layer is no longer switched back on with a released picture. *Offline.*
 - Diagnostic dumps show the camera driver's settings and its "revcam-stick" lines. *Offline.*
 

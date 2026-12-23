@@ -794,12 +794,29 @@ diag_quiet_sleep() {
 	return 0
 }
 
+# stick_music: the stick mounted at /mnt also shows in the root, as DIAG_MUSIC, where LIVI
+# looks for music (livi-core/src/library.rs: a mount below /media). The same mount, so
+# read-only once the record is saved; nothing is copied. Called at every look at the stick
+# (diag_gone), it does something once per stick, after the boot logs and the record.
+DIAG_MUSIC=${DIAG_MUSIC:-$DIAG_ROOT/media/usb/USB}
+dg_music=
+stick_music() {
+	[ -z "$dg_music" ] && [ -z "${logs_pending:-}" ] || return 0
+	dg_music=1
+	mkdir -p "$DIAG_MUSIC" 2>/dev/null && mount -o bind "$DIAG_MNT" "$DIAG_MUSIC" ||
+		{ diag_note "init: stick ${dev:-?}: not shown to the media player"; return 0; }
+	diag_note "init: stick ${dev:-?} shown to the media player"
+	return 0
+}
+
 # diag_gone: the stick mounted at /mnt is not in the unit any more and the
 # root does not come from it: unmount (lazily: the device is gone) and forget
 # it, so the next stick is mounted and gets a dump. Returns 0 if it did.
 diag_gone() {
 	[ -n "$dir" ] && [ "${root_src:-}" = nand ] || return 1
-	[ -e "$DIAG_SYS/block/$disk" ] && return 1
+	[ -e "$DIAG_SYS/block/$disk" ] && { stick_music; return 1; }
+	[ -z "$dg_music" ] || umount -l "$DIAG_MUSIC" 2>/dev/null
+	dg_music=
 	umount -l "$DIAG_MNT" 2>/dev/null
 	say "stick ${dev:-?} removed; the next stick gets the diagnostic record"
 	diag_note "init: stick ${dev:-?} removed"

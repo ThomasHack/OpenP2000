@@ -999,6 +999,12 @@ before "SAY init quiet" "plugged in: saving the diagnostic record to p2000-diag/
 	ok "hot plug: none of the fake secrets of /carry (host key, credential, passphrase, keys, seed) on the stick; addresses masked" ||
 	bad "hot plug leaked: $(dleaks | wc -l) [$(ls "$D1" | tr '\n' ' ')]"
 
+# the stick also shows in the root for the media player: after its record, once per stick, gone before the stick is
+[ "$(cnt "^MOUNT -o bind $R/mnt .*/media/usb/USB")" = 2 ] && [ "$(cnt "^UMOUNT -l .*/media/usb/USB")" = 1 ] &&
+	before "SAY diag: record saved" "MOUNT -o bind $R/mnt" && before "UMOUNT -l .*/media/usb/USB" "UMOUNT -l $R/mnt" &&
+	ok "hot plug: the stick shows in the root's /media/usb/USB once its record is saved, and goes with it" ||
+	bad "hot plug music: $(grep 'MOUNT' "$T/out" | tr '\n' '|' | cut -c1-900)"
+
 # a stick with p2000-diag.on plugged in later: record saved, the stick stays writable for the log follower
 fake; MAXS=12; SLEEPHOOK="[ \$SLEEPS = 6 ] && : > $R/\"mnt\"/p2000-diag.on && : > $R/dev/sda1"; run
 has "SAY diag: record saved to $R/dev/sda1 p2000-diag/run1" && has "stick kept writable (p2000-diag.on" && ! has "MOUNT -o remount,ro $R/dev/sda1" &&

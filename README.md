@@ -10,8 +10,9 @@ small Debian-based root file system and a new user interface. It is made for the
 screen, the input and the interface. It is based on OpenP2000 0.7.1-alpha.
 
 > [!IMPORTANT]
-> **This fork has not run on a unit yet.** Everything below is tested on a computer only: with
-> simulated flash memory, a simulated MCU and the interface in a window.
+> **This fork runs on one unit since 2026-12-23, and not everything works.** Picture, touch and
+> wireless CarPlay do. Android Auto and the camera picture did not; the changes for them are tested
+> on a computer only.
 
 | Home | Phones | CarPlay |
 | --- | --- | --- |
@@ -49,12 +50,15 @@ simulates it for tests.
 
 | | Status |
 | --- | --- |
-| Touch, calibration, layouts, phone list | Tested with the simulated MCU |
-| Installing, keeping settings across power cuts | Tested with simulated flash |
-| Wireless CarPlay | Confirmed on upstream's car; here with new picture scaling and touch, not on a unit |
-| Android Auto | Never tried on a P2000, neither here nor upstream |
+| Picture, touch, calibration | Work on the unit |
+| Reverse view | Opens and closes on the unit |
+| Installing from a USB stick | Works on the unit with a USB 2.0 stick; a USB 3.2 stick was not picked up |
+| Keeping settings across power cuts | Tested with simulated flash |
+| Wireless CarPlay | Works on the unit; sound and calls not checked yet |
+| Android Auto, wireless | Phones paired but did not stay connected; changed since, not tried again |
+| Android Auto, cable | Started, then the picture froze within seconds; changed since, not tried again |
 | Equalizer | Confirmed on upstream's car; not on this unit |
-| Live reverse camera picture | Never seen on any unit |
+| Live reverse camera picture | Black on the unit; changed since, not tried again |
 
 Upstream's status of everything else, tested on a BMW: [docs/STATUS.md](docs/STATUS.md).
 

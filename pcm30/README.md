@@ -5,6 +5,9 @@ upstream's: screen size, touch, driving side, camera picture, what is sent to th
 The branch always has our values in place. New functions (touch, layouts, Android Auto) are
 normal commits, not in here.
 
+The name phones are shown is one of these values: `carName` in `carplay-config.sh`, and
+`LIVI_CAR_MAKE` and `LIVI_CAR_MODEL` in `openp2000-carplay`. Use your own car's.
+
 `python3 -I pcm30/settings.py check` tells whether all of them are in place.
 
 ## Our own pictures
@@ -45,5 +48,7 @@ python3 -I pcm30/settings.py in && git commit -sam "PCM 3.0 values in"
   in `livi/` on top of upstream's last patch, cherry-pick our commits onto that and write ours again.
 - Then a full build. It stops at the first kernel and names the new `BASE`: put it into `settings.txt`
   (ours) and `install/build.sh`, commit, build again.
+- `BASE` also changes with every kernel patch and with `rootfs/outer/carplay-config.sh`, which is in
+  the kernel image.
 - `README.md` is ours: if the merge stops there, keep ours (`git checkout --ours README.md`) and look
   at what upstream changed.

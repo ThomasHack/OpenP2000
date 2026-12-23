@@ -29,7 +29,8 @@
 #            that is not masked) into DIR (p2000-diag/runN/ on the stick), done.txt last.
 #            init calls it when a stick is plugged in after the root is in
 #            use (hot plug, polled every DIAG_POLL_S while quiet), and for a
-#            stick present at start once the autostart is done.
+#            stick present at start once the autostart is done; both only
+#            for a stick with p2000-logs or p2000-diag.on on it (diag_wanted).
 #
 # Never written: the carry directory (/carry: host key, credential,
 # hostapd.conf with the passphrase, Dropbear), /data/p2000-ssh, /run/p2000-ssh
@@ -840,11 +841,22 @@ diag_revcam_stick() {
 	return 0
 }
 
+# diag_wanted: whether the logs go to the stick mounted at /mnt: only with an (empty) file
+# p2000-logs on it, or p2000-diag.on. Nothing is written to any other stick (the owner's music),
+# whose files then show at once; the same record comes over SSH.
+diag_wanted() { [ "${diag:-0}" = 1 ] || [ -e "$DIAG_MNT/p2000-logs" ] || [ -e "$DIAG_MNT/p2000-diag.on" ]; }
+
 # diag_hot_save: the dump for a stick plugged in after the root is in use;
 # then the stick is remounted read-only (safe to pull) and stays mounted
 # until it is pulled (p2000-state save still finds it). With p2000-diag.on
 # on that stick it stays writable for the kernel log follower.
 diag_hot_save() {
+	if ! diag_wanted; then
+		diag_note "init: stick $dev plugged in; no p2000-logs on it, no record"
+		diag_revcam_stick
+		mount -o remount,ro "$dev" "$DIAG_MNT" 2>/dev/null || say "stick: read-only remount of $dev refused"
+		return 0
+	fi
 	diag_note "init: stick $dev plugged in; saving the record to p2000-diag/${dir##*/}"
 	diag_revcam_stick
 	if [ "$(stick_state)" != running ]; then

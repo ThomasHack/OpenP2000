@@ -50,7 +50,7 @@
 #         the install autostart then sends the MCU ready frame without a stick file (a stick's
 #         p2000-mcu-ready.off still vetoes it). Confirmed on the car; on in every release image since
 #         0.3.0 (release/build-release.sh). The default image never has the file (checked).
-#         CAR_SETTINGS=1 (default 0) adds /etc/openp2000/car-settings.conf, upstream's BMW defaults
+#         CAR_SETTINGS=1 (default 0) adds /etc/openp2000/car-settings.conf, the settings sent to the MCU at every start
 #         for the reverse camera. Without it nothing sends car settings (the MCU keeps the ones it
 #         has stored) and the UI does not offer them.
 #         STATE_FLASH=1 (default 0) adds an empty /etc/openp2000/state-flash.enable (root:root

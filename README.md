@@ -39,7 +39,7 @@ are test data.
 | Android Auto | off | on, wireless and by cable |
 | Reverse view | guide lines, parking sensors | guide lines only: the PCM 3.0's MCU firmware reads no parking sensors |
 | Reverse camera | driver on, 848x480 | driver on, 400x240 |
-| Sent to the MCU | ready message, BMW car settings | ready message; the equalizer when it is changed; no BMW settings |
+| Sent to the MCU | ready message, BMW car settings | ready message and the reverse camera's settings at every start; the equalizer when it is changed |
 | Driving side at first start | right-hand drive | left-hand drive |
 
 How the PCM 3.0's MCU reports touch and buttons is described in

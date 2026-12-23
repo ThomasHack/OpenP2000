@@ -356,12 +356,12 @@ ExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=sap,midi
 --- upstream
 step nand-root "NAND root (trim, modules, carry files, MCU_READY=1 STATE_FLASH=1 DSP_EQ=1, check-inside)"
 --- ours
-step nand-root "NAND root (trim, modules, carry files, MCU_READY=1 CAR_SETTINGS=0 DSP_EQ=1 STATE_FLASH=1, check-inside)"
+step nand-root "NAND root (trim, modules, carry files, MCU_READY=1 CAR_SETTINGS=1 DSP_EQ=1 STATE_FLASH=1, check-inside)"
 --- end
 --- upstream
 	MCU_READY=1 STATE_FLASH=1 DSP_EQ=1 CHECK_INSIDE=1 OPENP2000_BINS="$LA/openp2000-app" \
 --- ours
-	MCU_READY=1 CAR_SETTINGS=0 DSP_EQ=1 STATE_FLASH=1 CHECK_INSIDE=1 OPENP2000_BINS="$LA/openp2000-app" \
+	MCU_READY=1 CAR_SETTINGS=1 DSP_EQ=1 STATE_FLASH=1 CHECK_INSIDE=1 OPENP2000_BINS="$LA/openp2000-app" \
 --- end
 --- upstream
 	echo "image flags         MCU_READY=1 STATE_FLASH=1 DSP_EQ=1; no access point passphrase (made on each unit);"
@@ -369,7 +369,23 @@ step nand-root "NAND root (trim, modules, carry files, MCU_READY=1 CAR_SETTINGS=
 	echo "unit                P2000 in a Porsche PCM 3.0, 400x240"
 	echo "local pictures      $(tr '\n' ' ' < "$WORK/assets.txt")"
 	echo "                    third-party trademarks: DO NOT PUBLISH THIS IMAGE"
-	echo "image flags         MCU_READY=1 CAR_SETTINGS=0 DSP_EQ=1 STATE_FLASH=1; no access point passphrase (made on each unit);"
+	echo "image flags         MCU_READY=1 CAR_SETTINGS=1 DSP_EQ=1 STATE_FLASH=1; no access point passphrase (made on each unit);"
+--- end
+
+=== kernel-boot/k612/rootfs-nand/car-settings.conf
+# the reverse camera's settings in the MCU, sent at every start
+--- upstream
+# Boot car settings for this unit (BMW, right-hand drive, aftermarket camera).
+--- ours
+# Boot car settings for this unit (Porsche PCM 3.0 PDK, left-hand drive, aftermarket camera):
+# the owner's choices in the original firmware's "Car Setting" page. The MCU keeps them only
+# while it has power and then reports no reverse, so they are sent at every start, as the
+# original does (seen on the unit 2026-12-23).
+--- end
+--- upstream
+0x94=1
+--- ours
+0x94=0
 --- end
 
 === kernel-boot/k612/install/p2000-autostart

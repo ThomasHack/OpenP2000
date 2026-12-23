@@ -34,9 +34,9 @@
 +#   files in our root image in use (/usr/share/p2000-stock, read-only;
 +#   research/stick-free-install.md). Its carry_start replaces the one
 +#   above: one network start per boot, a later stick changes nothing.
-+# - a diagnostic record in RAM from boot (/lib/p2000/diag.sh), saved to any
-+#   FAT stick plugged in while the unit runs (p2000-diag/runN/, masked: no
-+#   addresses, no secrets; polled every 5 s once init is quiet), and the
++# - a diagnostic record in RAM from boot (/lib/p2000/diag.sh), saved to a
++#   FAT stick with a file p2000-logs or p2000-diag.on (p2000-diag/runN/, masked:
++#   no addresses, no secrets; polled every 5 s once init is quiet), and the
 +#   access point's watcher with a bounded recovery (/lib/p2000/wifi-watch.sh;
 +#   research/wifi-recovery-and-diag.md). With the NAND root in use init goes
 +#   quiet once the network has started; it no longer waits about two
@@ -187,11 +187,13 @@
  				# Stop at the first failed write or when the stick leaves the
  				# "running" state: on 2026-11-22 every storage error line was
  				# written back to the failing stick, which caused more errors.
-@@ -373,17 +448,30 @@
+@@ -373,17 +448,32 @@
  					printf '%s\n' "$l" | boot_mask >> "$dir/kmsg.log" || break
  				done < /proc/kmsg
  				echo "p2000-612: stick logging stopped (write failed or stick not running)" > /dev/kmsg) 2>/dev/null &
 +				say "logging to $d as p2000-diag/run$i"
++			elif ! diag_wanted; then
++				say "stick $d mounted; no p2000-logs on it: no logs to it"
 +			elif [ -n "$hot" ]; then
 +				say "stick $d plugged in: saving the diagnostic record to p2000-diag/run$i"
 +			else
@@ -223,7 +225,16 @@
  			return 0
  		fi
  	done
-@@ -407,23 +495,36 @@
+@@ -395,7 +485,7 @@
+ # file read-only with -o loop,ro, and nothing else keeps a file open for
+ # writing); if that is refused, at least without -o sync.
+ stick_settle() {
+-	if [ "$(stick_state)" = running ]; then
++	if diag_wanted && [ "$(stick_state)" = running ]; then
+ 		collect "$dir/snap-quiet.txt"
+ 		sync
+ 	fi
+@@ -407,23 +497,36 @@
  		say "stick: logging done; remount refused, $dev stays mounted -o sync"
  	fi
  }
@@ -265,7 +276,7 @@
  		read -r net 2>/dev/null < /run/p2000-net.status || net="not finished"
  		say "init quiet at $(uptime_s) s (network status $net, stick ${dir:-not mounted}); p2000.diag=1 keeps the diagnostics"
  		echo "init quiet at $(uptime_s) s: network status $net, stick ${dir:-not mounted}"
-@@ -437,7 +538,9 @@
+@@ -437,7 +540,9 @@
  		# stick. Without a stick root the banner stays the last thing on
  		# the screen.
  		[ -f /newroot/etc/p2000-root ] || no_root_banner
@@ -276,7 +287,7 @@
  		continue
  	fi
  	if [ $((n % 3)) -eq 0 ]; then
-@@ -455,5 +558,6 @@
+@@ -455,5 +560,6 @@
  		if [ ! -f /newroot/etc/p2000-root ] && [ $((n % 15)) -eq 3 ]; then no_root_banner; fi
  		mirror
  	fi

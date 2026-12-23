@@ -39,6 +39,7 @@ fake() {
 	R=$T/r; rm -rf "$R"; mkdir -p "$R/dev" "$R/mnt" "$R/sys/block/sda/device" "$R/newroot" "$R/r" "$R/run" "$R/usb" \
 		"$R/mtd/mtd6" "$R/mtd/mtd6ro" "$R/mtd/mtd5" "$R/ubi/ubi0" "$R/ubi/ubi0_0" "$R/nandimg/etc" "$R/nandimg/usr/lib"
 	echo running > "$R/sys/block/sda/device/state"
+	: > "$R/mnt/p2000-logs"	# the stick asks for the logs; the tests of one that does not remove it
 	echo 5 > "$R/uptime"
 	echo "$CMDLINE" > "$R/cmdline"
 	echo kernel > "$R/mtd/mtd5/name"; echo 0x800 > "$R/mtd/mtd5/flags"
@@ -1010,6 +1011,21 @@ fake; MAXS=12; SLEEPHOOK="[ \$SLEEPS = 6 ] && : > $R/\"mnt\"/p2000-diag.on && : 
 has "SAY diag: record saved to $R/dev/sda1 p2000-diag/run1" && has "stick kept writable (p2000-diag.on" && ! has "MOUNT -o remount,ro $R/dev/sda1" &&
 	! has "MOUNT -o remount,async" && ok "hot plug with p2000-diag.on: record saved, stick stays writable (-o sync) for the kernel log" ||
 	bad "hot plug diag.on: $(grep -v SLEEP "$T/out" | sed -n '/init quiet/,$p' | tr '\n' '|' | cut -c1-900)"
+
+# a stick without p2000-logs (the owner's music): nothing written, its files show at once, read-only
+fake; rm "$R/mnt/p2000-logs"; MAXS=12; SLEEPHOOK="[ \$SLEEPS = 6 ] && : > $R/dev/sda1"; run
+[ ! -e "$R/mnt/p2000-diag" ] && ! has "diag: record saved" && ! has COLLECT && has "no p2000-logs on it: no logs to it" && has "SAY stick: update none on the stick" &&
+	before "MOUNT -o remount,ro $R/dev/sda1" "MOUNT -o bind $R/mnt" && grep -q 'no p2000-logs on it, no record' "$R/diag/events.log" &&
+	ok "hot plug without p2000-logs: nothing written to the stick, read-only, shown to the media player" ||
+	bad "hot plug without p2000-logs: $(grep -v SLEEP "$T/out" | sed -n '/init quiet/,$p' | tr '\n' '|' | cut -c1-900)"
+[ "$(sed -n '/plugged in\|no logs to it/,/MOUNT -o bind/p' "$T/out" | grep -c '^SLEEP')" = 0 ] && ok "hot plug without p2000-logs: no wait before the music" || bad "music waits"
+fake; stick; rm "$R/mnt/p2000-logs"; run
+[ ! -e "$R/mnt/p2000-diag" ] && ! has "SAY stick: kernel log saved" && ! has COLLECT && has "SAY init quiet" && has "MOUNT -o bind $R/mnt" && has "MOUNT -o remount,ro $R/dev/sda1" &&
+	[ "$(cnt '^AUTOSTART p2000 NAND root')" = 1 ] &&
+	ok "stick without p2000-logs present at start: nothing written, shown to the media player, then read-only" ||
+	bad "start without p2000-logs: $(grep -v SLEEP "$T/out" | tr '\n' '|' | cut -c1-1200)"
+fake; stick; rm "$R/mnt/p2000-logs"; : > "$R/mnt/p2000-diag.on"; run
+has "SAY stick: kernel log saved" && ok "p2000-diag.on alone still asks for the logs" || bad "diag.on without p2000-logs"
 
 # ---- the update rule for kernel + filesystem (nand_update_hygiene) ------------------------
 H=$T/h

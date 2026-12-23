@@ -10,7 +10,7 @@ The name phones are shown is one of these values: `carName` in `carplay-config.s
 
 `python3 -I pcm30/settings.py check` tells whether all of them are in place.
 
-## Our own pictures
+## Our own pictures, icons and font
 
 They lie in `pcm30/assets/`, which Git ignores: they are other companies' trademarks. Never push them,
 and never publish an image built with them. The folder is a Git repository of its own, for the
@@ -19,7 +19,14 @@ history; a normal `git clean -fdx` leaves it alone.
 | File | Size | Where it shows |
 | --- | --- | --- |
 | `splash.png` | 400x240 | while our system starts (reduced to 256 colours) |
-| `carplay.png`, `android-auto.png` | 60x60 | the tiles on Home |
+| `carplay.png`, `android-auto.png` | 60x60 | the bar on Home, the pages without a phone |
+| `home.png` | 400x186 | Home, over the bar: the picture of the car, exactly a quarter of the original's size (1216x608), the car in the middle between top row and bar |
+| `porsche-next-400.ttf`, `-600`, `-700` | – | the interface's font |
+| `icons/*.svg` | 24x24 | the icons of the pages and settings; which one stands for which: `LOCAL_ICONS` and `BAR_ICONS` in LIVI's `livi-ui/build.rs`. `android`, `bluetooth`, `logo-android-auto`, `mobile-status` (top row), `music-note` and `usb` are drawn by us in the same style |
+
+The font comes from Porsche's design system (cdn.ui.porsche.com), converted from WOFF2, named
+"Porsche Next" and given Roboto-like line spacing. The other icons are from Porsche's set too. The licence covers only software made for Porsche:
+private use on the owner's unit, never publish it.
 
 Replace a file, commit it in `pcm30/assets/`, build. The build stops if one is missing or has another
 size. A new picture needs one line in `pcm30/assets.py`.

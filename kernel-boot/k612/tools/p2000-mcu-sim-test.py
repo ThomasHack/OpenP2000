@@ -211,7 +211,7 @@ def test_ui(tmp, ui):
     until(lambda: len(s.lines) >= 2)
     home = picture()
     check(home is not None and len(home) == 400 * 240 * 4 and len(set(home)) > 20, "UI: it shows a picture")
-    s.tell(touch(127 * 255, 191 * 255))
+    s.tell(touch(223 * 255, 223 * 255))
     time.sleep(0.1)
     s.tell(touch())
     page = picture()

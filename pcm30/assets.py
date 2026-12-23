@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Thomas Hack
-"""The owner's own pictures from pcm30/assets/ (never in this repository).
+"""The owner's own pictures, icons and font from pcm30/assets/ (never in this repository).
 
-  assets.py check ASSETS                 every picture is there, a PNG and the right size
+  assets.py check ASSETS                 every file is there, the pictures PNGs of the right size
   assets.py install ASSETS OPENP2000 LIVI   check, then put them where the build reads them
 
 The build calls `install` on its own copies of the two repositories.
@@ -17,12 +17,22 @@ import sys
 
 KERNEL = "kernel-boot/k612/branding/local"
 UI = "native/crates/livi-ui/ui/assets/local"
-# name: (width, height), which repository, target
+# name: (width, height), or the kind of another file; which repository, target
 PICTURES = {
     "splash.png": ((400, 240), "openp2000", KERNEL + "/splash.oms"),
     "carplay.png": ((60, 60), "livi", UI + "/carplay.png"),
     "android-auto.png": ((60, 60), "livi", UI + "/android-auto.png"),
+    "home.png": ((400, 186), "livi", UI + "/home.png"),
+    "porsche-next-400.ttf": ("font", "livi", UI + "/porsche-next-400.ttf"),
+    "porsche-next-600.ttf": ("font", "livi", UI + "/porsche-next-600.ttf"),
+    "porsche-next-700.ttf": ("font", "livi", UI + "/porsche-next-700.ttf"),
 }
+# The icons livi-ui/build.rs puts in place of LIVI's (LOCAL_ICONS, BAR_ICONS)
+ICONS = """adjust android arrow-head-down arrow-head-left arrow-head-right arrow-head-up bluetooth camera check configurate coupe
+delete external globe home information lock logo-android-auto logo-apple-carplay microphone mobile mobile-status music-note north-arrow pause phone
+play radar refresh reset return road skip-backward skip-forward steering-wheel stopwatch switch theme
+trigger-finger usb view volume-up wifi""".split()
+PICTURES.update({"icons/%s.svg" % n: ("icon", "livi", UI + "/icons/%s.svg" % n) for n in ICONS})
 
 
 def problem(path, size):
@@ -30,6 +40,10 @@ def problem(path, size):
         head = open(path, "rb").read(24)
     except OSError:
         return "is missing"
+    if size == "font":
+        return None if head[:4] == b"\0\1\0\0" else "is not a TrueType font"
+    if size == "icon":
+        return None if head[:4] == b"<svg" else "is not an SVG"
     if head[:8] != b"\x89PNG\r\n\x1a\n" or head[12:16] != b"IHDR":
         return "is not a PNG"
     got = struct.unpack(">II", head[16:24])
@@ -44,7 +58,7 @@ def main(argv):
     bad = ["%s %s" % (os.path.join(src, n), p) for n, (size, _, _) in PICTURES.items()
            if (p := problem(os.path.join(src, n), size))]
     if bad:
-        print("\n".join(bad) + "\n(pcm30/README.md lists the pictures)", file=sys.stderr)
+        print("\n".join(bad) + "\n(pcm30/README.md lists the files)", file=sys.stderr)
         return 1
     for name, (_, repo, target) in PICTURES.items():
         path = os.path.join(src, name)

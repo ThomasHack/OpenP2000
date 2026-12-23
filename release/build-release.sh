@@ -197,7 +197,7 @@ FFS=$K/rootfs/ffmpeg-slim/build.sh
 fetch "https://ffmpeg.org/releases/ffmpeg-$(pin "$FFS" FFMPEG_VER).tar.xz" "$CACHE/ffslim/ffmpeg-$(pin "$FFS" FFMPEG_VER).tar.xz" "$(pin "$FFS" FFMPEG_SHA)"
 fetch "https://gstreamer.freedesktop.org/src/gst-libav/gst-libav-$(pin "$FFS" GSTLIBAV_VER).tar.xz" \
 	"$CACHE/ffslim/gst-libav-$(pin "$FFS" GSTLIBAV_VER).tar.xz" "$(pin "$FFS" GSTLIBAV_SHA)"
-# The owner's pictures (pcm30/README.md): the splash for the kernel, the phone logos for the UI
+# The owner's files (pcm30/README.md): the splash for the kernel, phone logos, Home's picture and the font for the UI
 ASSETS=$REPO/pcm30/assets
 python3 -I "$S/pcm30/assets.py" install "$ASSETS" "$S" "$L" > "$WORK/assets.txt" || die "the pictures in $ASSETS"
 [ -z "$(git -C "$L" status --porcelain)$(git -C "$S" status --porcelain)" ] || die "the local pictures are not ignored by Git"

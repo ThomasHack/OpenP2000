@@ -34,12 +34,14 @@ CONFS=${HOSTAPD_CONFS:-"/carry/hostapd.conf /tmp/hostapd-essential.conf"}
 #                              bottom, which crowds the icon rows on a 480-line screen)
 #   CP_HAND=lhd|rhd            driving side; the phone puts a side dock on the driver's side
 #                              (the default only: ui-settings.conf's hand= line wins)
-#   CP_INPUT=knob|touch        the car's main input, told to the phone (carPlayPrimaryInput)
+#   CP_INPUT=touch|knob        the car's main input, told to the phone (carPlayPrimaryInput)
+# The picture's size and rate and whether wireless Android Auto is on are not written here:
+# they are the P2000 profile's in livi-core (p2000_defaults), so in the root image.
 CP_DOCK=${CP_DOCK:-side}
 CP_HAND=${CP_HAND:-lhd}
 case "$CP_HAND" in lhd) hand=0 ;; rhd) hand=1 ;; *) echo "carplay-config: CP_HAND must be lhd or rhd" >&2; exit 2 ;; esac
 case "$CP_DOCK" in side|bottom|auto) ;; *) echo "carplay-config: CP_DOCK must be side, bottom or auto" >&2; exit 2 ;; esac
-CP_INPUT=${CP_INPUT:-knob}
+CP_INPUT=${CP_INPUT:-touch}
 case "$CP_INPUT" in knob|touch) ;; *) echo "carplay-config: CP_INPUT must be knob or touch" >&2; exit 2 ;; esac
 CP_DPI=${CP_DPI:-0}
 CP_SAFE=${CP_SAFE:-0,0,0,0}
@@ -229,7 +231,6 @@ button_json=$(carplay_button) || button_json=
 	cat <<'EOT'
 {
   "wirelessCpEnabled": true,
-  "wirelessAaEnabled": false,
   "wifiInterface": "wlan0",
 EOT
 	printf '  "wifiPassword": "'
@@ -239,8 +240,7 @@ EOT
   "carPlayMfiI2cBus": 0,
   "carPlayMfiPowerGpio": -1,
   "btAdapter": "hci0",
-  "carName": "OpenP2000",
-  "projectionFps": 60,
+  "carName": "Porsche 911 Carrera 4S",
 EOT
 	printf '%s' "$ap_json"
 	cat <<EOT

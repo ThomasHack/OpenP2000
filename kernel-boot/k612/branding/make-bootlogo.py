@@ -13,7 +13,7 @@ What U-Boot does (research/boot-branding.md section 1, uboot.bin 4096889a...):
 `nand read 0x0E000000 <bootlogo offset> <bootlogo_size or 512 KiB>`, require FF D8, hand the
 file to the ARK hardware JPEG decoder at 0xE0200000 (output: Y plane at 0x0BE00000, CbCr at
 +0x200000), wait at most 100,000 polling rounds, then show the picture unscaled on OSD2
-(format 0x12, YUV) centred on the 1280x480 panel. The stock logo is a baseline JPEG, 400x240,
+(format 0x12, YUV) centred on the panel (400x240 on the PCM 3.0). The stock logo is a baseline JPEG, 400x240,
 3 components, Y 2x2 / Cb 1x1 / Cr 1x1, two quantisation tables, the four standard Huffman
 tables, no restart markers, 15,155 bytes. This tool writes exactly that structure: SOI, JFIF
 APP0, 2 DQT, SOF0, 4 DHT (Annex K tables), SOS, entropy data, EOI. Nothing else (no Exif, no
@@ -288,8 +288,8 @@ def gates(s, size, allow_large=False):
         bad.append("components %s, not Y 2x2 + Cb 1x1 + Cr 1x1 (4:2:0 as the stock logo)" % f["components"])
     if f["width"] % 16 or f["height"] % 16:
         bad.append("%dx%d is not a multiple of 16 in both directions" % (f["width"], f["height"]))
-    if f["width"] > 1280 or f["height"] > 480:
-        bad.append("%dx%d is larger than the 1280x480 panel" % (f["width"], f["height"]))
+    if f["width"] > 400 or f["height"] > 240:
+        bad.append("%dx%d is larger than the 400x240 panel" % (f["width"], f["height"]))
     if f["width"] * f["height"] > MAX_PIXELS and not allow_large:
         bad.append("%d pixels, more than the stock logo's %d (decode time is bounded; --allow-large)" % (f["width"] * f["height"], MAX_PIXELS))
     if s["dri"]:

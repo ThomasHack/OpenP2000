@@ -102,13 +102,13 @@ say(len(vdec) == 1 and "reg = <0xe0900000 0x1000 0xe4900000 0x1000>;" in vdec[0]
     "decoder node at 0xe0900000, VIC low IRQ 24, sys registers named")
 lcd = re.findall(r"lcd@e0500000 \{(.*?)\n\t\};", t, re.S)
 want = ["reg = <0xe0500000 0x1000 0xb400000 0xa00000>;", "interrupts = <0x09>;", 'clock-names = "lcdc_clk";',
-        'lcd-wiring-mode = "RGB";', "bits-per-pixel = <0x20>;", "clock-frequency = <0x269fb20>;",
-        "hactive = <0x500>;", "vactive = <0x1e0>;", "hfront-porch = <0x3c>;", "hback-porch = <0x0a>;",
-        "hsync-len = <0x10>;", "vfront-porch = <0x05>;", "vback-porch = <0x04>;", "vsync-len = <0x05>;",
-        "hsync-active = <0x01>;", "vsync-active = <0x00>;", "de-active = <0x00>;", "pixelclk-active = <0x00>;"]
+        'lcd-wiring-mode = "RGB";', "bits-per-pixel = <0x20>;", "clock-frequency = <0xf73140>;",
+        "hactive = <0x190>;", "vactive = <0xf0>;", "hfront-porch = <0x1e0>;", "hback-porch = <0x5c>;",
+        "hsync-len = <0x2f>;", "vfront-porch = <0x02>;", "vback-porch = <0x0e>;", "vsync-len = <0x04>;",
+        "hsync-active = <0x00>;", "vsync-active = <0x00>;", "de-active = <0x00>;", "pixelclk-active = <0x00>;"]
 miss = [w for w in want if not lcd or w not in lcd[0]]
 say(len(lcd) == 1 and not miss and lcd[0].count("-vp = <0x40807b>;") == 5,
-    "LCD node matches the 4.19 image's (registers, IRQ 9, 1280x480 timings, colour adjust)" + (" (missing: %s)" % miss if miss else ""))
+    "LCD node: registers, IRQ 9, colour adjust as the 4.19 image's, PCM 3.0 timings (400x240)" + (" (missing: %s)" % miss if miss else ""))
 say(len(lcd) == 1 and not re.search(r"backlight|power-control|pinctrl|lcd-priority|pwms", lcd[0]),
     "LCD node has no backlight, panel power, pinctrl or layer priority")
 ser = re.findall(r"serial@e8000000 \{(.*?)\};", t, re.S)

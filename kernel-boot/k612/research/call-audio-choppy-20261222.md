@@ -1,12 +1,26 @@
 # Choppy call audio on 0.7.1, and short chop at Siri and prompt starts
 
-Offline work of 2026-12-22. **Nothing here ran on the unit.** The changes are launcher and
+Offline work of 2026-12-22; first car run 2026-12-23 (next section). The changes are launcher and
 configuration files only; every LIVI switch they set already exists in the fork binary that
 0.7.1 ships (117 patches, fork tip `170c8972`, patch 0117), and was read there.
 
 Labels: **[car]** seen or measured on the car, **[off]** measured offline (reproducer, qemu, a
 test), **[R]** read in the source (fork at `170c8972`; PipeWire 1.4.2 and GStreamer 1.26.2 as
 read for earlier notes), **[I]** inferred, **[E]** estimate.
+
+## On the car, 2026-12-23 (0.7.1-alpha.calltest1)
+
+- The owner's test call was smooth **[car, owner's report]**. No dump holds a call, so its CPU load, drop
+  counts and thread priorities are not measured, and one good call does not prove the cause.
+- The dump (run35, 119 s of uptime, music and four Siri turns) **[car]**: `pipewire` and `pipewire-pulse` main
+  threads at nice -11 from 40 s; the Siri output threads at FIFO 5; `gst-device-monitor-1.0` off; no
+  late or lost microphone audio, no xrun line, no UDP drops; ALSA period 1024; 25 % idle in the 5 s sample
+  with music playing and the dump itself running.
+- Seen, not explained: one `overrun recover` of a capture stream in pipewire-pulse at 42 s, between two
+  Siri turns; WirePlumber's threads at nice -11 where `openp2000-services` means 10 (its code is
+  unchanged here; probably module-rt sets it after the renice **[I]**), idle in the sample; a
+  low-latency output's `rtpjitterbuffer` thread at 9.8 % with only music playing (6.3 % since boot in
+  the 0.6.0-rc1 dump too), now at FIFO 5: the parked outputs, follow-up "warm-park".
 
 ## The report
 

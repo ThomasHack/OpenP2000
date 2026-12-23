@@ -16,9 +16,10 @@
 > new `branding/bootlogo.jpg` is 10,611 bytes (`3b721bee…`); the next NAND root moves a flash
 > state's `var/lib/openmmi/*.conf` to `var/lib/openp2000/` once (`install/nand-root.sh` state_migrate).
 
-## OpenP2000 0.7.1-alpha.calltest1 local test build: call audio (built 2026-12-23; built, not confirmed on the car)
+## OpenP2000 0.7.1-alpha.calltest1 local test build: call audio (built 2026-12-23; on the car 2026-12-23)
 
-**Local test build, not a release.** **Built from** `03b591e` (local branch `claude/call-audio-choppy-issue-f82a23`,
+**Local test build, not a release.** On the car 2026-12-23: the owner's test call was smooth; the one dump (119 s
+of uptime) has music and four Siri turns but no call. Released as 0.7.2. **Built from** `03b591e` (local branch `claude/call-audio-choppy-issue-f82a23`,
 not pushed) by `release/build-release.sh`, VERSION 0.7.1, `release/STAGE` `alpha.calltest1`, 2,138 s. On top of
 0.7.1: the call-audio changes of `932e1e9` (`../research/call-audio-choppy-20261222.md`); spike pin `BASE`
 unchanged (`7bcdea90`). Release gates: kernel 3,673,509 bytes (389,723 to spare), kernel id `581337e3…`,

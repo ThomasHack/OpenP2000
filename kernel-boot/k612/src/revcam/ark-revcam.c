@@ -91,6 +91,10 @@ static bool ahd;
 module_param(ahd, bool, 0444);
 MODULE_PARM_DESC(ahd, "size the buffers for 720p cameras (7.4 MiB of frames instead of 3.3 MiB)");
 
+static int input = 1;
+module_param(input, int, 0444);
+MODULE_PARM_DESC(input, "decoder video input, register 0xD3: 1 (default, what stock reads while reversing) or 0");
+
 static bool pal_progressive = true;
 module_param(pal_progressive, bool, 0444);
 MODULE_PARM_DESC(pal_progressive, "PAL decoder output is progressive (P305 project RN6752V1_CVBS_PAL_PROGRESSIVE)");
@@ -996,7 +1000,12 @@ static void decoder_init(struct revcam *rc)
 		msleep(100);
 		dec_write(rc, RN_RESET, 0x30);
 	}
-	dec_write(rc, RN_CHANNEL, 0);
+	/*
+	 * Stock's reset writes 0, but dvr_start (0x8030a90c) and dvr_enter_carback
+	 * select channel 0, and rn6752_select_channel (0x8030e55c) writes the
+	 * number inverted: the camera is read from input 1.
+	 */
+	dec_write(rc, RN_CHANNEL, !!input);
 	dec_write(rc, 0x1a, 0x83);	/* no blue screen */
 	rc->dec_id = dec_identify(rc);
 	if (rc->dec_id <= DEC_UNKNOWN)

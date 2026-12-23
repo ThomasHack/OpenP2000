@@ -1,13 +1,13 @@
 # The OpenP2000 fork of LIVI as patches
 
-`openp2000-0001` to `openp2000-0117` are the whole OpenP2000 fork of LIVI
+`openp2000-0001` to `openp2000-0125` are the whole OpenP2000 fork of LIVI
 (https://github.com/f-io/LIVI, by Lasse Heitgres and the LIVI authors, GPL-3.0-or-later)
-as one hundred and seventeen topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
-`git format-patch --zero-commit --no-signature 6f08c8c8` from the fork branch `openp2000/fix2` (`openp2000/rc` plus patches 0105 to 0116; 0117 from `openp2000/revcam1`, test build only, see below); do not edit
+as one hundred and twenty-five topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
+`git format-patch --zero-commit --no-signature 6f08c8c8` from the fork branch `openp2000/fix2` (`openp2000/rc` plus patches 0105 to 0116; 0117 from `openp2000/revcam1`, 0118 to 0125 from `p2000/calltest2`, see below); do not edit
 them by hand.
 
 `openp2000-0501` and up are this repository's own commits for the Porsche PCM 3.0
-(LIVI branch `pcm30-sync-0.7.1`), written with `git format-patch --start-number 501 --zero-commit --no-signature`
+(LIVI branch `pcm30-sync-0.7.3`), written with `git format-patch --start-number 501 --zero-commit --no-signature`
 from upstream's last patch. The gap keeps them behind upstream's next patches.
 
 ```bash
@@ -134,6 +134,14 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0115 | The helper logs why it drops a Bluetooth link (the reason of each disconnect). Tested offline |
 | 0116 | Settings > Phones puts Forget on each phone's row (Forget all phones stays). Tested in the simulator; not yet on the car |
 | 0117 | Reverse view: `--reverse-camera FILE` makes the camera area see-through only while the camera driver's `showing` file reads 1 (`../revcam-build-20261222.md`). Only on the local test branch `test/revcam1` (fork branch `openp2000/revcam1`); unit test only, not on the car |
+| 0118 | A streaming thread raised to real time for a call or Siri gets its old priority back before it returns to GStreamer's pool (`../music-video-under-load-20261223.md`). Tested offline |
+| 0119 | `LIVI_AUDIO_WARM_PARK=paused` pauses a parked output one second after its last use, so a prompt's end is not cut. Tested offline |
+| 0120 | Music on a busy CPU: `LIVI_AUDIO_PW_LOOP_PRIO` (pipewiresink's client loop), `LIVI_AUDIO_MEDIA_AHEAD_MS` (decoded ahead) and `LIVI_AUDIO_MEDIA_THREAD_PRIO`; all off when unset, set by `openp2000-carplay`. Tested offline |
+| 0121 | `examples/music_repro` stalls the CPU and lists its threads (measurement only) |
+| 0122 | The video catch-up watches the whole session instead of asking once per stream; `LIVI_VIDEO_CATCHUP_REARM=0` is the old rule. Tested offline |
+| 0123 | The screen receiver keeps its read buffer instead of zeroing 64 KiB per read. Tested offline |
+| 0124 | `[cp_screen] recv` lines say how far the video runs behind the phone and count non-reference pictures. Tested offline |
+| 0125 | `LIVI_VIDEO_PACE=1`: stop reading the video socket while the decoder is behind. **Off**; the phone's answer to it is unknown. Tested offline |
 | 0501 | The P2000 UI builds on a Mac without GStreamer |
 | 0502 | The UI takes the MCU listener's touch lines; `openp2000_window` shows it in a window |
 | 0503 | Layouts for 400x240 |

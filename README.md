@@ -118,6 +118,7 @@ never run on a unit.
 | 16-band graphic equalizer, on the screen and in the web interface | Confirmed on the car |
 | Settings and phone pairing kept across power-offs | Confirmed on the car |
 | SSH, off by default, switched on from the screen | Confirmed on the car |
+| USB songs and videos, DAB+ with a USB stick, AirPlay | Offline: built and tested off the unit only |
 | Web interface at `http://openp2000.local` (plain http) | Confirmed on the car |
 | 5 GHz Wi-Fi access point on the mainline `rtw88` driver | Confirmed on the car (20 MHz; 80 MHz not yet) |
 | UI and CarPlay on upstream LIVI 10.7.0 | Confirmed on the car |

@@ -304,11 +304,11 @@ fake; stick; mkstate var/lib/bluetooth/../../../etc/x 2>/dev/null; run
 	ok "NAND_STATE_COPY keeps carplay-label.conf and carplay-icon-{120,180,256}.png: the files the web interface writes and carplay-config.sh reads" ||
 	bad "CarPlay button files: NAND_STATE_COPY, carplay-config.sh and the web interface disagree"
 # LIVI's CarPlay accessory identity and pairings (approved 2026-12-07): kept, allowed; its config never
-(. "$K/install/nand-root.sh"; for f in root/.config/LIVI/cp/identity.json root/.config/LIVI/cp/pairings.json root/.config/LIVI/cp/accessory-id; do
+(. "$K/install/nand-root.sh"; for f in root/.config/LIVI/cp/identity.json root/.config/LIVI/cp/pairings.json root/.config/LIVI/cp/airplay-pairings.json root/.config/LIVI/cp/accessory-id; do
 	case " $NAND_STATE_COPY " in *" $f "*) state_path_ok "$f" || exit 1 ;; *) exit 1 ;; esac; done
 	! state_path_ok root/.config/LIVI/config.json && ! state_path_ok root/.local/share/LIVI/config.json &&
 	case " $NAND_STATE_COPY $NAND_STATE_BIND " in *config.json*) false ;; esac) &&
-	ok "NAND_STATE_COPY keeps LIVI's cp/identity.json, cp/pairings.json and cp/accessory-id (allowed); config.json refused and not listed" ||
+	ok "NAND_STATE_COPY keeps LIVI's cp/identity.json, cp/pairings.json, cp/airplay-pairings.json and cp/accessory-id (allowed); config.json refused and not listed" ||
 	bad "CarPlay identity/pairings not kept, or config.json allowed"
 # The rename OpenMMI -> OpenP2000 (state_migrate): saved files move from var/lib/openmmi to
 # var/lib/openp2000 inside the flash state once, power-cut safe, nothing else touched.

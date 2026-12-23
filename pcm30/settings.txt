@@ -193,7 +193,7 @@ SPLASH=/k612/branding/local/splash.oms
 --- upstream
 BASE=7bcdea905764351ff48fa589cc6c01f3799861b700e4f075813349855919feec
 --- ours
-BASE=5ffd686212b58067cfff557bdf5fdeaae271f3a55befbe415e43df20fae28c1c
+BASE=469b282928b841886a245135a8691c66d7c25a485ecdd9b1e04900b1b1215115
 --- end
 
 === kernel-boot/k612/initramfs/p2000-autostart

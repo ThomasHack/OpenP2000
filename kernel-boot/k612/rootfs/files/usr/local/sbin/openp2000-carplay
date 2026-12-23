@@ -31,7 +31,8 @@
 # musb_hdrc.ark_bigfifo, which it needs (k612/research/wired-carplay-r7-20261216.md;
 # the r6 attempt: k612/research/wired-carplay-r6-20261211.md).
 # Wired Android Auto is on too (LIVI_AA_USB=1): the same port, watched for phones by a list of
-# phone makers' USB ids. Wireless Android Auto is a setting (Settings > CarPlay, wirelessAaEnabled).
+# phone makers' USB ids. Wireless Android Auto is a setting (wirelessAaEnabled), and
+# so is wireless CarPlay (wirelessCpEnabled); both cables work without them.
 # LIVI_BT_EXTERNAL=1: openp2000-services runs bluetoothd with the plugins and the class the helper
 # needs, so it does not check or restart it.
 # Idempotent: what already runs is left alone. Optional environment for core from

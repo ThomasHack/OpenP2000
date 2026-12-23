@@ -55,15 +55,17 @@ four() {
 	a=$2 b=$3 c=$4 d=$5
 }
 # ui_settings: the JSON lines ('  "key": value,') for the valid lines of $UI_SETTINGS, in the
-# fixed order below; nothing without the file. Only these nine keys and only these values
+# fixed order below; nothing without the file. Only these ten keys and only these values
 # (the same list as the UI's settings/kept.rs):
-#   autoConn, wirelessAaEnabled, autoSwitchOnReverse     true | false
+#   autoConn, wirelessAaEnabled, wirelessCpEnabled,
+#   autoSwitchOnReverse                                   true | false
 #   appearanceMode                                        auto | day | night
 #   audioVolume navVolume voiceAssistantVolume callVolume 0 to 1, at most two decimals
 #   hand                                                  0 (left-hand drive) | 1 (right-hand)
 # hand is the one key this script also writes itself (from CP_HAND): it is not a JSON line but
 # a first line "hand=0" or "hand=1", which the caller takes off and puts in its own place, so
-# that config.json never has the key twice.
+# that config.json never has the key twice. wirelessCpEnabled (true without a kept value) is
+# passed the same way, as the line after it.
 # Any other key, a value outside that, a line without '=', a file that is not a regular file
 # or is longer than 1024 bytes is ignored with a note (stderr and $UI_SETTINGS_LOG) and is
 # never an error: a damaged file costs the kept settings, not CarPlay. The last valid line of
@@ -83,13 +85,13 @@ ui_settings() (
 	size=$(wc -c < "$UI_SETTINGS" 2> /dev/null | tr -d ' ')
 	case "$size" in '' | *[!0-9]*) note "the size of $UI_SETTINGS is unknown: ignored"; exit 0 ;; esac
 	[ "$size" -le 1024 ] || { note "$UI_SETTINGS has $size bytes (more than 1024): ignored"; exit 0; }
-	autoConn= appearanceMode= audioVolume= navVolume= voiceAssistantVolume= callVolume= hand= wirelessAaEnabled= autoSwitchOnReverse=
+	autoConn= appearanceMode= audioVolume= navVolume= voiceAssistantVolume= callVolume= hand= wirelessAaEnabled= wirelessCpEnabled= autoSwitchOnReverse=
 	while IFS= read -r line || [ -n "$line" ]; do
 		case "$line" in '' | '#'*) continue ;; esac
 		case "$line" in *=*) ;; *) note "a line without = ignored"; continue ;; esac
 		k=${line%%=*} v=${line#*=}
 		case "$k" in
-		autoConn | wirelessAaEnabled | autoSwitchOnReverse)
+		autoConn | wirelessAaEnabled | wirelessCpEnabled | autoSwitchOnReverse)
 			case "$v" in true | false) ;; *) note "$k: not true or false, ignored"; continue ;; esac ;;
 		appearanceMode)
 			case "$v" in auto | day | night) ;; *) note "$k: not auto, day or night, ignored"; continue ;; esac ;;
@@ -110,10 +112,12 @@ ui_settings() (
 		callVolume) callVolume=$v ;;
 		hand) hand=$v ;;
 		wirelessAaEnabled) wirelessAaEnabled=$v ;;
+		wirelessCpEnabled) wirelessCpEnabled=$v ;;
 		autoSwitchOnReverse) autoSwitchOnReverse=$v ;;
 		esac
 	done < "$UI_SETTINGS"
 	[ -z "$hand" ] || printf 'hand=%s\n' "$hand"
+	[ -z "$wirelessCpEnabled" ] || printf 'wirelessCpEnabled=%s\n' "$wirelessCpEnabled"
 	[ -z "$autoConn" ] || printf '  "autoConn": %s,\n' "$autoConn"
 	[ -z "$appearanceMode" ] || printf '  "appearanceMode": "%s",\n' "$appearanceMode"
 	[ -z "$audioVolume" ] || printf '  "audioVolume": %s,\n' "$audioVolume"
@@ -122,7 +126,7 @@ ui_settings() (
 	[ -z "$callVolume" ] || printf '  "callVolume": %s,\n' "$callVolume"
 	[ -z "$wirelessAaEnabled" ] || printf '  "wirelessAaEnabled": %s,\n' "$wirelessAaEnabled"
 	[ -z "$autoSwitchOnReverse" ] || printf '  "autoSwitchOnReverse": %s,\n' "$autoSwitchOnReverse"
-	note "applied:${autoConn:+ autoConn=$autoConn}${appearanceMode:+ appearanceMode=$appearanceMode}${audioVolume:+ audioVolume=$audioVolume}${navVolume:+ navVolume=$navVolume}${voiceAssistantVolume:+ voiceAssistantVolume=$voiceAssistantVolume}${callVolume:+ callVolume=$callVolume}${hand:+ hand=$hand}${wirelessAaEnabled:+ wirelessAaEnabled=$wirelessAaEnabled}${autoSwitchOnReverse:+ autoSwitchOnReverse=$autoSwitchOnReverse}"
+	note "applied:${autoConn:+ autoConn=$autoConn}${appearanceMode:+ appearanceMode=$appearanceMode}${audioVolume:+ audioVolume=$audioVolume}${navVolume:+ navVolume=$navVolume}${voiceAssistantVolume:+ voiceAssistantVolume=$voiceAssistantVolume}${callVolume:+ callVolume=$callVolume}${hand:+ hand=$hand}${wirelessAaEnabled:+ wirelessAaEnabled=$wirelessAaEnabled}${wirelessCpEnabled:+ wirelessCpEnabled=$wirelessCpEnabled}${autoSwitchOnReverse:+ autoSwitchOnReverse=$autoSwitchOnReverse}"
 	exit 0
 )
 # carplay_button: the JSON lines for the phone's button back to the car, from the files the web
@@ -215,12 +219,16 @@ ap_json=
 [ -n "$cc" ] && ap_json="$ap_json  \"country\": \"$cc\",
 "
 # the kept settings (command substitution drops the last newline; an empty result adds nothing);
-# a first line hand=0|1 is the driving side, which takes CP_HAND's place
+# a first line hand=0|1 is the driving side, which takes CP_HAND's place; a line
+# wirelessCpEnabled=true|false after it is wireless CarPlay, on without it
 NL='
 '
 ui_json=$(ui_settings) || ui_json=
 first=${ui_json%%"$NL"*}
 case "$first" in hand=0 | hand=1) hand=${first#hand=} ui_json=${ui_json#"$first"} ui_json=${ui_json#"$NL"} ;; esac
+wireless_cp=true
+first=${ui_json%%"$NL"*}
+case "$first" in wirelessCpEnabled=true | wirelessCpEnabled=false) wireless_cp=${first#*=} ui_json=${ui_json#"$first"} ui_json=${ui_json#"$NL"} ;; esac
 [ -z "$ui_json" ] || ui_json="$ui_json
 "
 # the button back to the car (same form)
@@ -228,9 +236,9 @@ button_json=$(carplay_button) || button_json=
 [ -z "$button_json" ] || button_json="$button_json
 "
 {
-	cat <<'EOT'
+	cat <<EOT
 {
-  "wirelessCpEnabled": true,
+  "wirelessCpEnabled": $wireless_cp,
   "wifiInterface": "wlan0",
 EOT
 	printf '  "wifiPassword": "'

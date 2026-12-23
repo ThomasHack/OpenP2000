@@ -266,7 +266,7 @@ CP_INPUT=${CP_INPUT:-touch}
   "wirelessCpEnabled": true,
   "wirelessAaEnabled": false,
 --- ours
-  "wirelessCpEnabled": true,
+  "wirelessCpEnabled": $wireless_cp,
 --- end
 --- upstream
   "carName": "OpenP2000",

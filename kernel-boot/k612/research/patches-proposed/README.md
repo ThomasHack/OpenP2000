@@ -166,8 +166,10 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0522 | A phone on Bluetooth alone is listed in Settings > Phones |
 | 0523 | Media: a USB button plays the music on a stick, then Shuffle; Restart System restarts the unit (`/bin/p2000-restart`) |
 | 0524 | Both phones are told the panel's real shape (`projectionWidthMm`, `projectionHeightMm`: 106 x 59 mm): CarPlay the size, Android Auto the pixel aspect 1.078 |
+| 0525 | The UI is told which phone's Bluetooth link is up (`bluetooth` in `DeviceView`), for the symbol on Home. Needs 0526 to show |
+| 0526 | The small panel in the look of the newer PCM: bar at the bottom of Home, slim top row, flat tiles; new names; the switch Wireless CarPlay, kept across a power-off |
 
-0501 to 0523 ran on a unit (2026-12-23). 0524 is not tested on a unit.
+0501 to 0523 ran on a unit (2026-12-23). 0524 to 0526 are not tested on a unit; 0525 and 0526 also wait for the full tests on the Mac.
 
 Patches 0001 through 0016 correspond to the fork branch `openp2000/main-pr` (2026-12-16): the branches named above with the author address of 0009 and 0010 set to the GitHub noreply address; same tree (`c5396452`).
 

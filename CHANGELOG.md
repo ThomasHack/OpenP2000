@@ -13,7 +13,7 @@ To release, add bullets under "Unreleased" and run
 
 ## Unreleased
 
-Nothing yet.
+- Reverse camera: the decoder reads video input 1, as the original firmware does while reversing. Before, it read the other input and reported "no video". The live picture was seen on a P2000 in a Porsche with PCM 3.0 (a fork's image with this change, 23 December 2026). *Offline* for the BMW with CIC.
 
 ## 0.7.3 (2026-12-23)
 

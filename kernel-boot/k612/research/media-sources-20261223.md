@@ -48,7 +48,7 @@ picker, file browser and DAB page (`sources.slint`, `files.slint`, `dab.slint`) 
 
 ## Result (offline, 2026-12-23)
 
-- Fork patches 0118 to 0125 (`patches-proposed/`); system side: `usb-media-20261223.md`.
+- Fork patches 0126 to 0133 (`patches-proposed/`); system side: `usb-media-20261223.md`.
   Screens: `screens-openp2000/9-media/` (simulator).
 - **RTL-SDR is out for DAB+.** Decoding synthetic IQ of one 96 kbit/s service took a measured
   249 M instructions per 0.192 s of radio, about 1.3 G instructions/s; estimated 280 to 380 %

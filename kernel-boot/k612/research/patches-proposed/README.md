@@ -1,9 +1,9 @@
 # The OpenP2000 fork of LIVI as patches
 
-`openp2000-0001` to `openp2000-0125` are the whole OpenP2000 fork of LIVI
+`openp2000-0001` to `openp2000-0133` are the whole OpenP2000 fork of LIVI
 (https://github.com/f-io/LIVI, by Lasse Heitgres and the LIVI authors, GPL-3.0-or-later)
-as one hundred and twenty-five topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
-`git format-patch --zero-commit --no-signature 6f08c8c8` from the fork branch `openp2000/fix2` (`openp2000/rc` plus patches 0105 to 0116; 0117 from `openp2000/revcam1`, 0118 to 0125 from `openp2000/media-sources`); do not edit
+as one hundred and thirty-three topic commits on upstream LIVI `6f08c8c8` (2026-12-09). They are written with
+`git format-patch --zero-commit --no-signature 6f08c8c8` from the fork branch `openp2000/fix2` (`openp2000/rc` plus patches 0105 to 0116; 0117 from `openp2000/revcam1`, 0118 to 0125 from `p2000/calltest2`, 0126 to 0133 from `openp2000/media-sources-073`, see below); do not edit
 them by hand.
 
 ```bash
@@ -130,14 +130,22 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0115 | The helper logs why it drops a Bluetooth link (the reason of each disconnect). Tested offline |
 | 0116 | Settings > Phones puts Forget on each phone's row (Forget all phones stays). Tested in the simulator; not yet on the car |
 | 0117 | Reverse view: `--reverse-camera FILE` makes the camera area see-through only while the camera driver's `showing` file reads 1 (`../revcam-build-20261222.md`). Only on the local test branch `test/revcam1` (fork branch `openp2000/revcam1`); unit test only, not on the car |
-| 0118 | Files and AirPlay on the ARK video layer with one owner at a time, fitted with the layer's scaler; codecs the hardware cannot decode are refused with a reason. Offline only, like all of 0118 to 0125 (`../media-sources-20261223.md`) |
-| 0119 | DAB sticks (16c0:05dc) are told by their USB endpoints, not their product name; old replies are read away before init |
-| 0120 | Files, AirPlay and the phone hand the one decoder over; `files.error` in core's state |
-| 0121 | Drive scan and radio start 5 s after the phone's first picture, after 30 s without a phone, or when asked for |
-| 0122 | 80 ms reserve for local music (part of LIVI 5d777e00) |
-| 0123 | Settings > Media with the AirPlay switch, kept across a power-off |
-| 0124 | The Media page's sources: USB drives, DAB+ radio, AirPlay and video |
-| 0125 | Link order of the UI made again |
+| 0118 | A streaming thread raised to real time for a call or Siri gets its old priority back before it returns to GStreamer's pool (`../music-video-under-load-20261223.md`). Tested offline |
+| 0119 | `LIVI_AUDIO_WARM_PARK=paused` pauses a parked output one second after its last use, so a prompt's end is not cut. Tested offline |
+| 0120 | Music on a busy CPU: `LIVI_AUDIO_PW_LOOP_PRIO` (pipewiresink's client loop), `LIVI_AUDIO_MEDIA_AHEAD_MS` (decoded ahead) and `LIVI_AUDIO_MEDIA_THREAD_PRIO`; all off when unset, set by `openp2000-carplay`. Tested offline |
+| 0121 | `examples/music_repro` stalls the CPU and lists its threads (measurement only) |
+| 0122 | The video catch-up watches the whole session instead of asking once per stream; `LIVI_VIDEO_CATCHUP_REARM=0` is the old rule. Tested offline |
+| 0123 | The screen receiver keeps its read buffer instead of zeroing 64 KiB per read. Tested offline |
+| 0124 | `[cp_screen] recv` lines say how far the video runs behind the phone and count non-reference pictures. Tested offline |
+| 0125 | `LIVI_VIDEO_PACE=1`: stop reading the video socket while the decoder is behind. **Off**; the phone's answer to it is unknown. Tested offline |
+| 0126 | Files and AirPlay on the ARK video layer with one owner at a time, fitted with the layer's scaler; codecs the hardware cannot decode are refused with a reason. Offline only, like all of 0126 to 0133 (`../media-sources-20261223.md`) |
+| 0127 | DAB sticks (16c0:05dc) are told by their USB endpoints, not their product name; old replies are read away before init |
+| 0128 | Files, AirPlay and the phone hand the one decoder over; `files.error` in core's state |
+| 0129 | Drive scan and radio start 5 s after the phone's first picture, after 30 s without a phone, or when asked for |
+| 0130 | 80 ms reserve for local music (part of LIVI 5d777e00) |
+| 0131 | Settings > Media with the AirPlay switch, kept across a power-off |
+| 0132 | The Media page's sources: USB drives, DAB+ radio, AirPlay and video |
+| 0133 | Link order of the UI made again |
 
 Patches 0001 through 0016 correspond to the fork branch `openp2000/main-pr` (2026-12-16): the branches named above with the author address of 0009 and 0010 set to the GitHub noreply address; same tree (`c5396452`).
 

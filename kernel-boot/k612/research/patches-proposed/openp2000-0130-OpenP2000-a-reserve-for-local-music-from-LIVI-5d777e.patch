@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 11:28:24 +1100
-Subject: [PATCH 122/125] OpenP2000: a reserve for local music (from LIVI
+Subject: [PATCH 130/133] OpenP2000: a reserve for local music (from LIVI
  5d777e00)
 
 A plain PCM feed (files, FM) starts with 80 ms of silence, at its start and
@@ -16,7 +16,7 @@ Signed-off-by: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
  1 file changed, 45 insertions(+), 2 deletions(-)
 
 diff --git a/native/crates/livi-audio/src/player.rs b/native/crates/livi-audio/src/player.rs
-index 3e0b722a..ecf60a4d 100644
+index a69030ba..fb6d8c0d 100644
 --- a/native/crates/livi-audio/src/player.rs
 +++ b/native/crates/livi-audio/src/player.rs
 @@ -85,6 +85,16 @@ fn decoder_chain(codec: Codec, aac: Option<&str>) -> Option<String> {
@@ -36,7 +36,7 @@ index 3e0b722a..ecf60a4d 100644
  
  fn jitter_ms(latency_ms: u32) -> u32 {
      latency_ms.max(JITTER_MIN_MS)
-@@ -476,6 +486,7 @@ pub struct Player {
+@@ -609,6 +619,7 @@ pub struct Player {
      target_ms: Option<u32>,
      eq: Arc<Mutex<Option<livi_base::eq::Filter>>>,
      quiet: Option<Arc<Mutex<Quiet>>>,
@@ -44,7 +44,7 @@ index 3e0b722a..ecf60a4d 100644
      /// Opus only: factor bringing the sender's RTP timestamps to 48 kHz.
      timestamp_scale: u32,
      /// The stream's RTP packets go in whole (see `pcm_through_jitter`).
-@@ -773,6 +784,10 @@ impl Quiet {
+@@ -936,6 +947,10 @@ impl Quiet {
          std::mem::take(&mut self.paused)
      }
  
@@ -55,7 +55,7 @@ index 3e0b722a..ecf60a4d 100644
      fn pause_due(&mut self, now: Instant) -> bool {
          let due = !self.paused
              && self
-@@ -1119,6 +1134,7 @@ impl Player {
+@@ -1297,6 +1312,7 @@ impl Player {
              target_ms: target_ms(cfg),
              eq,
              quiet,
@@ -63,7 +63,7 @@ index 3e0b722a..ecf60a4d 100644
              timestamp_scale,
              rtp_pcm: pcm_through_jitter(cfg),
              pushed: AtomicU64::new(0),
-@@ -1200,9 +1216,16 @@ impl Player {
+@@ -1388,9 +1404,16 @@ impl Player {
      pub fn push_samples(&self, samples: &[u8]) -> bool {
          if let Some(quiet) = &self.quiet
              && let Ok(mut q) = quiet.lock()
@@ -82,7 +82,7 @@ index 3e0b722a..ecf60a4d 100644
          }
          let mut buffer = gst::Buffer::from_slice(samples.to_vec());
          if self.codec == Codec::AacRaw
-@@ -1341,6 +1364,7 @@ impl Drop for Player {
+@@ -1529,6 +1552,7 @@ impl Drop for Player {
              // The handles are reference counted: the parked player keeps the
              // same running pipeline.
              let parked = Player {
@@ -90,7 +90,7 @@ index 3e0b722a..ecf60a4d 100644
                  pipeline: self.pipeline.clone(),
                  appsrc: self.appsrc.clone(),
                  fader: self.fader.clone(),
-@@ -1492,6 +1516,25 @@ mod tests {
+@@ -1683,6 +1707,25 @@ mod tests {
          );
      }
  

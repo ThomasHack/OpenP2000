@@ -29,7 +29,8 @@
 # start in the container with a copy of the file may rescan only the device plugins (their
 # dependency check differs without the devices); any other plugin loaded means the file does not
 # match this root (size or time), and the build stops instead of shipping a registry that is
-# rescanned at every boot.
+# rescanned at every boot. The features it lists must also be those of a full scan of the root
+# (the device plugins aside).
 #
 # check: GStreamer started on ROOT with (a copy of) the registry loads exactly the plugins left
 # out and nothing else: the registry is valid for this image. Nothing in ROOT changes.
@@ -105,7 +106,13 @@ checkunit)
 		case $p in libgstv4l2codecs.so | libgstvideo4linux2.so) ;;
 		*) die "a start with the unit-made registry rescanned $p: the file does not match this root (plugin size or time), it would be rescanned at every boot" ;; esac
 	done
-	echo "gst-registry: /${reg#"$R"/} matches this root (a start in the container scans only: ${got:-none})"
+	# size and time say nothing about a plugin whose libraries changed under it (libav: another decoder
+	# list in libavcodec, the same libgstlibav.so): the features must be those of a full scan
+	list() { gst env GST_REGISTRY="/tmp/gst-registry/$1" GST_REGISTRY_FORK=no gst-inspect-1.0 2>/dev/null | grep -v -E '^(v4l2codecs|video4linux2):|^Total count' | sort; }
+	list check.bin > "$W/have"; list scan.bin > "$W/want"
+	[ -s "$W/want" ] || die "the full scan listed nothing"
+	diff "$W/have" "$W/want" > "$W/diff" || die "the unit-made registry lists other features than this root has: $(grep '^[<>]' "$W/diff" | head -n 5 | tr '\n' ' ')"
+	echo "gst-registry: /${reg#"$R"/} matches this root (a start in the container scans only: ${got:-none}; same features as a full scan)"
 	;;
 check)
 	set -- "$R/$RD"/registry.*.bin

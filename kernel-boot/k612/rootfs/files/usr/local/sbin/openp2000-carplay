@@ -81,6 +81,15 @@
 # latency-time=20000 to sync=false: 20 ms writes (one Opus frame) and a 70 ms server buffer that
 # fits PipeWire's fixed 1024-frame cycle (pipewire.conf.d/50-p2000-ark.conf). carplay.env.example
 # lists the lines that bring 0.7.1's values back, one at a time.
+# Music on a busy core (0.7.2 was a tiny bit choppy at times; smooth on the car by the owner's
+# report, 2026-12-23; measured offline only; older cores ignore all four): LIVI_AUDIO_PW_LOOP_PRIO=12 puts the
+# media host's PipeWire loop, which hands the music to each 21 ms graph cycle, at SCHED_FIFO 12
+# (above cp-audio-rx 10, below the canceller 60 and PipeWire 83/88);
+# LIVI_AUDIO_MEDIA_AHEAD_MS=400 decodes music up to 400 ms before it is due, at normal
+# priority (the packets are there about 1 s early; nothing plays later for it);
+# LIVI_AUDIO_MEDIA_THREAD_PRIO=4 is for the two threads after that queue, which only wait,
+# scale and copy (below the calls' 5); LIVI_AUDIO_WARM_PARK=paused pauses the outputs kept
+# ready for Siri, calls and prompts one second after their last use, so they cost no CPU.
 # The web page (research/webui): when /var/lib/openp2000/webui.conf says enabled=1 a background
 # waiter, after the autostart's "done" (CarPlay's start is over) plus OPENP2000_WEB_DELAY (20 s),
 # runs `openp2000-services start web --if-enabled`. Nothing else here waits for it.
@@ -241,7 +250,8 @@ start() {
 				LIVI_CALL_MIC_HELPER=/usr/local/sbin/openp2000-call-aec LIVI_CALL_MIC_DEVICE=p2000_mic LIVI_CALL_MIC_WAIT_MS=4000 \
 				LIVI_AUDIO_REALTIME_MAX_DELAY_MS=250 LIVI_UPLINK_MAX_DELAY_MS=400 \
 				LIVI_AUDIO_REALTIME_THREAD_PRIO=5 LIVI_UPLINK_THREAD_PRIO=5 \
-				LIVI_AUDIO_WARM_MAX=3 LIVI_AUDIO_WARM_ACROSS_TYPES=1 LIVI_UPLINK_PREWARM=1 \
+				LIVI_AUDIO_WARM_MAX=3 LIVI_AUDIO_WARM_ACROSS_TYPES=1 LIVI_AUDIO_WARM_PARK=paused LIVI_UPLINK_PREWARM=1 \
+				LIVI_AUDIO_PW_LOOP_PRIO=12 LIVI_AUDIO_MEDIA_AHEAD_MS=400 LIVI_AUDIO_MEDIA_THREAD_PRIO=4 \
 				LIVI_HELPER_FIRST=1 LIVI_WIFI_AP_EXTERNAL=1 LIVI_BT_PAGE_AT_ONCE=1 LIVI_LOG_UPTIME=1 \
 				LIVI_AUDIO_DEVICE_MONITOR=0 LIVI_AUDIO_DEVICE_MONITOR_DELAY_S=60 LIVI_WIREPLUMBER_ROLES_SHIPPED=1 LIVI_GST_CODECS="$GST_CODECS" \
 				TOKIO_WORKER_THREADS=2 LIVI_UPDATE=0 LIVI_AUDIO_PROMOTE_THREADS=0 "$@" \

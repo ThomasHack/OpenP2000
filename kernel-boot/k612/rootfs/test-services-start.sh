@@ -169,5 +169,61 @@ sed -n '/^start_btlog() {/,/^}/p' "$SVC" | grep -q 'if-enabled.*bt_btmon.*!= 1.*
 grep -q 'btlog_late' "$HERE/files/usr/local/sbin/openp2000-carplay" && sed -n '/^btlog_late() {/,/^}/p' "$HERE/files/usr/local/sbin/openp2000-carplay" | grep -q 'nice -n 10' &&
 	sed -n '/^btlog_late() {/,/^}/p' "$HERE/files/usr/local/sbin/openp2000-carplay" | grep -q 'autostart done' && ok "openp2000-carplay: the trace starts after the autostart is done, niced, in a waiter that exists only when BT_BTMON=1" || bad "btlog_late"
 
+# ---- PipeWire's main threads back to module-rt's -11 once the start is over (pw_renice_late) ----
+# (research/call-audio-choppy-20261222.md) The waiter, renice and the autostart check are the
+# script's own functions; stand-in daemons are sleeps started at nice 5, and a value a user may
+# set (8, a higher nice) stands for -11, which needs root.
+CPL=$HERE/files/usr/local/sbin/openp2000-carplay
+[ "$(sed -n '/^autostart_running() {/,/^}/p' "$SVC")" = "$(sed -n '/^autostart_running() {/,/^}/p' "$CPL")" ] &&
+	ok "autostart_running: the same function as openp2000-carplay's (tested in test-carplay-start.sh)" || bad "autostart_running differs from openp2000-carplay's"
+for fn in autostart_running nice_of pw_renice pw_renice_late; do
+	f=$(sed -n "/^$fn() {/,/^}/p" "$SVC"); [ -n "$f" ] || { echo "FAIL  no $fn() in $SVC"; exit 1; }
+	eval "$f"
+done
+sed -n '/^pw_renice() {/,/^}/p' "$SVC" | grep -q 'renice "\$NICE_PW_RUN" -p "\$p_"' && ! sed -n '/^pw_renice() {/,/^}/p' "$SVC" | grep -q 'renice -n' &&
+	ok "pw_renice: the value first, no -n (absolute in util-linux and BusyBox; BusyBox's -n is relative)" || bad "pw_renice renice form"
+grep -q '^NICE_PW_RUN=${OPENP2000_NICE_PW_RUN:--11}$' "$SVC" && grep -q '^PW_RENICE_DELAY=${OPENP2000_PW_RENICE_DELAY:-20}$' "$SVC" &&
+	sed -n '/^start_audio() {/,/^}/p' "$SVC" | grep -q 'pw_renice_late' && sed -n '/^stop() {/,/^}/p' "$SVC" | grep -q 'for n in pw-renice ' &&
+	ok "defaults -11 after 20 s; start audio schedules the waiter, stop ends it" || bad "pw_renice_late defaults or wiring"
+# (ps where there is one; else field 19 of /proc/PID/stat by awk: the stand-ins' names have no spaces)
+ni_ps() { if command -v ps > /dev/null 2>&1; then ps -o ni= -p "$1" 2>/dev/null | tr -d ' '; else awk '{ print $19 }' "/proc/$1/stat" 2>/dev/null; fi; }
+RUN=$T/pwrun; mkdir -p "$RUN"; TIMES=$T/pwtimes
+nice -n 5 sleep 60 & echo $! > "$RUN/pipewire.pid"
+nice -n 5 sleep 60 & echo $! > "$RUN/pipewire-pulse.pid"
+nice -n 5 sleep 60 & wp=$!
+sleep 0.3
+pw=$(pidf "$RUN/pipewire.pid"); pp=$(pidf "$RUN/pipewire-pulse.pid")
+[ "$(ni_ps "$pw")" = 5 ] && [ "$(ni_ps "$pp")" = 5 ] || bad "stand-ins not at nice 5: $(ni_ps "$pw") $(ni_ps "$pp")"
+NICE_PW=5 NICE_PW_RUN=5 PW_RENICE_DELAY=0
+pw_renice_late; ! alive pw-renice && [ ! -e "$RUN/pw-renice.pid" ] && ok "pw_renice_late: no waiter when the value after the start is the start's" || bad "waiter with equal nice values"
+NICE_PW_RUN=8
+printf '3.02 autostart start 6.12\n9.1 services audio up\n' > "$TIMES"
+pw_renice_late; w1=$(pidf "$RUN/pw-renice.pid")
+pw_renice_late; w2=$(pidf "$RUN/pw-renice.pid")
+alive pw-renice && [ "$w1" = "$w2" ] && ok "pw_renice_late: one waiter (a second start finds it and starts none)" || bad "waiters: '$w1' '$w2'"
+sleep 2
+[ "$(ni_ps "$pw")" = 5 ] && [ "$(ni_ps "$pp")" = 5 ] && alive pw-renice && ok "while the autostart runs: nothing reniced yet, the waiter waits" || bad "reniced during the autostart: $(ni_ps "$pw") $(ni_ps "$pp")"
+echo '28.4 autostart done 0' >> "$TIMES"
+i=0; while alive pw-renice && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+[ "$(ni_ps "$pw")" = 8 ] && [ "$(ni_ps "$pp")" = 8 ] && [ "$(ni_ps "$wp")" = 5 ] && ! alive pw-renice && [ ! -e "$RUN/pw-renice.pid" ] &&
+	ok "after the autostart's done: pipewire and pipewire-pulse at the new value, the third daemon untouched, the waiter gone" ||
+	bad "after done: pipewire $(ni_ps "$pw") pulse $(ni_ps "$pp") other $(ni_ps "$wp"), waiter $(pidf "$RUN/pw-renice.pid")"
+grep -q ' services pipewire main thread at nice ' "$TIMES" && grep -q ' services pipewire-pulse main thread at nice ' "$TIMES" && grep -q ' services pipewire renice to 8 scheduled$' "$TIMES" &&
+	ok "timing record: the scheduling and each renice (with the value read back)" || bad "timing record: $(cat "$TIMES" | tr '\n' '|')"
+if [ -r "/proc/$pw/stat" ]; then
+	[ "$(nice_of "$pw")" = 8 ] && [ "$(nice_of $$)" = "$(ni_ps $$)" ] && ok "nice_of reads /proc/PID/stat as ps does" || bad "nice_of: $(nice_of "$pw") / $(nice_of $$) vs $(ni_ps $$)"
+else
+	[ "$(nice_of "$pw")" = '?' ] && ok "nice_of without /proc: ? (no error)" || bad "nice_of without /proc: $(nice_of "$pw")"
+fi
+# a daemon that is gone is skipped, and the renice never fails the caller
+kill "$pp" 2>/dev/null; wait "$pp" 2>/dev/null
+NICE_PW_RUN=9; ( pw_renice ); rc=$?
+[ "$rc" = 0 ] && [ "$(ni_ps "$pw")" = 9 ] && ok "pw_renice: a daemon that has exited is skipped, exit 0" || bad "pw_renice with one daemon gone: rc $rc, $(ni_ps "$pw")"
+# no autostart line at all (a start by hand): only the delay
+rm -f "$TIMES"; NICE_PW_RUN=10 PW_RENICE_DELAY=1
+pw_renice_late; i=0; while alive pw-renice && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+[ "$(ni_ps "$pw")" = 10 ] && [ "$i" -ge 8 ] && ok "no autostart (start by hand): reniced after the delay alone" || bad "start by hand: $(ni_ps "$pw") after $i tenths"
+kill "$pw" "$wp" 2>/dev/null; wait 2>/dev/null
+
 [ "$fails" = 0 ] && echo "all checks pass" || echo "$fails check(s) failed"
 exit "$fails"

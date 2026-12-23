@@ -245,13 +245,21 @@ kill -0 "$(cat /run/openp2000-services/avahi.pid 2>/dev/null)" 2>/dev/null && [ 
 	ok "start bt: system bus and avahi, no session bus, no PipeWire" || bad "start bt started more or less: $(ls /run/openp2000-services)"
 grep -q 'avahi started' /tmp/svc-bt.out && grep -q ' services avahi ready$' /run/p2000-boot-times && grep -q ' services bt up$' /run/p2000-boot-times &&
 	ok "start bt: avahi ready by its D-Bus name, timing lines in /run/p2000-boot-times" || { cat /tmp/svc-bt.out /run/p2000-boot-times; bad "start bt readiness/timing"; }
-$S start audio > /tmp/svc-audio.out 2>&1 && ok "openp2000-services start audio" || { cat /tmp/svc-audio.out; bad "openp2000-services start audio"; }
+# (the renice to module-rt's -11 after the start: 4 s here instead of 20, no autostart running)
+OPENP2000_PW_RENICE_DELAY=4 $S start audio > /tmp/svc-audio.out 2>&1 && ok "openp2000-services start audio" || { cat /tmp/svc-audio.out; bad "openp2000-services start audio"; }
 cat /tmp/svc-bt.out /tmp/svc-audio.out > /tmp/svc-start.out
 grep -q ' services pipewire-pulse ready$' /run/p2000-boot-times && ok "start audio: pipewire-pulse ready by its socket" || bad "start audio timing: $(cat /run/p2000-boot-times)"
 ni() { ps -o ni= -p "$(cat /run/openp2000-services/$1.pid 2>/dev/null)" 2>/dev/null | tr -d ' '; }
 [ "$(ni pipewire)" = 5 ] && [ "$(ni pipewire-pulse)" = 5 ] && [ "$(ni wireplumber)" = 10 ] &&
 	ok "PipeWire and pipewire-pulse at nice 5, wireplumber at 10 (main threads; module-rt keeps data threads real-time)" ||
 	bad "nice levels: pipewire $(ni pipewire) pipewire-pulse $(ni pipewire-pulse) wireplumber $(ni wireplumber)"
+i=0; while kill -0 "$(cat /run/openp2000-services/pw-renice.pid 2>/dev/null)" 2>/dev/null && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done
+# (data loops: PipeWire's FIFO 88, pipewire-pulse's 83; under qemu-user each process also has qemu's own thread)
+dl() { ps -L -o cls=,rtprio=,comm= -p "$(cat /run/openp2000-services/$1.pid 2>/dev/null)" 2>/dev/null | grep -c "^ *FF  *$2 "; }
+[ "$(ni pipewire)" = -11 ] && [ "$(ni pipewire-pulse)" = -11 ] && [ "$(ni wireplumber)" = 10 ] && [ "$(dl pipewire 88)" -ge 1 ] && [ "$(dl pipewire-pulse 83)" -ge 1 ] &&
+	grep -q ' services pipewire-pulse main thread at nice -11$' /run/p2000-boot-times &&
+	ok "after the start: PipeWire and pipewire-pulse main threads at module-rt's -11, wireplumber still 10, data loops still FIFO 88 and 83" ||
+	bad "after the renice: pipewire $(ni pipewire) pipewire-pulse $(ni pipewire-pulse) wireplumber $(ni wireplumber), FIFO threads $(dl pipewire 88)/$(dl pipewire-pulse 83); $(grep 'nice\|renice' /run/p2000-boot-times | tr '\n' ' ')"
 $S status 2>&1 | sed 's/^/   /'
 for n in avahi dbus-session pipewire wireplumber pipewire-pulse; do
 	kill -0 "$(cat /run/openp2000-services/$n.pid 2>/dev/null)" 2>/dev/null && ok "$n running after start" || { bad "$n not running"; tail -n 5 /tmp/$n.log /tmp/avahi-daemon.log 2>/dev/null; }
@@ -296,7 +304,8 @@ grep -qx 'LIVI_UPLINK_PREWARM=0' /tmp/fake-livi-core.env && ! grep -qx 'LIVI_UPL
 	ok "env file: a line turns a launcher default off (LIVI_UPLINK_PREWARM=0)" || bad "env file: LIVI_UPLINK_PREWARM=0 did not override the default"
 grep -qx 'LIVI_DONGLE=0' /tmp/fake-livi-core.env && ok "core environment LIVI_DONGLE=0 (no dongle watcher)" || bad "core environment lacks LIVI_DONGLE=0"
 for v in LIVI_CAMERAS=0 LIVI_HELPER_FIRST=1 LIVI_WIFI_AP_EXTERNAL=1 LIVI_BT_PAGE_AT_ONCE=1 LIVI_LOG_UPTIME=1 LIVI_AUDIO_DEVICE_MONITOR_DELAY_S=60 LIVI_WIREPLUMBER_ROLES_SHIPPED=1 \
-	TOKIO_WORKER_THREADS=2 LIVI_UPDATE=0 LIVI_AUDIO_REALTIME_MAX_DELAY_MS=120 LIVI_UPLINK_MAX_DELAY_MS=200 \
+	TOKIO_WORKER_THREADS=2 LIVI_UPDATE=0 LIVI_AUDIO_REALTIME_MAX_DELAY_MS=250 LIVI_UPLINK_MAX_DELAY_MS=400 \
+	LIVI_AUDIO_REALTIME_THREAD_PRIO=5 LIVI_UPLINK_THREAD_PRIO=5 LIVI_AUDIO_DEVICE_MONITOR=0 \
 	LIVI_AUDIO_WARM_MAX=3 LIVI_AUDIO_WARM_ACROSS_TYPES=1 \
 	'LIVI_GST_CODECS={"h264":{"hw":true,"sw":true},"h265":{"hw":false,"sw":false},"vp9":{"hw":false,"sw":false},"av1":{"hw":false,"sw":false}}'; do
 	grep -qxF "$v" /tmp/fake-livi-core.env && ok "core environment $v" || bad "core environment lacks $v"
@@ -391,6 +400,8 @@ sed -e 's/api\.alsa\.pcm\.sink/support.null-audio-sink/' \
 	-e 's/api\.alsa\.path *= *"[^"]*"//; s/api\.alsa\.period-size *= *[0-9]*//' \
 	/tmp/50-p2000-ark.conf.aside > /etc/pipewire/pipewire.conf.d/50-p2000-ark.conf
 echo 'context.spa-libs = { audiotestsrc = audiotestsrc/libspa-audiotestsrc }' > /etc/pipewire/pipewire.conf.d/00-check-spa.conf
+# the profiler (off in the image) for this check only: pw-top reads the graph's cycle from it
+echo 'context.properties = { module.profiler = true }' > /etc/pipewire/pipewire.conf.d/99-check-profiler.conf
 rm -rf /root/.local/state/wireplumber
 $S start > /tmp/svc-start3.out 2>&1 && ok "openp2000-services start with null ARK nodes" || { cat /tmp/svc-start3.out; bad "start with null ARK nodes"; }
 export XDG_RUNTIME_DIR=/run/user/0 PULSE_SERVER=unix:/run/user/0/pulse/native
@@ -427,6 +438,14 @@ if [ -f /usr/local/sbin/openp2000-call-aec ]; then
 	pgrep -f 'pipewire -c' > /dev/null && bad "a canceller is left after stop" || ok "no canceller process after stop"
 fi
 kill $cp_play $cp_mic 2>/dev/null; wait $cp_play $cp_mic 2>/dev/null
+# the cycle stays at the ALSA period (max-quantum 1024): a pulsesink with GStreamer's default 200 ms
+# buffer asks for 4320 frames, which with max-quantum 2048 (0.7.1) ran the graph at 2048
+gst-launch-1.0 -q audiotestsrc is-live=true wave=silence ! audio/x-raw,rate=48000,channels=2 ! pulsesink client-name=chk-big > /dev/null 2>&1 &
+cp_big=$!
+i=0; while [ $i -lt 60 ] && ! linked ark_dac '<- chk-big:'; do sleep 1; i=$((i + 1)); done
+q=$(pw-top -b -n 3 2>/dev/null | awk '$NF == "ark_dac" { q = $3 } END { print q }')
+[ "$q" = 1024 ] && ok "a pulsesink asking for 4320 frames alone: ark_dac's cycle stays 1024 frames" || bad "ark_dac quantum with a 200 ms pulsesink: '$q' (expected 1024)"
+kill $cp_big 2>/dev/null; wait $cp_big 2>/dev/null
 if [ -x $TS ]; then
 	echo "-- web page test signal through the real PipeWire (pacat, to the null ark_dac)"
 	i=0; while [ $i -lt 30 ] && pactl list short source-outputs | grep -q .; do sleep 1; i=$((i + 1)); done
@@ -441,7 +460,7 @@ fi
 sleep 2
 [ -z "$(ls -A /root/.local/state/wireplumber 2>/dev/null)" ] && ok "wireplumber wrote no state files" || bad "wireplumber state files: $(ls /root/.local/state/wireplumber)"
 $S stop > /dev/null 2>&1
-mv /tmp/50-p2000-ark.conf.aside /etc/pipewire/pipewire.conf.d/50-p2000-ark.conf; rm -f /etc/pipewire/pipewire.conf.d/00-check-spa.conf
+mv /tmp/50-p2000-ark.conf.aside /etc/pipewire/pipewire.conf.d/50-p2000-ark.conf; rm -f /etc/pipewire/pipewire.conf.d/00-check-spa.conf /etc/pipewire/pipewire.conf.d/99-check-profiler.conf
 if [ -f /needed.txt ]; then
 	echo "-- NEEDED libraries of the LIVI binaries (readelf -d, host side) exist in the image"
 	: > /tmp/needed.missing

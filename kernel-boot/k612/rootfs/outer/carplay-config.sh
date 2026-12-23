@@ -240,7 +240,7 @@ EOT
   "carPlayMfiI2cBus": 0,
   "carPlayMfiPowerGpio": -1,
   "btAdapter": "hci0",
-  "carName": "OpenP2000",
+  "carName": "Porsche 911 Carrera 4S",
 EOT
 	printf '%s' "$ap_json"
 	cat <<EOT

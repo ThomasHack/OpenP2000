@@ -272,7 +272,7 @@ CP_INPUT=${CP_INPUT:-touch}
   "carName": "OpenP2000",
   "projectionFps": 60,
 --- ours
-  "carName": "OpenP2000",
+  "carName": "Porsche 911 Carrera 4S",
 --- end
 
 === kernel-boot/k612/rootfs/outer/carplay-outer.sh
@@ -320,10 +320,11 @@ ExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=sap,midi
 --- end
 
 === kernel-boot/k612/rootfs/files/usr/local/sbin/openp2000-carplay
-# Android Auto on
+# Android Auto on, the car's make and model for the phones
 --- upstream
 				LIVI_AA_WIRELESS=0 LIVI_CP_WIRED=1 LIVI_AUDIO_PREWARM_DELAY_MS=8000 LIVI_AA_USB=0 LIVI_DONGLE=0 LIVI_CAMERAS=0 LIVI_UPLINK_OPUS_ARGS=complexity=2 LIVI_AUDIO_PREWARM_OPUS_RATES=24000,16000 LIVI_AUDIO_REALTIME_SINK_ARGS=sync=false \
 --- ours
+				LIVI_CAR_MAKE=Porsche LIVI_CAR_MODEL="911 Carrera 4S" \
 				LIVI_CP_WIRED=1 LIVI_AUDIO_PREWARM_DELAY_MS=8000 LIVI_AA_USB=1 LIVI_BT_EXTERNAL=1 LIVI_DONGLE=0 LIVI_CAMERAS=0 LIVI_UPLINK_OPUS_ARGS=complexity=2 LIVI_AUDIO_PREWARM_OPUS_RATES=24000,16000 LIVI_AUDIO_REALTIME_SINK_ARGS=sync=false \
 --- end
 

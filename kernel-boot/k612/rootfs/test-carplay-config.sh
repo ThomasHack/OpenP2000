@@ -71,7 +71,7 @@ cat > "$T/head" << 'EOT'
   "carPlayMfiI2cBus": 0,
   "carPlayMfiPowerGpio": -1,
   "btAdapter": "hci0",
-  "carName": "OpenP2000",
+  "carName": "Porsche 911 Carrera 4S",
   "wifiType": "5ghz",
   "wifiChannel": 44,
   "wifiChannelWidth": 40,

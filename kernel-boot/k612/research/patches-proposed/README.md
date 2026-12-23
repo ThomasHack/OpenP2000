@@ -152,8 +152,9 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0516 | Hands-free is offered to phones, so a newly paired Android phone finds a service and stays connected |
 | 0517 | Restart System asks and restarts core and its helper, instead of an empty page |
 | 0518 | A wired Android Auto session ends when the phone's data stops, and the phone connects again |
+| 0519 | Phones are told the car's own make and model (`LIVI_CAR_MAKE`, `LIVI_CAR_MODEL`); CarPlay's button is "Porsche PCM" |
 
-0501 to 0515 ran on a unit once (2026-12-23). 0516 to 0518 are not tested on a unit.
+0501 to 0515 ran on a unit once (2026-12-23). 0516 to 0519 are not tested on a unit.
 
 Patches 0001 through 0016 correspond to the fork branch `openp2000/main-pr` (2026-12-16): the branches named above with the author address of 0009 and 0010 set to the GitHub noreply address; same tree (`c5396452`).
 

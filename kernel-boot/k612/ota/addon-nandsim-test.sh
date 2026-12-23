@@ -16,8 +16,8 @@
 # block=0,rootfs as the kernel command line does) keeps the simulated chip.
 #
 # What runs is the unit's code: ota/p2000-ota (nolibc build, as in the initramfs),
-# install/nand-root.sh's nand_root_up with the proposed one-line hook applied to a
-# copy, install/addon-root.sh, nand/p2000-statefs. Packages from ota/make-package.py
+# install/nand-root.sh's nand_root_up with its add-on hook (added to a copy only if
+# the real file lacks it), install/addon-root.sh, nand/p2000-statefs. Packages from ota/make-package.py
 # with a throwaway key made in the build container's /tmp (only the public key and
 # the packages leave it). Scenarios: see ota/addon-guest.sh. In the guest the
 # p2000-addon and p2000-state MTDs are writeable as after addon_write=1 and
@@ -76,13 +76,16 @@ arm-linux-gnueabihf-gcc $F -I /k612/ota/nolibc-shim -I $NL -include $NL/nolibc.h
 arm-linux-gnueabihf-gcc $F -I $NL -include $NL/nolibc.h -DP2000_NOLIBC -o /w/p2000-statefs /k612/nand/p2000-statefs.c -lgcc
 arm-linux-gnueabihf-strip /w/p2000-ota /w/p2000-statefs
 cp /opt/busybox-armel/bin/busybox /w/busybox
-# the hook, applied to a COPY of nand-root.sh (the line proposed for the real file)
+# the hook: nand-root.sh has it now; a COPY gets it only where it is missing (twice, the
+# second mount of the addon fails with EBUSY and the addon is dropped)
 python3 -I - <<PY
 s = open("/k612/install/nand-root.sh").read()
 anchor = "\t\tnand_why=\"overlay FAILED\"; say \"NAND root not used: \$nand_why\"; return 1\n\tfi\n"
 assert s.count(anchor) == 1, "nand-root.sh: the overlay block changed; the hook anchor is gone"
 hook = "\t[ -f /lib/p2000/addon-root.sh ] && . /lib/p2000/addon-root.sh && addon_root_up\n"
-open("/w/nand-root-hooked.sh", "w").write(s.replace(anchor, anchor + hook))
+n = s.count(hook)
+assert n <= 1, "nand-root.sh: the hook is there %d times" % n
+open("/w/nand-root-hooked.sh", "w").write(s if n else s.replace(anchor, anchor + hook))
 open("/w/hook.txt", "w").write(hook)
 PY
 # roots and addon trees; a throwaway key in /tmp (never written to /w)

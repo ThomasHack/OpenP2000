@@ -175,7 +175,9 @@ lines measured, 0 fields. Bit 4 is "no video" (stock `rn6752v1_input_signal_chec
 be 0 on five reads); bits 7, 5 and 0 give the format only when bit 4 is 0, so the flicker of bit 7
 (`10`/`90`, as on 2026-12-07: `90 90 10 10 10 10 10 90`) carries no information. The decoder
 answers (ID 0401), was reset as stock does it (GPIO 0 low 30 ms, high, 60 ms), took the NTSC
-table and reads channel 0. Our side does not power the camera (the MCU's PC10, at its reverse)
+table and reads channel 0 (**wrong, corrected 2026-12-23**: stock reads register 0xD3 = 1 while
+reversing, `dvr_start` 0x8030a90c -> `rn6752_select_channel(0)` 0x8030e55c writes the number
+inverted; the driver now does too, `input=1`, not yet tested on a unit). Our side does not power the camera (the MCU's PC10, at its reverse)
 or select its video input (the MCU's PB0/PB1 mux, from car setting 0x83 "Reverse camera" = 1,
 the owner's stock value, sent at every start). The start format (`cam_mode`) sets the decoder's
 output decoding, not its input detection, so it cannot set bit 4. The same "no video" came at all

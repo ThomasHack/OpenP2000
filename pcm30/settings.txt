@@ -438,6 +438,26 @@ static bool ahd = true;
 module_param(ahd, bool, 0444);
 MODULE_PARM_DESC(ahd, "size the buffers for 720p cameras (default 1: 7.4 MiB of frames instead of 3.3 MiB)");
 --- end
+# camera: read from the decoder's input 1, as the original kernel does while reversing
+--- upstream
+static bool pal_progressive = true;
+--- ours
+static int input = 1;
+module_param(input, int, 0444);
+MODULE_PARM_DESC(input, "decoder video input, register 0xD3: 1 (default, what stock reads while reversing) or 0");
+
+static bool pal_progressive = true;
+--- end
+--- upstream
+	dec_write(rc, RN_CHANNEL, 0);
+--- ours
+	/*
+	 * Stock's reset writes 0, but dvr_start (0x8030a90c) and dvr_enter_carback
+	 * select channel 0, and rn6752_select_channel (0x8030e55c) writes the
+	 * number inverted: the camera is read from input 1.
+	 */
+	dec_write(rc, RN_CHANNEL, !!input);
+--- end
 # screen: the camera picture fills it
 --- upstream
 /* The camera area of the UI's reverse view (ui/reverse.slint: 1280 - 432 px sensor panel). */

@@ -20,6 +20,7 @@ history; a normal `git clean -fdx` leaves it alone.
 | --- | --- | --- |
 | `splash.png` | 400x240 | while our system starts (reduced to 256 colours) |
 | `carplay.png`, `android-auto.png` | 60x60 | the bar on Home, the pages without a phone |
+| `carplay-icon-120.png`, `-180`, `-256` | 120x120, 180x180, 256x256 | in CarPlay on the phone's home screen: the button back to the car, "Porsche PCM". The icon of the My Porsche app (App Store, 2026-12-23), made smaller. CarPlay wants 8-bit RGBA, every pixel opaque, under 24 KB; for that the 256 has slightly fewer shades |
 | `home-summer.png`, `home-winter.png` | 400x186 | Home, over the bar, chosen in Settings > Car > Tyres (winter until then): the picture of the car, exactly a quarter of the original's size (1216x608), the car in the middle between top row and bar |
 | `porsche-next-400.ttf`, `-600`, `-700` | – | the interface's font |
 | `icons/*.svg` | 24x24 | the icons of the pages and settings; which one stands for which: `LOCAL_ICONS` and `BAR_ICONS` in LIVI's `livi-ui/build.rs`. `android`, `bluetooth`, `logo-android-auto`, `mobile-status` (top row), `music-note` and `usb` are drawn by us in the same style |

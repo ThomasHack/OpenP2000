@@ -170,8 +170,10 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0526 | The small panel in the look of the newer PCM: bar at the bottom of Home, slim top row, flat tiles; new names; the switch Wireless CarPlay, kept across a power-off |
 | 0527 | Settings > Car > Tyres: Summer or Winter chooses the owner's picture on Home; kept in `tyres.conf`. The row is there only when the build has both pictures |
 | 0528 | Small panel: icon and texts centred on the pages without a phone, the "Connecting" spinner as one line, the red line on previous, play and next, red circles in the equalizer. The desktop window shows equalizer, pairing request and "Connecting" card |
+| 0529 | CarPlay's button back to the car takes a picture from `ui/assets/local/` (not in the repository) where the build has all three sizes, else the ring |
+| 0530 | Settings > Audio > Overall volume (11/58 through `openp2000-dsp --volume`) and Settings > Car > Camera format (`revcam.conf`, from the next start); touches on a slider's page work |
 
-0501 to 0523 ran on a unit (2026-12-23). 0524 to 0528 are not tested on a unit; the tests on the Mac pass (2026-12-23).
+0501 to 0523 ran on a unit (2026-12-23). 0524 to 0530 are not tested on a unit; the tests on the Mac pass (2026-12-23).
 
 Patches 0001 through 0016 correspond to the fork branch `openp2000/main-pr` (2026-12-16): the branches named above with the author address of 0009 and 0010 set to the GitHub noreply address; same tree (`c5396452`).
 

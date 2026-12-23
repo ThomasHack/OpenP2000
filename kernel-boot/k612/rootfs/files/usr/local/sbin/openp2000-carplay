@@ -53,20 +53,34 @@
 # TOKIO_WORKER_THREADS=2: two tokio workers for core (and the helper, which inherits
 # the environment through sudo -E), so one blocking step no longer stalls the rest on
 # the single core; LIVI_UPDATE=0: no update checker (the fork's switch; older cores ignore it);
-# LIVI_LOG_UPTIME=1 stamps core's log with the uptime; LIVI_AUDIO_DEVICE_MONITOR_DELAY_S=60
-# holds the audio device monitor back past the CarPlay start; LIVI_GST_CODECS gives the
+# LIVI_LOG_UPTIME=1 stamps core's log with the uptime; LIVI_AUDIO_DEVICE_MONITOR=0: no audio
+# device monitor (its lists only fill LIVI's own device pickers, which the P2000's settings hide:
+# the devices are fixed), so a call's start and end no longer run gst-device-monitor-1.0 twice
+# each; LIVI_AUDIO_DEVICE_MONITOR_DELAY_S=60 is kept for a carplay.env line
+# LIVI_AUDIO_DEVICE_MONITOR=1, which brings 0.7.1's monitor back; LIVI_GST_CODECS gives the
 # decoders (H.264 only, in hardware) instead of a probe process; LIVI_WIREPLUMBER_ROLES_SHIPPED=1:
 # the image ships /etc/wireplumber/wireplumber.conf.d/99-livi-hfp.conf (no per-user copy,
-# no systemctl restart); LIVI_AUDIO_PROMOTE_THREADS=0 keeps the audio streaming threads at
-# normal priority (LIVI from 6f08c8c8 raises them all to SCHED_FIFO 10; older cores ignore it).
+# no systemctl restart); LIVI_AUDIO_PROMOTE_THREADS=0 keeps the music streaming threads at
+# normal priority (LIVI from 6f08c8c8 raises them all to SCHED_FIFO 10; older cores ignore it;
+# the Siri/call/prompt outputs take LIVI_AUDIO_REALTIME_THREAD_PRIO instead, see below).
 # Call delay and first-stream start (research/audio-first-stream-and-call-delay-20261215.md; fork
-# patch 0011; older cores ignore all of these): LIVI_AUDIO_REALTIME_MAX_DELAY_MS=120 and
-# LIVI_UPLINK_MAX_DELAY_MS=200 bound how late a call's downlink plays and its uplink sends after
+# patch 0011; older cores ignore all of these): LIVI_AUDIO_REALTIME_MAX_DELAY_MS and
+# LIVI_UPLINK_MAX_DELAY_MS bound how late a call's downlink plays and its uplink sends after
 # a stall (without them a stall stayed as delay for the rest of the call, both ways);
 # LIVI_AUDIO_WARM_MAX=3 and LIVI_AUDIO_WARM_ACROSS_TYPES=1 keep three outputs ready and let one
 # serve Siri, calls and navigation prompts of its rate alike; LIVI_UPLINK_PREWARM=1 runs the
 # microphone path once at the first music stream. Each one off in carplay.env: =0 (MAX_DELAY_MS,
 # WARM_ACROSS_TYPES, UPLINK_PREWARM), =2 (WARM_MAX).
+# Choppy call audio on 0.7.1 (research/call-audio-choppy-20261222.md; built, not yet confirmed on
+# the car): the bounds are 250 ms (downlink output queue; 120 in 0.4.0-0.7.1) and 400 ms (uplink;
+# 200), so that a short stall costs one gap and not a drop after every hiccup of a busy core;
+# LIVI_AUDIO_REALTIME_THREAD_PRIO=5 and LIVI_UPLINK_THREAD_PRIO=5 put the streaming threads of the
+# Siri/call/prompt outputs and of the microphone uplink at SCHED_FIFO 5 (below cp-audio-rx 10, the
+# canceller 60 and PipeWire 88; each waits on its input or its sink, so it cannot spin; music,
+# video and the UI stay below); LIVI_AUDIO_REALTIME_SINK_ARGS adds buffer-time=100000
+# latency-time=20000 to sync=false: 20 ms writes (one Opus frame) and a 70 ms server buffer that
+# fits PipeWire's fixed 1024-frame cycle (pipewire.conf.d/50-p2000-ark.conf). carplay.env.example
+# lists the lines that bring 0.7.1's values back, one at a time.
 # The web page (research/webui): when /var/lib/openp2000/webui.conf says enabled=1 a background
 # waiter, after the autostart's "done" (CarPlay's start is over) plus OPENP2000_WEB_DELAY (20 s),
 # runs `openp2000-services start web --if-enabled`. Nothing else here waits for it.
@@ -221,13 +235,15 @@ start() {
 			env HOME=/root USER=root XDG_RUNTIME_DIR=$RT DBUS_SESSION_BUS_ADDRESS=unix:path=$RT/bus \
 				LIVI_HELPER_BIN="$APP/livi-helperd" LIVI_GST_HOST_BIN="$APP/livi-gst-host" \
 				LIVI_NO_COMPOSITOR=1 LIVI_NO_UI=1 LIVI_GST_SINK=arkfb LIVI_ARKFB_DEVICE=/dev/fb4 \
-				LIVI_AA_WIRELESS=0 LIVI_CP_WIRED=1 LIVI_AUDIO_PREWARM_DELAY_MS=8000 LIVI_AA_USB=0 LIVI_DONGLE=0 LIVI_CAMERAS=0 LIVI_UPLINK_OPUS_ARGS=complexity=2 LIVI_AUDIO_PREWARM_OPUS_RATES=24000,16000 LIVI_AUDIO_REALTIME_SINK_ARGS=sync=false \
+				LIVI_AA_WIRELESS=0 LIVI_CP_WIRED=1 LIVI_AUDIO_PREWARM_DELAY_MS=8000 LIVI_AA_USB=0 LIVI_DONGLE=0 LIVI_CAMERAS=0 LIVI_UPLINK_OPUS_ARGS=complexity=2 LIVI_AUDIO_PREWARM_OPUS_RATES=24000,16000 \
+				LIVI_AUDIO_REALTIME_SINK_ARGS="sync=false buffer-time=100000 latency-time=20000" \
 				LIVI_AUDIO_AAC_DECODER=avdec_aac LIVI_AUDIO_SINK_CAPS=audio/x-raw \
 				LIVI_CALL_MIC_HELPER=/usr/local/sbin/openp2000-call-aec LIVI_CALL_MIC_DEVICE=p2000_mic LIVI_CALL_MIC_WAIT_MS=4000 \
-				LIVI_AUDIO_REALTIME_MAX_DELAY_MS=120 LIVI_UPLINK_MAX_DELAY_MS=200 \
+				LIVI_AUDIO_REALTIME_MAX_DELAY_MS=250 LIVI_UPLINK_MAX_DELAY_MS=400 \
+				LIVI_AUDIO_REALTIME_THREAD_PRIO=5 LIVI_UPLINK_THREAD_PRIO=5 \
 				LIVI_AUDIO_WARM_MAX=3 LIVI_AUDIO_WARM_ACROSS_TYPES=1 LIVI_UPLINK_PREWARM=1 \
 				LIVI_HELPER_FIRST=1 LIVI_WIFI_AP_EXTERNAL=1 LIVI_BT_PAGE_AT_ONCE=1 LIVI_LOG_UPTIME=1 \
-				LIVI_AUDIO_DEVICE_MONITOR_DELAY_S=60 LIVI_WIREPLUMBER_ROLES_SHIPPED=1 LIVI_GST_CODECS="$GST_CODECS" \
+				LIVI_AUDIO_DEVICE_MONITOR=0 LIVI_AUDIO_DEVICE_MONITOR_DELAY_S=60 LIVI_WIREPLUMBER_ROLES_SHIPPED=1 LIVI_GST_CODECS="$GST_CODECS" \
 				TOKIO_WORKER_THREADS=2 LIVI_UPDATE=0 LIVI_AUDIO_PROMOTE_THREADS=0 "$@" \
 				setsid "$APP/livi-core" > "$CLOG" 2>&1 < /dev/null &
 		)

@@ -20,7 +20,8 @@ read for earlier notes), **[I]** inferred, **[E]** estimate.
   Siri turns; WirePlumber's threads at nice -11 where `openp2000-services` means 10 (its code is
   unchanged here; probably module-rt sets it after the renice **[I]**), idle in the sample; a
   low-latency output's `rtpjitterbuffer` thread at 9.8 % with only music playing (6.3 % since boot in
-  the 0.6.0-rc1 dump too), now at FIFO 5: the parked outputs, follow-up "warm-park".
+  the 0.6.0-rc1 dump too), now at FIFO 5: corrected on 2026-12-23: most likely
+  the music decoder on a thread whose priority was not lowered, `music-video-under-load-20261223.md`.
 
 ## The report
 

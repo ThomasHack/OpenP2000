@@ -13,7 +13,9 @@ To release, add bullets under "Unreleased" and run
 
 ## Unreleased
 
-Nothing yet.
+- Steadier music: a busy moment, such as a lot of video, no longer cuts into it. In 0.7.2 music could be a tiny bit choppy at times. *Offline.*
+- Video keeps up better during calls: when it falls behind it can catch up again throughout the drive, not only once. *Offline.*
+- The outputs kept ready for Siri, calls and prompts no longer use CPU between uses. *Offline.*
 
 ## 0.7.2 (2026-12-23)
 

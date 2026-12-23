@@ -499,6 +499,14 @@ nand_tick() {
 		sleep 0.25
 		j=$((j + 1))
 		stick_mount && break
+		# a music drive, or an exFAT one: no stick for init, nothing to wait for
+		[ -z "$root_src" ] || { nand_deadline=; return 0; }
+		if usbmedia_other_fs; then
+			nand_deadline=
+			say "USB disk without a FAT file system: NAND root"
+			root_up && autostart
+			return 0
+		fi
 	done
 	if [ -n "$dir" ]; then nand_deadline=; return 0; fi
 	if [ "$(nand_up_s)" -ge "$nand_deadline" ]; then

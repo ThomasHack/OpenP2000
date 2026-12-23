@@ -403,7 +403,7 @@ if nand:
         "initramfs /init is initramfs/init + install/init.patch + install/init-nand.patch")
     extra = (("bin/p2000-autostart", "install/p2000-autostart-nand"), ("lib/p2000/p2000-autostart-install.sh", "install/p2000-autostart"),
              ("lib/p2000/nand-root.sh", "install/nand-root.sh"), ("lib/p2000/flash-carry.sh", "install/flash-carry.sh"),
-             ("lib/p2000/wifi-watch.sh", "install/wifi-watch.sh"),
+             ("lib/p2000/wifi-watch.sh", "install/wifi-watch.sh"), ("lib/p2000/usb-media.sh", "install/usb-media.sh"),
              ("bin/p2000-state", "install/p2000-state"), ("lib/p2000/addon-root.sh", "install/addon-root.sh"),
              ("bin/p2000-ssh", "install/p2000-ssh"), ("lib/p2000/bootlog.sh", "install/bootlog.sh"),
              ("bin/p2000-bootlog", "install/p2000-bootlog"), ("bin/p2000-wifi-country", "install/p2000-wifi-country"))
@@ -443,6 +443,10 @@ if nand:
     sk = files.get("bin/p2000-sshkey", b"")
     say(sk[:4] == b"\x7fELF" and sk[18:20] == b"\x28\x00" and b"/lib/ld-linux" not in sk and 0 < len(sk) <= 32768,
         "nand: initramfs /bin/p2000-sshkey is a static ARM binary (%d bytes)" % len(sk))
+    # The USB drive mounter (install/p2000-usbmedia.c): static ARM, small.
+    um = files.get("bin/p2000-usbmedia", b"")
+    say(um[:4] == b"\x7fELF" and um[18:20] == b"\x28\x00" and b"/lib/ld-linux" not in um and 0 < len(um) <= 32768,
+        "nand: initramfs /bin/p2000-usbmedia is a static ARM binary (%d bytes)" % len(um))
     # The MCU listener, nolibc (inner.sh): the build's own binary, static ARM, small.
     sm = files.get("bin/p2000-mculisten", b"")
     say(sm == rd(os.path.join(O, "p2000-initramfs/p2000-mculisten")) and sm[:4] == b"\x7fELF" and sm[18:20] == b"\x28\x00" and
@@ -451,7 +455,7 @@ if nand:
 say(not any(re.search(r"(test|modlist)\.sh$|quiet-test|autostart-test", n) for n in kinds), "initramfs carries no test harness or build helper")
 kid = rd(os.path.join(out, "p2000-kernel-id"))
 say(files.get("etc/p2000-kernel-id") == kid and re.fullmatch(rb"[0-9a-f]{64}\n", kid) is not None, "initramfs /etc/p2000-kernel-id = %s" % kid.decode().strip()[:16])
-groups = ("bt", "i2c", "audio", "media", "revcam")
+groups = ("bt", "i2c", "audio", "media", "revcam", "usbfs")
 for g in groups:
     p = "lib/modules/p2000/%s/" % g
     mine = sorted(n[len(p):] for n in files if n.startswith(p))
@@ -528,7 +532,7 @@ say(os.path.exists(mp) and os.access(mp, os.X_OK) and static_arm(rd(mp)),
 dp = os.path.join(x, "bin/openp2000-dsp")
 say(os.path.exists(dp) and os.access(dp, os.X_OK) and static_arm(rd(dp)),
     "p2000-modules.sqsh bin/openp2000-dsp: static ARM, executable (%d bytes)" % (len(rd(dp)) if os.path.exists(dp) else 0))
-say(sorted(want) == have, "p2000-modules.sqsh holds exactly the five groups (bt i2c audio media revcam), the Bluetooth firmware, hostapd, p2000-mcu-ready, openp2000-dsp and the id%s"
+say(sorted(want) == have, "p2000-modules.sqsh holds exactly the six groups (bt i2c audio media revcam usbfs), the Bluetooth firmware, hostapd, p2000-mcu-ready, openp2000-dsp and the id%s"
     % ("" if sorted(want) == have else " (extra: %s; missing: %s)" % (sorted(set(have) - set(want)), sorted(set(want) - set(have)))))
 say(rd(os.path.join(x, "p2000-kernel-id")) == kid, "%s id = the initramfs id" % modimg)
 if nand:

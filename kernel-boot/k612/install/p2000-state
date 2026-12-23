@@ -79,6 +79,9 @@ show)
 		echo "flash state: not in use (see the boot log: state: ...)"
 	fi ;;
 flash-sync)
+	# A pass runs one cmp per file, about 95 ms of CPU every NAND_STATE_SYNC_S on the car (dump of
+	# 2026-12-23), so it only takes what music and video leave. The programs inherit it.
+	renice -n 19 -p $$ > /dev/null 2>&1
 	while :; do
 		flash_sync_once || exit 0
 		sleep "$NAND_STATE_SYNC_S"

@@ -7,39 +7,40 @@ P2000 units are aftermarket CarPlay and Android Auto boxes that plug into a car'
 and controls. OpenP2000 by Yoni Gozman replaces the unit's Linux system with a Linux 6.12 kernel, a
 small Debian-based root file system and a new user interface. It is made for the BMW CIC: a wide
 1280x480 screen and the iDrive knob. The PCM 3.0 has a 400x240 touchscreen, so this fork changes the
-screen, the input and the interface. It is based on OpenP2000 0.7.1-alpha.
+screen, the input and the interface. It is based on OpenP2000 0.7.3-alpha.
 
 > [!IMPORTANT]
-> **This fork runs on one unit since 2026-12-23, and not everything works.** Picture, touch and
-> wireless CarPlay do. Android Auto and the camera picture did not; the changes for them are tested
-> on a computer only.
+> **This fork runs on one unit since 2026-12-23.** Picture, touch, the reverse camera, wireless CarPlay
+> and Android Auto work there, both with sound. The interface in the pictures below is newer: it is
+> built and tested on a computer, but not tried on the unit yet.
 
-| Home | Phones | CarPlay |
+| Home | Connections | CarPlay |
 | --- | --- | --- |
-| <img src="pcm30/images/home.png" width="270" alt="Home screen with five tiles: CarPlay, Android Auto, Media, Phones and Settings"> | <img src="pcm30/images/phones.png" width="270" alt="List of paired phones with buttons to forget or open each one"> | <img src="pcm30/images/carplay.png" width="270" alt="CarPlay page, no phone connected"> |
+| <img src="pcm30/images/home.png" width="270" alt="Home screen with a bar at the bottom: Android Auto, CarPlay, Now Playing and Settings"> | <img src="pcm30/images/phones.png" width="270" alt="List of paired phones with buttons to forget or open each one"> | <img src="pcm30/images/carplay.png" width="270" alt="CarPlay page, no phone connected"> |
 
-| Media | Settings | Equalizer |
+| Now Playing | Settings | Equalizer |
 | --- | --- | --- |
-| <img src="pcm30/images/media.png" width="270" alt="Media player with album art, title, artist and controls"> | <img src="pcm30/images/settings.png" width="270" alt="Settings list: Phones, CarPlay, Car, Audio, System"> | <img src="pcm30/images/equalizer.png" width="270" alt="16-band equalizer"> |
+| <img src="pcm30/images/media.png" width="270" alt="Media player with album art, title, artist and controls"> | <img src="pcm30/images/settings.png" width="270" alt="Settings list: Connections, Android Auto and Apple CarPlay, Car, Audio, System"> | <img src="pcm30/images/equalizer.png" width="270" alt="16-band equalizer"> |
 
 | Reverse view | Touch calibration | First start |
 | --- | --- | --- |
 | <img src="pcm30/images/reverse.png" width="270" alt="Reverse view with guide lines that follow the steering wheel"> | <img src="pcm30/images/touch-calibration.png" width="270" alt="Touch calibration, first of four crosses"> | <img src="pcm30/images/first-start.png" width="270" alt="Welcome page of the first start"> |
 
 The pictures come from the interface's own test at 400x240, not from a car. Phone names and album art
-are test data.
+are test data. They show the interface with its built-in icons and font; the emblem on Home makes way
+for a picture of your own (see [Build](#build)).
 
 ## What this fork changes
 
 | | OpenP2000 (BMW CIC) | This fork (PCM 3.0) |
 | --- | --- | --- |
-| Screen | 1280x480 | 400x240, with layouts of its own: tiles, large rows, a Home button on the pages |
+| Screen | 1280x480 | 400x240, with a look of its own: a bar on Home, a slim top row on the pages, large rows |
 | Input | iDrive knob and keys | touch, with a calibration at the first start; the PCM's knob and keys use the same codes |
 | Phone picture | 1280x480 | 800x480, scaled down by the display controller; touches go to the phone |
 | Android Auto | off | on, wireless and by cable |
 | Reverse view | guide lines, parking sensors | guide lines only: the PCM 3.0's MCU firmware reads no parking sensors |
 | Reverse camera | driver on, 848x480 | driver on, 400x240 |
-| Sent to the MCU | ready message, BMW car settings | ready message and the reverse camera's settings at every start; the equalizer when it is changed |
+| Sent to the MCU | ready message, BMW car settings | ready message and the reverse camera's settings at every start; equalizer and overall volume when they are changed |
 | Driving side at first start | right-hand drive | left-hand drive |
 
 How the PCM 3.0's MCU reports touch and buttons is described in
@@ -51,14 +52,15 @@ simulates it for tests.
 | | Status |
 | --- | --- |
 | Picture, touch, calibration | Work on the unit |
-| Reverse view | Opens and closes on the unit |
+| Reverse view and camera picture | Work on the unit with an NTSC camera; 720p cameras not tried |
+| Wireless CarPlay | Works on the unit, with sound; calls and Siri not checked yet |
+| Android Auto, wireless and by cable | Works on the unit, with sound and navigation voice; wireless dropped and came back by itself on one drive; calls not checked yet |
+| Music from a USB stick | AAC works on the unit; MP3 and Apple Lossless tested on a computer |
+| Restart from the settings | Works on the unit |
 | Installing from a USB stick | Works on the unit with a USB 2.0 stick; a USB 3.2 stick was not picked up |
 | Keeping settings across power cuts | Tested with simulated flash |
-| Wireless CarPlay | Works on the unit; sound and calls not checked yet |
-| Android Auto, wireless | Phones paired but did not stay connected; changed since, not tried again |
-| Android Auto, cable | Started, then the picture froze within seconds; changed since, not tried again |
+| New interface, overall volume, camera format, CarPlay by cable only | Built and tested on a computer, not on the unit |
 | Equalizer | Confirmed on upstream's car; not on this unit |
-| Live reverse camera picture | Black on the unit; changed since, not tried again |
 
 Upstream's status of everything else, tested on a BMW: [docs/STATUS.md](docs/STATUS.md).
 
@@ -88,8 +90,9 @@ sh release/build-release.sh
 ```
 
 It needs Docker; the result is in `release/out/`. [docs/BUILDING.md](docs/BUILDING.md) has the details.
-The build expects three pictures of your own in `pcm30/assets/`: the start picture and the two phone
-icons. They are not in this repository, because the usual ones are other companies' trademarks.
+The build expects files of your own in `pcm30/assets/`: the start picture, the phone logos, the picture
+of CarPlay's button back to the car, two pictures of the car, icons and a font. They are not in this
+repository, because the usual ones belong to other companies.
 [pcm30/README.md](pcm30/README.md) lists names and sizes. Do not publish an image that contains
 trademarks you have no right to use.
 

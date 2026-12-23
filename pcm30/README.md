@@ -36,7 +36,10 @@ size. A new picture needs one line in `pcm30/assets.py`.
 
 `pcm30/images/` holds pictures of the interface for the public README, so they must show no logos. Make
 them with a clone of `livi/` that has no `ui/assets/local/`:
-`openp2000_simulator --width 400 --height 240 --output DIR --check`.
+`openp2000_simulator --width 400 --height 240 --output DIR --check`. In use, from the test's names:
+`home`, `phones-list` (phones), `compact-tile-1` (carplay), `artwork-media` (media), `settings`,
+`dsp-eq-sent` (equalizer), `reverse-no-sensors-left` (reverse), `touch-cross-1` (touch-calibration),
+`setup-welcome` (first-start).
 
 ## Taking over upstream's changes
 

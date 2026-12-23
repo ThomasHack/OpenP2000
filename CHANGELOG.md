@@ -13,7 +13,11 @@ To release, add bullets under "Unreleased" and run
 
 ## Unreleased
 
-Nothing yet.
+- Media sources beyond CarPlay, under Media: *offline, all of it; no real drive, stick or phone has been tried*
+  - USB drive: songs (MP3, AAC, FLAC, ALAC, Ogg Vorbis, Opus, WAV, AIFF) and H.264 videos up to 1920x1080 from a FAT or exFAT drive, by folder. Other video formats are refused with the reason. The first video after each start asks whether the car is parked.
+  - DAB+ radio with a USB stick that decodes by itself (Raontech, USB ID 16c0:05dc, sold as DTR-100 or C100). RTL-SDR sticks are not offered: they need more than this processor has.
+  - AirPlay sound and screen mirroring from a phone on the unit's Wi-Fi. Off by default, Settings > Media.
+- The unit no longer writes a diagnostic record to a USB drive that holds only files of your own, unless the root in flash fails to start. An empty stick, or one with OpenP2000 or update files, works as before. *Offline.*
 
 ## 0.7.1 (2026-12-22)
 

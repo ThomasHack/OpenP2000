@@ -78,6 +78,9 @@ unit, and a power loss during a flash has not been tested.
   drive. Rules about screens the driver can see and about using a phone
   while driving differ between countries and states. Know yours.
 - Pair the phone and change settings while parked, not while driving.
+- Video from a USB drive and AirPlay's picture are for a parked car. The unit
+  asks once after each start whether the car is parked; it cannot be relied
+  on to know whether the car moves, so it does not lock video while driving.
 - The reverse view, its guide lines and the parking sensor display are aids
   only. The live camera picture has not been confirmed on a car: the camera
   driver is included, but my car's camera gave no video. The guide lines

@@ -45,3 +45,23 @@ picker, file browser and DAB page (`sources.slint`, `files.slint`, `dab.slint`) 
 7. **Video and driving:** no handbrake or speed signal is confirmed on this unit, so video
    cannot be locked while driving. The first video after each start asks for a confirmation
    that the car is parked; the same goes for AirPlay's picture. Music is not affected.
+
+## Result (offline, 2026-12-23)
+
+- Fork patches 0118 to 0125 (`patches-proposed/`); system side: `usb-media-20261223.md`.
+  Screens: `screens-openp2000/9-media/` (simulator).
+- **RTL-SDR is out for DAB+.** Decoding synthetic IQ of one 96 kbit/s service took a measured
+  249 M instructions per 0.192 s of radio, about 1.3 G instructions/s; estimated 280 to 380 %
+  of the Cortex-A5, before AAC. The UI says "Stick too slow" for such a stick. FM through one
+  was not measured and is hidden.
+- **Video:** the real armv7 `livi-gst-host` under qemu-arm played 1280x480, 720p and 1080p
+  H.264/AAC in time, with stand-ins for the decoder, the audio sink and `/dev/fb4`. HEVC, VP9,
+  MPEG-4, high-10 and 2560x1440 were refused in about 0.6 s.
+- **AirPlay:** switching it needs a restart of core; while off there is no listener.
+- Left out: LIVI 01fd439c (vehicle state only for a phone that is offered it), because it
+  changes the start of every CarPlay session.
+
+To check on the unit first: CarPlay's start time against 0.7.1; a song, then CarPlay music;
+a 1280x480 clip, then 720p and 1080p (scaler ioctls never used on the unit, decoder memory);
+CarPlay's picture after a video; processor load of MP3, FLAC and ALAC; a drive's power draw;
+CarPlay coming in front of AirPlay; wheel keys with a drive or the radio playing.

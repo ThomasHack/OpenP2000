@@ -16,10 +16,10 @@
 > new `branding/bootlogo.jpg` is 10,611 bytes (`3b721bee…`); the next NAND root moves a flash
 > state's `var/lib/openmmi/*.conf` to `var/lib/openp2000/` once (`install/nand-root.sh` state_migrate).
 
-## OpenP2000 0.7.2-alpha.calltest2 local test build: music and video on a busy core (built 2026-12-23; built, not confirmed on the car)
+## OpenP2000 0.7.2-alpha.calltest2 local test build: music and video on a busy core (built 2026-12-23; on the car 2026-12-23)
 
-**Local test build, not a release.** **Built from** `deed6d4` (local branch `claude/music-video-under-call`, not
-pushed) by `release/build-release.sh`, VERSION 0.7.2, `release/STAGE` `alpha.calltest2`, 1,494 s. On top of 0.7.2:
+**Local test build, not a release.** On the car 2026-12-23: "works perfectly" by the owner's report; no dump was
+taken. Released as 0.7.3. **Built from** `deed6d4` (branch `claude/music-video-under-call`) by `release/build-release.sh`, VERSION 0.7.2, `release/STAGE` `alpha.calltest2`, 1,494 s. On top of 0.7.2:
 LIVI patches 0118 to 0125, the launcher's four music settings and `flash-sync` at nice 19
 (`../research/music-video-under-load-20261223.md`); spike pin `BASE` unchanged (`7bcdea90`). Release gates: kernel
 3,673,837 bytes (389,395 to spare), kernel id `581337e3…`, `check-ubi.py` 50 ok, root 412 of 688 PEBs, update tokens

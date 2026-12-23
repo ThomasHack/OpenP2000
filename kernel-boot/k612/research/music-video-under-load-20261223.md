@@ -1,6 +1,8 @@
 # Music and video on a busy core after 0.7.2
 
-Work of 2026-12-23. **Built and tested offline only; nothing here is confirmed on the car.**
+Work of 2026-12-23. **On the car 2026-12-23:** the owner ran 0.7.2-alpha.calltest2 and
+reports that it works perfectly. No dump was taken, so the causes below and every number are still offline or
+inferred, and it is not known how often the catch-up ran. Released as 0.7.3.
 Labels as in [call-audio-choppy-20261222.md](call-audio-choppy-20261222.md): **[car]**, **[off]**, **[R]** read in
 the source, **[I]** inferred.
 

@@ -13,9 +13,20 @@ To release, add bullets under "Unreleased" and run
 
 ## Unreleased
 
-- Steadier music: a busy moment, such as a lot of video, no longer cuts into it. In 0.7.2 music could be a tiny bit choppy at times. *Offline.*
-- Video keeps up better during calls: when it falls behind it can catch up again throughout the drive, not only once. *Offline.*
-- The outputs kept ready for Siri, calls and prompts no longer use CPU between uses. *Offline.*
+Nothing yet.
+
+## 0.7.3 (2026-12-23)
+
+- Steadier music: a busy moment, such as a lot of video, no longer cuts into it. In 0.7.2 music could be a tiny bit choppy at times. *On the car* (by ear, 23 December 2026).
+- Video keeps up better during calls: when it falls behind it can catch up again throughout the drive, not only once. *On the car* (by eye, 23 December 2026).
+- The outputs kept ready for Siri, calls and prompts no longer use CPU between uses. *Offline*: the CPU saving is not measured on the car.
+
+Known issues:
+
+- The live reverse camera picture has not been seen on a car yet.
+- After pairing again, CarPlay can show the connecting spinner with no picture until Bluetooth or Wi-Fi is switched off and on at the phone. Cause not known yet.
+- Music starts a few seconds after the picture, by design.
+- The connecting spinner is not perfectly steady.
 
 ## 0.7.2 (2026-12-23)
 

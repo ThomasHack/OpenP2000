@@ -134,6 +134,10 @@ mkdir -p /newroot/root/.config/LIVI/cp
 (umask 077; echo '02:11:22:33:44:55' > /newroot/root/.config/LIVI/cp/accessory-id)
 mkdir -p /newroot/var/lib/openp2000 && printf '0x83=2\n0x8A=1\n0x84=3\n0x87=0\n0x93=1\n0x94=0\n' > /newroot/var/lib/openp2000/car-settings.conf
 echo '{"wifiPassword":"FAKEPASS-STATETEST-7f3a"}' > /newroot/root/.config/LIVI/config.json
+# what LIVI's core keeps of its media sources (the slow round)
+mkdir -p /newroot/root/.config/LIVI/state /newroot/root/.config/LIVI/dab/logos
+printf '{\n  "version": 1,\n  "timestamp": "t",\n  "payload": {\n    "lastStation": 7\n  }\n}\n' > /newroot/root/.config/LIVI/state/sdr.json
+echo logo > /newroot/root/.config/LIVI/dab/logos/0000d220.png
 mkdir -p /newroot/root/.local/share/LIVI && cp /newroot/root/.config/LIVI/config.json /newroot/root/.local/share/LIVI/config.json
 NEWROOT=/newroot p2000-state flash-sync-once && cmp -s /newroot/root/.config/LIVI/devices.json /r/state/root/root/.config/LIVI/devices.json &&
 	ok "flash-sync: LIVI's devices.json copied to the flash state" || bad "flash-sync"
@@ -142,6 +146,8 @@ cmp -s /newroot/var/lib/openp2000/car-settings.conf /r/state/root/var/lib/openp2
 for f in identity.json pairings.json accessory-id; do cmp -s /newroot/root/.config/LIVI/cp/$f /r/state/root/root/.config/LIVI/cp/$f || bad "flash-sync cp/$f"; done
 [ "$(stat -c %a /r/state/root/root/.config/LIVI/cp)" = 700 ] && [ "$(stat -c %a /r/state/root/root/.config/LIVI/cp/identity.json)" = 600 ] &&
 	ok "flash-sync: LIVI's CarPlay identity, pairings and accessory id copied (directory 0700, identity 0600)" || bad "flash-sync cp modes $(stat -c %a /r/state/root/root/.config/LIVI/cp)"
+cmp -s /newroot/root/.config/LIVI/state/sdr.json /r/state/root/root/.config/LIVI/state/sdr.json && cmp -s /newroot/root/.config/LIVI/dab/logos/0000d220.png /r/state/root/root/.config/LIVI/dab/logos/0000d220.png &&
+	ok "flash-sync: LIVI's station list and a station logo copied" || bad "flash-sync media sources"
 [ -z "$(find /r/state -name config.json)" ] && ! grep -rq FAKEPASS /r/state && ok "LIVI's config.json and its backup (AP passphrase) are not in the flash state" || bad "CONFIG.JSON IN FLASH"
 NEWROOT=/newroot p2000-state show > /tmp/show.out 2>&1; sed 's/^/  s: /' /tmp/show.out
 mkdir -p /newroot/var/lib/bluetooth/00:1A:7D:DA:71:13/cache
@@ -160,7 +166,7 @@ newroot enable
 state_flash_up > /tmp/up.out 2>&1; rc=$?
 grep -q "opt-in: /etc/openp2000/state-flash.enable in the root" /tmp/up.out && ok "the root image's opt-in (STATE_FLASH=1) switches it on" || bad "root opt-in"
 sed 's/^/  u: /' /tmp/up.out
-[ $rc = 0 ] && [ -z "$state_new" ] && grep -q "(kept)" /tmp/up.out && grep -q "5 files copied in" /tmp/up.out && ok "second start: kept, bound, devices.json, car-settings.conf and the CarPlay identity, pairings, accessory id copied in" || bad "second up rc $rc"
+[ $rc = 0 ] && [ -z "$state_new" ] && grep -q "(kept)" /tmp/up.out && grep -q "7 files copied in" /tmp/up.out && ok "second start: kept, bound, devices.json, car-settings.conf and the CarPlay identity, pairings, accessory id, the station list and logo copied in" || bad "second up rc $rc"
 grep -q Key=00112233 $B/info && [ -f /newroot/var/lib/lockdown/00008030-001A.plist ] && [ -f /newroot/root/.local/state/wireplumber/restore-stream ] &&
 	cmp -s /newroot/root/.config/LIVI/devices.json /r/state/root/root/.config/LIVI/devices.json && [ ! -e /newroot/root/.config/LIVI/config.json ] &&
 	[ "$(cat /newroot/var/lib/openp2000/car-settings.conf)" = "$(cat /r/state/root/var/lib/openp2000/car-settings.conf)" ] &&
@@ -175,7 +181,7 @@ grep -q Key=00112233 $B/info && [ -f /newroot/var/lib/lockdown/00008030-001A.pli
 # of its directory comes file by file (the copy runs one cp per directory)
 reboot_state; newroot enable; mkdir -p /newroot/root/.config/LIVI/cp/pairings.json/pairings.json
 state_flash_up > /tmp/up.out 2>&1; rc=$?
-[ $rc = 0 ] && grep -q "4 files copied in" /tmp/up.out && cmp -s /newroot/root/.config/LIVI/cp/identity.json /r/state/root/root/.config/LIVI/cp/identity.json &&
+[ $rc = 0 ] && grep -q "6 files copied in" /tmp/up.out && cmp -s /newroot/root/.config/LIVI/cp/identity.json /r/state/root/root/.config/LIVI/cp/identity.json &&
 	cmp -s /newroot/root/.config/LIVI/cp/accessory-id /r/state/root/root/.config/LIVI/cp/accessory-id && [ "$(stat -c %a /newroot/root/.config/LIVI/cp/identity.json)" = 600 ] &&
 	cmp -s /newroot/root/.config/LIVI/devices.json /r/state/root/root/.config/LIVI/devices.json &&
 	ok "copy-in: a file that cannot be copied costs only itself (its directory then file by file)" || bad "copy fallback: $(cat /tmp/up.out)"

@@ -938,6 +938,42 @@ ccband g 6 DE && ! grep -q '^ieee80211ac=\|^vht_oper_chwidth=\|HT40' "$R/carry/h
 fake; flashfake; mkdir -m 700 "$R/carry"; run
 [ "$(cnt '^NET_UP')" = 1 ] && has "SAY wifi country: no hostapd.conf in the carry, nothing to set" &&
 	ok "wifi country: a carry without hostapd.conf is left alone, net_up still runs" || bad "country empty carry"
+# what LIVI's core keeps of its media sources: the slow round of flash-sync (install/p2000-state
+# slow_sync), and the next start's copy back
+stfake; SL=$R/newroot/root/.config/LIVI SD=$R/r/state/root/root/.config/LIVI
+rm -rf "$R/newroot"; mkdir -p "$SL/state" "$SL/dab/logos"; echo '{"wifiPassword":"FAKEPASS-SLOW"}' > "$SL/config.json"
+echo "ubi2:p2000-state $R/r/state ubifs rw,sync,relatime 0 0" > "$T/smounts"
+sed "s#/proc/mounts#$T/smounts#g" "$K/install/p2000-state" > "$T/p2000-state-sync"
+printf '#!/bin/sh\necho "Filesystem 1K-blocks Used Available Use%% Mounted on"; echo "ubi2 244 100 $(cat %s/dffree) 41%% /"\n' "$T" > "$T/dfbin"; mkdir -p "$T/dfp"; mv "$T/dfbin" "$T/dfp/df"; chmod 755 "$T/dfp/df"; echo 144 > "$T/dffree"
+slow() { (PATH="$T/dfp:$PATH" NEWROOT=$R/newroot NAND_STATE_FLASH_DIR=$R/r/state P2000_NAND_ROOT_LIB=$K/install/nand-root.sh P2000_HYGIENE_LIB=$K/install/stick-hygiene.sh \
+	sh "$T/p2000-state-sync" flash-sync-once) > "$T/syncout" 2>&1; }
+jhead() { printf '{\n  "version": %s,\n  "timestamp": "%s",\n  "payload": {\n' "$1" "$2"; }
+jsdr() { { jhead 1 "$1"; printf '    "stations": [],\n    "lastStation": %s\n  }\n}\n' "$2"; } > "$SL/state/sdr.json"; }
+jmedia() { { jhead 1 "$1"; printf '    "title": "Tön \\"x\\"",\n    "elapsedMs": %s,\n    "artwork": "%s",\n    "player": "%s",\n    "item": "/media/usb/USB/a.mp3"\n  }\n}\n' "$2" "$(head -c 60000 /dev/zero | tr '\0' A)" "$3"; } > "$SL/state/media.json"; }
+jstatus() { { jhead 2 "$1"; printf '    "ui": {\n      "path": "/phone"\n    },\n    "media": {\n      "source": "%s"\n    }\n  }\n}\n' "$2"; } > "$SL/state/status.json"; }
+jsdr t1 5; jmedia t1 61000.0 files; jstatus t1 dabplus; head -c 9000 /dev/zero > "$SL/dab/logos/0000d220.png"; head -c 20000 /dev/zero > "$SL/dab/logos/0000d221.jpg"; slow
+cmp -s "$SL/state/sdr.json" "$SD/state/sdr.json" && grep -qx '    "artwork": null,' "$SD/state/media.json" && grep -qx '    "elapsedMs": 61000.0,' "$SD/state/media.json" &&
+	grep -qx '    "title": "Tön \\"x\\"",' "$SD/state/media.json" && [ "$(wc -c < "$SD/state/media.json")" -lt 400 ] &&
+	grep -qx '      "source": "dabplus"' "$SD/state/status.json" && ! grep -q phone "$SD/state/status.json" &&
+	[ -f "$SD/dab/logos/0000d220.png" ] && [ ! -e "$SD/dab/logos/0000d221.jpg" ] && [ ! -e "$SD/config.json" ] && ! grep -rq FAKEPASS "$R/r/state" &&
+	ok "media sources: station list, music position without the cover, radio band and the small logo kept; the page, the large logo and config.json are not" || bad "slow sync: $(cat "$T/syncout"; find "$SD" -type f)"
+if command -v python3 > /dev/null 2>&1; then
+	python3 -I -c 'import json,sys; m,s=[json.load(open(f)) for f in sys.argv[1:]]; sys.exit(not (m["version"]==1 and m["payload"]["player"]=="files" and s["version"]==2 and s["payload"]["media"]["source"]=="dabplus"))' "$SD/state/media.json" "$SD/state/status.json" &&
+		ok "media sources: the reduced files are JSON of the versions core reads" || bad "slow sync JSON"
+fi
+snap() { (cd "$SD" && ls -iR . | cksum); }
+b=$(snap); jsdr t2 5; jmedia t2 61000.0 files; jstatus t2 dabplus; slow; [ "$b" = "$(snap)" ] && ok "media sources: another time stamp alone writes nothing" || bad "slow sync rewrote unchanged files"
+jsdr t3 6; slow; grep -q '"lastStation": 6' "$SD/state/sdr.json" && ok "media sources: another station is kept" || bad "slow sync: change missed"
+jmedia t4 1.0 phone; jstatus t4 phone; head -c 60000 /dev/zero > "$SL/state/sdr.json"; slow
+[ ! -e "$SD/state/media.json" ] && [ ! -e "$SD/state/status.json" ] && grep -q '"lastStation": 6' "$SD/state/sdr.json" &&
+	ok "media sources: the phone played last: no music position, no radio band; a list over the limit does not replace the good one" || bad "slow sync: $(find "$SD" -type f)"
+for i in 1 2 3 4 5 6 7 8; do head -c 15000 /dev/zero > "$SL/dab/logos/000000a$i.jpg"; done; slow
+[ "$(cat "$SD/dab/logos"/* | wc -c)" -le 65536 ] && [ -f "$SD/dab/logos/000000a1.jpg" ] && ok "media sources: the logos stop at 64 KiB" || bad "slow sync: logos $(cat "$SD/dab/logos"/* | wc -c)"
+rm -rf "$SD/dab"; echo 40 > "$T/dffree"; slow; [ ! -e "$SD/dab" ] && ok "media sources: no logos while the state has under 48 KiB free" || bad "slow sync: logos in a full state"
+rm -rf "$SL/state" "$SL/dab"; slow; [ -f "$SD/state/sdr.json" ] && ok "media sources: a root core has not filled yet removes nothing" || bad "slow sync removed the list"
+grep -q '^NAND_STATE_SLOW_S=${NAND_STATE_SLOW_S:-180}$' "$K/install/nand-root.sh" && (. "$K/install/nand-root.sh"; for p in $NAND_STATE_SLOW_DIRS; do state_path_ok "$p" || exit 1; done) &&
+	ok "media sources: every 180 s, directories state_path_ok allows" || bad "slow sync: period or paths"
+rm -rf "$R/newroot"
 # the round trip: the web interface writes the file in the root, p2000-state flash-sync copies it to
 # the flash state, the next start's flash carry reads it, carplay-config.sh describes it to LIVI
 apfake; stfake; mkdir -p "$R/newroot/var/lib/openp2000"; printf 'country=US\n' > "$R/newroot/var/lib/openp2000/wifi-country.conf"

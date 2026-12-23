@@ -21,6 +21,9 @@
 #            tails, bluetoothd's log (bluetoothd.log; there and in livi-core.log a Bluetooth
 #            address is a numbered pseudonym, bt:A, bt:B, the same in both, and a device name is name:A, name:B in every file;
 #            bluetooth.txt: adapter state and the known devices; btmon.txt: the HCI trace as an allow-listed text),
+#            the audio section audio.txt (a choppy call: PipeWire, WirePlumber and echo-canceller
+#            log tails, pw-top, the ALSA PCM state, per-thread scheduling, a 5 s CPU sample, softirqs,
+#            UDP counters, Wi-Fi station statistics as sta1, sta2 ..., and the core log's drop/late/lost counts),
 #            the media host's output.log and its [vstats] video lines as
 #            video-stats.txt, and the media host's GStreamer plugin registry as gst-registry.bin, a binary copy
 #            that is not masked) into DIR (p2000-diag/runN/ on the stick), done.txt last.
@@ -63,6 +66,11 @@ DIAG_BTMON=${DIAG_BTMON:-timeout 60 p2000-root nice -n 19 btmon}	# renders a bts
 DIAG_BTMON_TEXT=${DIAG_BTMON_TEXT:-1048576}	# bytes of filtered HCI text kept in the dump
 DIAG_BTDEV_MAX=${DIAG_BTDEV_MAX:-12}	# devices asked about in bluetooth.txt
 DIAG_TOP=${DIAG_TOP:-30}		# processes and threads listed by diag_cpu
+DIAG_AUDIO_SLEEP=${DIAG_AUDIO_SLEEP:-sleep 5}	# length of diag_audio's CPU sample window
+DIAG_AUDIO_TOP=${DIAG_AUDIO_TOP:-25}	# threads listed by the window sample
+DIAG_AUDIO_RE=${DIAG_AUDIO_RE:-pipewire|pw-|data-loop|main-loop|wireplumber|wp-|livi|tokio|gst|rtp|alsa|aec|ksoftirqd|rtw|rtl|usb|musb|irq/}	# threads (comm or process) diag_audio lists
+DIAG_PWTOP=${DIAG_PWTOP:-timeout 10 p2000-root env XDG_RUNTIME_DIR=/run/user/0 pw-top -b -n 3}	# bounded, in the root
+DIAG_IW=${DIAG_IW:-timeout 5 iw}	# station statistics (the access point's interface)
 # ---------------------------------------------------------------------------------
 
 diag_up() { dg_u=; read -r dg_u _ 2>/dev/null < /proc/uptime; echo "${dg_u:-0}"; }
@@ -561,6 +569,134 @@ diag_revcam() {
 	echo "== kernel log"; dmesg 2>/dev/null | grep -E 'revcam|i2c-gpio|i2c i2c-1'
 }
 
+# diag_taskdump: the CPU line, the CPU count and every thread's stat line ("PATH LINE"), for diag_audio.
+diag_taskdump() {
+	echo "STAT $(sed -n 's/^cpu  *//p' "$DIAG_PROC/stat" 2>/dev/null)"
+	echo "NCPU $(grep -c '^cpu[0-9]' "$DIAG_PROC/stat" 2>/dev/null)"
+	for dt_f in "$DIAG_PROC"/[0-9]*/task/[0-9]*/stat; do
+		read -r dt_l 2>/dev/null < "$dt_f" || continue
+		echo "$dt_f $dt_l"
+	done
+}
+
+# diag_audio: what a choppy call or navigation prompt needs afterwards (audio.txt). Bounded: log tails of
+# a few KiB, pw-top 3 passes (timeout 10 s, run beside the CPU sample), a CPU sample of DIAG_AUDIO_SLEEP
+# (5 s), nothing else waits. Every part is guarded: a missing tool or file is left out. Thread names (the
+# kernel's 15-character comm) and numbers only, never a command line. The caller masks the text.
+diag_audio() {
+	[ -d "$DIAG_DIR" ] || diag_init
+	da_w1=$DIAG_DIR/.aw1; da_w2=$DIAG_DIR/.aw2; da_pw=$DIAG_DIR/.awpw; da_core=$DIAG_DIR/.awcore
+	echo "== audio section at $(diag_up) s; sample window: $DIAG_AUDIO_SLEEP"
+	# pw-top starts now and runs beside the CPU window
+	: > "$da_pw"
+	case $DIAG_PWTOP in *p2000-root*) command -v p2000-root > /dev/null 2>&1; da_ok=$? ;; *) da_ok=0 ;; esac
+	if [ "$da_ok" = 0 ]; then
+		$DIAG_PWTOP > "$da_pw" 2>&1 < /dev/null &
+		da_pid=$!
+	else
+		echo "pw-top: p2000-root not available" > "$da_pw"; da_pid=
+	fi
+	for da_f in pipewire.log wireplumber.log pipewire-pulse.log; do
+		echo "== /tmp/$da_f (last 60 lines)"; diag_tail "$DIAG_ROOT/tmp/$da_f" 60 | cut -c1-300
+	done
+	echo "== /run/user/0/openp2000-call-aec.log (last 60 lines)"
+	diag_tail "$DIAG_ROOT/run/user/0/openp2000-call-aec.log" 60 | cut -c1-300
+	# ALSA PCM state: the driver's xrun/underrun view of every open stream
+	echo "== alsa pcm status, hw_params, sw_params"
+	for da_d in "$DIAG_PROC"/asound/card*/pcm*/sub*; do
+		[ -d "$da_d" ] || continue
+		for da_f in status hw_params sw_params; do
+			[ -r "$da_d/$da_f" ] && { echo "-- ${da_d#"$DIAG_PROC"/asound/}/$da_f"; head -c 2048 "$da_d/$da_f" 2>/dev/null; }
+		done
+	done
+	# the first read of the window sample, then the scheduling table from it
+	diag_taskdump > "$da_w1" 2>/dev/null
+	echo "== scheduling of the audio threads (tid comm policy rtprio nice cpu-ticks (process)); policy 0 other 1 fifo 2 rr 3 batch 5 idle 6 deadline"
+	awk -v re="$DIAG_AUDIO_RE" '
+	/^(STAT|NCPU) / { next }
+	{
+		n = split($1, a, "/"); tid = a[n - 1]; tgid = a[n - 3]
+		line = $0; sub(/^[^ ]* /, "", line)
+		q = index(line, " ("); s = substr(line, q + 2)
+		if (!match(s, /\) [A-Za-z] /)) next
+		comm = substr(s, 1, RSTART - 1)
+		nf = split(substr(s, RSTART + RLENGTH), r, " ")
+		if (nf < 12) next
+		if (tid == tgid) pn[tgid] = comm
+		cm[tid] = comm; tp[tid] = tgid; tk[tid] = r[11] + r[12]
+		ni[tid] = (nf >= 16 ? r[16] : "-"); rp[tid] = (nf >= 37 ? r[37] : "-"); po[tid] = (nf >= 38 ? r[38] : "-")
+	}
+	END {
+		for (i in cm) {
+			p = (tp[i] in pn ? pn[tp[i]] : "?")
+			if (cm[i] ~ re || p ~ re) printf "%09d %s %s policy=%s rt_priority=%s nice=%s ticks=%d (%s)\n", tk[i], i, cm[i], po[i], rp[i], ni[i], tk[i], p
+		}
+	}' "$da_w1" 2>/dev/null | sort -r | head -n 80 | sed 's/^[0-9]* //'
+	# the window: wait, read again, difference
+	$DIAG_AUDIO_SLEEP > /dev/null 2>&1
+	diag_taskdump > "$da_w2" 2>/dev/null
+	echo "== cpu over the window (ticks of 10 ms; pct of one CPU; top $DIAG_AUDIO_TOP threads)"
+	awk -v top="$DIAG_AUDIO_TOP" '
+	FNR == 1 { pass++ }
+	/^STAT / { for (i = 2; i <= NF; i++) { if (pass == 1) s1[i] = $i; else s2[i] = $i }; nst = NF; next }
+	/^NCPU / { nc = $2; next }
+	{
+		n = split($1, a, "/"); tid = a[n - 1]; tgid = a[n - 3]
+		line = $0; sub(/^[^ ]* /, "", line)
+		q = index(line, " ("); s = substr(line, q + 2)
+		if (!match(s, /\) [A-Za-z] /)) next
+		comm = substr(s, 1, RSTART - 1)
+		nf = split(substr(s, RSTART + RLENGTH), r, " ")
+		if (nf < 12) next
+		if (tid == tgid) pn[tgid] = comm
+		if (pass == 1) t1[tid] = r[11] + r[12]; else { t2[tid] = r[11] + r[12]; cm[tid] = comm; tp[tid] = tgid }
+	}
+	END {
+		tot = 0; m = (nst < 9 ? nst : 9)
+		for (i = 2; i <= m; i++) { d[i] = s2[i] - s1[i]; tot += d[i] }
+		if (tot < 1) tot = 1; if (nc < 1) nc = 1; wall = tot / nc
+		printf "== total over %.0f ticks x %d cpu: user %.1f%% nice %.1f%% system %.1f%% idle %.1f%% iowait %.1f%% irq %.1f%% softirq %.1f%% steal %.1f%%\n", wall, nc, d[2] * 100 / tot, d[3] * 100 / tot, d[4] * 100 / tot, d[5] * 100 / tot, d[6] * 100 / tot, d[7] * 100 / tot, d[8] * 100 / tot, d[9] * 100 / tot
+		for (i in t2) {
+			dt = t2[i] - (i in t1 ? t1[i] : 0)
+			if (dt > 0) printf "%09d %5.1f%% %d %s %s (%s)\n", dt, dt * 100 / wall, dt, i, cm[i], (tp[i] in pn ? pn[tp[i]] : "?")
+		}
+	}' "$da_w1" "$da_w2" 2>/dev/null | { read -r da_t; echo "$da_t" | sed 's/^== //'; sort -r | head -n "$DIAG_AUDIO_TOP" | sed 's/^[0-9]* //'; }
+	rm -f "$da_w1" "$da_w2"
+	echo "== pw-top (3 passes)"
+	[ -n "$da_pid" ] && wait "$da_pid" 2>/dev/null
+	tr -d '\033' < "$da_pw" 2>/dev/null | head -n 120 | cut -c1-200
+	rm -f "$da_pw"
+	echo "== softirqs"; head -n 20 "$DIAG_PROC/softirqs" 2>/dev/null
+	echo "== udp counters (/proc/net/snmp)"; grep '^Udp:' "$DIAG_PROC/net/snmp" 2>/dev/null
+	echo "== udp sockets: count, total drops, sockets with drops (local port hex, rx queue hex, drops)"
+	awk 'NR > 1 { n++; dr += $NF; if ($NF > 0) { split($2, l, ":"); split($5, q, ":"); lst = lst "port " l[2] " rxq " q[2] " drops " $NF "\n" } }
+		END { printf "sockets %d, drops %d\n%s", n, dr, lst }' "$DIAG_PROC/net/udp" 2>/dev/null
+	# Wi-Fi stations: the signal, retries, failures and rates only; addresses become sta1, sta2
+	echo "== wifi stations"
+	da_iw=${DIAG_IW#timeout * }; da_iw=${da_iw%% *}
+	if command -v "$da_iw" > /dev/null 2>&1; then
+		$DIAG_IW dev 2>/dev/null | awk '$1 == "Interface" { print $2 }' | while read -r da_i; do
+			echo "-- interface $da_i"
+			$DIAG_IW dev "$da_i" station dump 2>/dev/null | awk '
+				$1 == "Station" { k++; print "sta" k; next }
+				/^[ \t]*(signal|signal avg|tx retries|tx failed|tx bitrate|rx bitrate|inactive time|tx packets|rx packets|rx drop misc|beacon signal avg):/ { sub(/^[ \t]+/, ""); print "  " $0 }'
+		done
+	else
+		echo "iw not available"
+	fi
+	# LIVI's core log: the late/dropped/lost lines of the call path, counted over what the dump keeps
+	{ diag_tailc "$DIAG_ROOT/tmp/livi-core.log.1" 524288; diag_tailc "$DIAG_ROOT/tmp/livi-core.log" 1048576; } > "$da_core" 2>/dev/null
+	echo "== livi-core.log counts (previous generation and current, as dumped)"
+	for da_p in 'late, dropped' 'capture lost' 'audioType=telephony'; do
+		echo "$da_p: $(grep -a -c -F -- "$da_p" "$da_core" 2>/dev/null)"
+	done
+	echo "xrun/underrun: $(grep -a -c -i -E 'xrun|underrun' "$da_core" 2>/dev/null)"
+	echo "== livi-core.log: last 20 matching lines"
+	grep -a -i -E 'late, dropped|capture lost|audioType=telephony|xrun|underrun' "$da_core" 2>/dev/null | tail -n 20 | cut -c1-300
+	rm -f "$da_core"
+	return 0
+}
+
 # diag_save DIR: everything into DIR (made here), done.txt last. Sets diag_files.
 diag_save() {
 	dg_d=$1
@@ -577,6 +713,8 @@ diag_save() {
 	dmesg 2>/dev/null | diag_put kmsg-now.txt
 	dmesg 2>/dev/null | grep 'p2000-coldboot' | diag_put coldboot.txt
 	diag_revcam 2>&1 | diag_put revcam.txt
+	# a call's audio path; a Bluetooth address in a PipeWire node name (aa_bb_cc_dd_ee_ff) is masked first
+	diag_audio 2>&1 | sed -E 's/[0-9A-Fa-f]{2}(_[0-9A-Fa-f]{2}){5}/<btaddr>/g' | diag_put audio.txt livi bt
 	diag_tail "$DIAG_LOGS/net.log" 300 | diag_put net.log
 	diag_tail "$DIAG_LOGS/hostapd.log" 400 | diag_put hostapd.log
 	diag_tail "$DIAG_LOGS/dropbear.log" 200 | diag_put dropbear.log

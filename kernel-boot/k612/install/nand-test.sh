@@ -66,6 +66,7 @@ FC_OWN=$R/r/ro/usr/share/p2000-stock FC_ROOT_SRC=$R/run/root.src FC_WHY=$R/run/c
 FC_DEVDIR=$R/dev FC_STATE=$R/r/state FC_MOUNTS=$T/fcmounts FC_RANDOM=/dev/urandom FC_COUNTRY_TAB=$T/wifi-country.tab FC_AP_INFO=$R/run/ap.info
 DIAG_DIR=$R/diag DIAG_RUN=$R/run DIAG_CARRY=$R/carry DIAG_LOGS=$R/logs DIAG_TMPROOT=$R/tmp DIAG_SYS=$R/sys DIAG_ROOT=$R/newroot
 DIAG_MNT=$R/mnt DIAG_DEV=$R/dev DIAG_STATUS=$R/run/diag.status
+USBMEDIA=$R/usbmedia USBMEDIA_DIR=$R/newroot/media/usb USBMEDIA_MNT=$R/mnt USBMEDIA_SYS=$R/sys USBMEDIA_ROOT_OK=$R/newroot/etc/p2000-root
 FCENV
 	# the watcher is tested by wifi-test.sh; here init only starts it
 	printf 'wifi_watch_start() { echo WIFI_WATCH_START; }\n' > "$T/wifi-watch.sh"
@@ -120,6 +121,7 @@ STUB
 	        -e "s#/newroot/#$R/newroot/#g" -e "s#/carry.tmp/carry#@CTC@#g" -e "s#/carry#$R/carry#g" -e "s#@CTC@#$R/carry.tmp/carry#g" \
 	        -e 's#\[ -b "\$d" \]#[ -e "$d" ]#' \
 	        -e "s#^\. /lib/p2000/nand-root.sh#. $T/nand-root.sh#" -e "s#^\. /lib/p2000/flash-carry.sh#. $T/flash-carry.sh#" \
+	        -e "s#^\. /lib/p2000/usb-media.sh#. $K/install/usb-media.sh#" \
 	        -e "s#^\. /lib/p2000/wifi-watch.sh#. $T/wifi-watch.sh#" -e "s#^\. /lib/p2000/bootlog.sh#. $K/install/bootlog.sh#" \
 	        -e "s#/run/p2000-carry.started#$R/run/carry.started#g" -e 's#< /proc/kmsg#< /dev/null#' > "$T/test.sh"
 	sh "$T/test.sh" > "$T/out" 2>&1
@@ -193,6 +195,55 @@ fake; : > "$R/dev/sda1"; : > "$R/mnt/p2000-root.sqsh"; run
 [ "$(cnt '^AUTOSTART')" = 1 ] && ! has STICK_ROOT_UP && has "SAY diag: record saved to $R/dev/sda1 p2000-diag/run1" && [ "$(src)" = "NAND (UBI volume rootfs on mtd6, read-only)" ] &&
 	has "SAY stick: update none on the stick" && [ -f "$R/mnt/p2000-diag/run1/done.txt" ] && ! has "SAY stick: kernel log saved" &&
 	ok "late stick: the RAM record (not the line-by-line boot logs) and hygiene, NAND root kept, autostart not started twice" || bad "late stick: $(grep -v SLEEP "$T/out" | tr '\n' '|')"
+
+# ---- music drives (usb-media.sh, research/usb-media-20261223.md) ----
+music() { : > "$R/dev/sda1"; mkdir -p "$R/mnt/Albums" "$R/mnt/System Volume Information"; : > "$R/mnt/song.mp3"; mkdir -p "$R/sys/block/sda"; echo 7 > "$R/sys/block/sda/diskseq"; }
+untouched() { ! has "MOUNT -o remount" && ! has " saved " && [ ! -e "$R/mnt/p2000-diag" ] && ! has "SAY stick: update"; }
+fake; usbstorage; music; MAXS=30; run
+[ "$(cnt '^AUTOSTART p2000 NAND root')" = 1 ] && has "MOUNT -t vfat -o ro,utf8=1 $R/dev/sda1 $R/mnt" && has "UMOUNT $R/mnt" && untouched &&
+	[ "$(cnt '^MOUNT -t vfat')" = 1 ] && [ "$(cnt '^SLEEP 0.25')" -le 1 ] && ! has "without a FAT" &&
+	ok "a FAT music drive at power-on: looked at once, read-only, nothing written, the NAND root right after it, never tried again" ||
+	bad "music drive at start: $(grep -v SLEEP "$T/out" | tr '\n' '|')"
+fake; music; MAXS=30; run
+[ "$(cnt '^AUTOSTART p2000 NAND root')" = 1 ] && [ "$(cnt '^MOUNT -t vfat')" = 1 ] && untouched && ok "a FAT music drive plugged in later: no diagnostic record, looked at once" ||
+	bad "late music drive: $(grep -v SLEEP "$T/out" | tr '\n' '|')"
+fake; music; mkdir "$R/mnt/p2000-diag"; run
+has "SAY diag: record saved" && [ -f "$R/mnt/p2000-diag/run1/done.txt" ] && has "MOUNT -o remount,rw,sync $R/dev/sda1 $R/mnt" &&
+	ok "a music drive with a p2000-diag directory (or any p2000-* file) gets the record as before" || bad "music with p2000-diag: $(grep -v SLEEP "$T/out" | tr '\n' '|')"
+fake; music; : > "$R/mnt/p2000-ssh.on"; run; has "SAY diag: record saved" && ok "p2000-ssh.on on a stick with other files is still our stick" || bad "p2000-ssh.on on a mixed stick"
+fake; : > "$R/dev/sda1"; mkdir "$R/mnt/System Volume Information"; : > "$R/mnt/.Trashes"; run
+has "SAY diag: record saved" && ok "a blank stick (only a system's own folders) still gets the record" || bad "blank stick: $(grep -v SLEEP "$T/out" | tr '\n' '|')"
+fake; stick; rm -f "$R/mnt/p2000-root.sqsh"; music; rm -rf "$R/ubi/ubi0"; run
+has "MOUNT -o remount,rw,sync" && has "SAY NAND root not used" && [ -f "$R/mnt/p2000-diag/run1/started.txt" ] &&
+	ok "no NAND root: a music drive is taken after all, for the boot logs" || bad "music drive without a root: $(grep -v SLEEP "$T/out" | tr '\n' '|')"
+fake; usbstorage; printf '\353v\220EXFAT   ' > "$R/dev/sdb1"; MAXS=30; run
+has "SAY USB disk without a FAT file system: NAND root" && [ "$(cnt '^SLEEP 0.25')" -le 1 ] && [ "$(cnt '^AUTOSTART p2000 NAND root')" = 1 ] && [ "$(cnt "vfat.*sdb1")" -le 3 ] &&
+	ok "an exFAT drive at power-on: the NAND root at once (no 3 s wait), not tried again and again" || bad "exFAT at start: $(grep -v SLEEP "$T/out" | tr '\n' '|')"
+# pulled and plugged in again within one poll: the name is the same, the disk is not
+fake; : > "$R/dev/sda1"; echo 7 > "$R/sys/block/sda/diskseq"; MAXS=30 SLEEPHOOK="[ \$SLEEPS = 12 ] && echo 9 > \$DIAG_SYS/block/sda/diskseq"; run
+[ "$(cnt 'SAY diag: record saved')" = 2 ] && has "SAY stick $R/dev/sda1 removed" && ok "a stick pulled and plugged in between two polls is a new stick" || bad "quick re-plug: $(grep -v SLEEP "$T/out" | tr '\n' '|')"
+fake; : > "$R/dev/sda1"; : > "$R/dev/sda2"; mkdir -p "$R/sys/class/block/sda1"; printf 'DEVTYPE=partition\nPARTNAME=EFI System Partition\n' > "$R/sys/class/block/sda1/uevent"; run
+has "vfat.*sda2" && ! has "vfat.*sda1 " && ok "an EFI System Partition is passed over; the next partition is looked at" || bad "ESP: $(grep vfat "$T/out" | tr '\n' '|')"
+# the mounter: once a root is in use, in the background, again if it ends, at most 3 times
+fake; printf '#!/bin/sh\necho "$*" >> %s\n' "$R/usbmedia.args" > "$R/usbmedia"; chmod 755 "$R/usbmedia"; MAXS=60; run; command sleep 0.3
+[ "$(sort -u "$R/usbmedia.args")" = "$R/newroot/media/usb $R/mnt 35 /bin/p2000-autostart" ] && [ "$(wc -l < "$R/usbmedia.args" | tr -d ' ')" -le 3 ] &&
+	before "SAY root: NAND" "SAY usb-media: the mounter ended" && ok "the USB drive mounter starts once the root is in use, not before 35 s; at most 3 starts" || bad "mounter start: $(cat "$R/usbmedia.args" 2>&1)"
+fake; printf '#!/bin/sh\necho x >> %s\n' "$R/usbmedia.args" > "$R/usbmedia"; chmod 755 "$R/usbmedia"; echo dynamic > "$R/ubi/ubi0_0/type"; run
+[ ! -e "$R/usbmedia.args" ] && ok "no root, no mounter" || bad "mounter without a root"
+
+# the exFAT module, on demand (p2000-autostart usbfs)
+cat > "$T/usbfs.sh" <<EOF
+P2000_NAND_LIB=1 P2000_INSTALL_AUTOSTART="$K/install/p2000-autostart" P2000_AUTOSTART_BASE="$K/initramfs/p2000-autostart" P2000_HYGIENE_LIB="$K/install/stick-hygiene.sh"
+. "$K/install/p2000-autostart-nand"
+KMOD_DIR=$T/uf/kmod MODS=$T/uf/mods STATUS=$T/uf/status TIMES=$T/uf/times
+say() { :; }; now() { echo 1; }; kmod_insmod() { echo "INSMOD \$1" >> $T/uf/trace; }; mod_loaded() { return 1; }; mod_builtin() { return 1; }
+usbfs_load
+EOF
+rm -rf "$T/uf"; mkdir -p "$T/uf/kmod/usbfs" "$T/uf/mods/usbfs"; echo exfat.ko > "$T/uf/mods/usbfs/load-order.txt"
+echo sum > "$T/uf/mods/usbfs/SHA256SUMS"; echo other > "$T/uf/kmod/usbfs/SHA256SUMS"; sh "$T/usbfs.sh"
+grep -q "usbfs failed (not this kernel's modules)" "$T/uf/status" && [ ! -e "$T/uf/trace" ] && cp "$T/uf/mods/usbfs/SHA256SUMS" "$T/uf/kmod/usbfs/" && sh "$T/usbfs.sh" &&
+	[ "$(cat "$T/uf/trace")" = "INSMOD $T/uf/kmod/usbfs/exfat.ko" ] && grep -q '^1 usbfs loaded$' "$T/uf/status" && grep -q '^	usbfs) usbfs_load ;;$' "$K/install/p2000-autostart-nand" &&
+	ok "p2000-autostart usbfs: loads exFAT from this kernel's modules only" || bad "usbfs: $(cat "$T/uf/status" "$T/uf/trace" 2>&1 | tr '\n' '|')"
 
 # saved state from the stick
 mkstate() {	# mkstate PATH... : p2000-state.tar of these paths (a tree under $T/st)

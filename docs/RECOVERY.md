@@ -249,6 +249,10 @@ in one power-on.
    stays within 688 erase blocks.
 2. Optional: an empty file `p2000-diag.on` in the stick's top directory. The
    boot logs then reach the stick even if the unit stops early.
+   (Built, not confirmed on the car: the unit writes its diagnostic record
+   only to a stick that is empty or holds an OpenP2000 or update file. A drive
+   with only your own music or videos on it is never written to, unless the
+   root in flash fails to start.)
 3. Follow [the flash procedure](#the-flash-procedure-common-to-every-stick).
    The upgrade screen stays up longer than for a kernel alone.
 4. It worked if the OpenP2000 UI comes up, the stick holds `update.done`, and

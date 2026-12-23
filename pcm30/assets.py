@@ -22,7 +22,8 @@ PICTURES = {
     "splash.png": ((400, 240), "openp2000", KERNEL + "/splash.oms"),
     "carplay.png": ((60, 60), "livi", UI + "/carplay.png"),
     "android-auto.png": ((60, 60), "livi", UI + "/android-auto.png"),
-    "home.png": ((400, 186), "livi", UI + "/home.png"),
+    "home-summer.png": ((400, 186), "livi", UI + "/home-summer.png"),
+    "home-winter.png": ((400, 186), "livi", UI + "/home-winter.png"),
     "porsche-next-400.ttf": ("font", "livi", UI + "/porsche-next-400.ttf"),
     "porsche-next-600.ttf": ("font", "livi", UI + "/porsche-next-600.ttf"),
     "porsche-next-700.ttf": ("font", "livi", UI + "/porsche-next-700.ttf"),
@@ -31,7 +32,7 @@ PICTURES = {
 ICONS = """adjust android arrow-head-down arrow-head-left arrow-head-right arrow-head-up bluetooth camera check configurate coupe
 delete external globe home information lock logo-android-auto logo-apple-carplay microphone mobile mobile-status music-note north-arrow pause phone
 play radar refresh reset return road skip-backward skip-forward steering-wheel stopwatch switch theme
-trigger-finger usb view volume-up wifi""".split()
+tire trigger-finger usb view volume-up wifi""".split()
 PICTURES.update({"icons/%s.svg" % n: ("icon", "livi", UI + "/icons/%s.svg" % n) for n in ICONS})
 
 

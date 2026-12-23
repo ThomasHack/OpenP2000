@@ -81,8 +81,8 @@
 # latency-time=20000 to sync=false: 20 ms writes (one Opus frame) and a 70 ms server buffer that
 # fits PipeWire's fixed 1024-frame cycle (pipewire.conf.d/50-p2000-ark.conf). carplay.env.example
 # lists the lines that bring 0.7.1's values back, one at a time.
-# Music on a busy core (0.7.2 was a tiny bit choppy at times; built and measured offline, not yet
-# confirmed on the car; older cores ignore all four): LIVI_AUDIO_PW_LOOP_PRIO=12 puts the
+# Music on a busy core (0.7.2 was a tiny bit choppy at times; smooth on the car by the owner's
+# report, 2026-12-23; measured offline only; older cores ignore all four): LIVI_AUDIO_PW_LOOP_PRIO=12 puts the
 # media host's PipeWire loop, which hands the music to each 21 ms graph cycle, at SCHED_FIFO 12
 # (above cp-audio-rx 10, below the canceller 60 and PipeWire 83/88);
 # LIVI_AUDIO_MEDIA_AHEAD_MS=400 decodes music up to 400 ms before it is due, at normal

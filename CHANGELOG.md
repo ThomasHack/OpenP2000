@@ -15,6 +15,19 @@ To release, add bullets under "Unreleased" and run
 
 Nothing yet.
 
+## 0.7.2 (2026-12-23)
+
+- Steadier phone calls: call audio gets a higher priority, the audio cycle no longer changes size when a call starts or ends, and a short hiccup costs one short gap instead of repeated drops. *On the car* (one test call, smooth, 23 December 2026).
+- Diagnostic dumps have an audio section for choppy calls: thread priorities, a 5-second CPU sample, sound card state and dropped-packet counts. *On the car.*
+
+Known issues:
+
+- The live reverse camera picture has not been seen on a car yet.
+- After pairing again, CarPlay can show the connecting spinner with no picture until Bluetooth or Wi-Fi is switched off and on at the phone. Cause not known yet.
+- Music starts a few seconds after the picture, by design.
+- The connecting spinner is not perfectly steady.
+- Siri and navigation prompts can sound rough at first.
+
 ## 0.7.1 (2026-12-22)
 
 - The reverse view now appears when the unit starts, or is restarted, while the car is already in reverse. Before, it showed only after reverse was left and engaged again. *On the car* (a start in reverse, 22 December 2026); a restart in reverse takes the same path but was not logged separately.

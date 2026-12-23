@@ -149,8 +149,9 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0513 | The desktop UI builds again (three fields of 0504 were missing there) |
 | 0514 | The reverse view draws no parking sensors unless `--parking-sensors` is given |
 | 0515 | An open touch calibration is hidden while reversing, so it does not cover the camera's picture |
+| 0516 | Hands-free is offered to phones, so a newly paired Android phone finds a service and stays connected |
 
-0501 to 0515 are tested in the simulator and with unit tests only, not on a unit.
+0501 to 0515 ran on a unit once (2026-12-23). 0516 is not tested on a unit.
 
 Patches 0001 through 0016 correspond to the fork branch `openp2000/main-pr` (2026-12-16): the branches named above with the author address of 0009 and 0010 set to the GitHub noreply address; same tree (`c5396452`).
 

@@ -18,7 +18,7 @@ Nothing yet.
 ## 0.7.2 (2026-12-23)
 
 - Steadier phone calls: call audio gets a higher priority, the audio cycle no longer changes size when a call starts or ends, and a short hiccup costs one short gap instead of repeated drops. *On the car* (one test call, smooth, 23 December 2026).
-- Diagnostic dumps have an audio section for choppy calls: thread priorities, a 5-second CPU sample, sound card state and dropped-packet counts. *Offline.*
+- Diagnostic dumps have an audio section for choppy calls: thread priorities, a 5-second CPU sample, sound card state and dropped-packet counts. *On the car.*
 
 Known issues:
 

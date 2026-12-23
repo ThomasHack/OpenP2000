@@ -102,7 +102,7 @@ mkdir -p "$OUT"
 BINS=$(sh "$HERE/find-bins.sh")
 set --
 # ---- Optional: slim FFmpeg AAC decoder (avdec_aac) --------------------------
-# ffmpeg-slim/build.sh builds a minimal FFmpeg (AAC decoders only) and the matching
+# ffmpeg-slim/build.sh builds a minimal FFmpeg (AAC, MP3 and ALAC decoders only) and the matching
 # libgstlibav.so as one tar (research/aac-decoder-ffmpeg.md). AAC_FFMPEG=auto (default)
 # installs it when the tar exists, 1 requires it, 0 leaves it out. It only adds the
 # element; the launcher keeps using faad until LIVI_AUDIO_AAC_DECODER=avdec_aac is set.

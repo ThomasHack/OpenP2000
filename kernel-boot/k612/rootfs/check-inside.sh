@@ -49,19 +49,23 @@ if gst-inspect-1.0 | grep -i -E '265|hevc'; then
 else
 	ok "no 265/hevc element at all"
 fi
-# avdec_aac and avdec_aac_fixed (the optional slim FFmpeg, ffmpeg-slim/) are audio decoders and allowed
-gst-inspect-1.0 | grep -v '^typefindfunctions:' | grep -i -E 'avdec|libde265|openh264|x265|nvh26|vah26' | grep -v -E '^libav: +avdec_aac(_fixed)?:' \
+# the audio decoders of the optional slim FFmpeg (ffmpeg-slim/) are allowed
+gst-inspect-1.0 | grep -v '^typefindfunctions:' | grep -i -E 'avdec|libde265|openh264|x265|nvh26|vah26' | grep -v -E '^libav: +avdec_(aac|aac_fixed|mp3float|alac):' \
 	&& bad "software or other video decoder present" || ok "no avdec(video)/de265/openh264/x265/nv/va"
 
-echo "== slim FFmpeg AAC decoder (optional, ffmpeg-slim/)"
+echo "== slim FFmpeg audio decoders (optional, ffmpeg-slim/)"
 if [ -e /usr/lib/*-linux-gnu*/gstreamer-1.0/libgstlibav.so ]; then
 	gst-inspect-1.0 avdec_aac >/dev/null 2>&1 && ok "element avdec_aac" || bad "element avdec_aac missing (libgstlibav.so present but the plugin does not load)"
 	gst-inspect-1.0 avdec_aac_fixed >/dev/null 2>&1 && ok "element avdec_aac_fixed" || bad "element avdec_aac_fixed missing"
-	# only the two AAC decoders may register, plus the two libavfilter-based video elements gst-libav always registers
+	# music files on a USB stick; also fails when the image's GStreamer registry does not list them
+	for d in mp3float alac; do
+		gst-inspect-1.0 avdec_$d >/dev/null 2>&1 && ok "element avdec_$d" || bad "element avdec_$d missing"
+	done
+	# only these audio decoders may register, plus the two libavfilter-based video elements gst-libav always registers
 	# (avdeinterlace, avvideocompare: harmless, unused; no codec, demuxer or muxer)
-	extra=$(gst-inspect-1.0 libav 2>/dev/null | sed -n 's/^  \([a-z0-9_]*\): .*/\1/p' | grep -v -E '^(avdec_aac|avdec_aac_fixed|avdeinterlace|avvideocompare)$' || true)
-	[ -z "$extra" ] && ok "libav plugin registers only the AAC decoders (and avdeinterlace/avvideocompare)" || bad "libav plugin registers more: $(echo $extra)"
-	# the libav* libraries must be the slim ones: no codec but AAC may be compiled in
+	extra=$(gst-inspect-1.0 libav 2>/dev/null | sed -n 's/^  \([a-z0-9_]*\): .*/\1/p' | grep -v -E '^(avdec_aac|avdec_aac_fixed|avdec_mp3float|avdec_alac|avdeinterlace|avvideocompare)$' || true)
+	[ -z "$extra" ] && ok "libav plugin registers only the AAC, MP3 and ALAC decoders (and avdeinterlace/avvideocompare)" || bad "libav plugin registers more: $(echo $extra)"
+	# the libav* libraries must be the slim ones: no codec but AAC, MP3 and ALAC may be compiled in
 	ls -l /usr/lib/*-linux-gnu*/libav*.so.* | sed 's/^/      /'
 	n=$(cat /usr/lib/*-linux-gnu*/libavcodec.so.*.*.* | wc -c)
 	[ "$n" -lt 2000000 ] && ok "libavcodec is slim ($n bytes)" || bad "libavcodec is $n bytes: not the slim build"
@@ -83,6 +87,12 @@ if [ -e /usr/lib/*-linux-gnu*/gstreamer-1.0/libgstlibav.so ]; then
 	else
 		bad "sample $SMP missing"
 	fi
+	# whole files, found and decoded as LIVI's file player does it (decodebin3): 84 silent MP3 frames = 387072 bytes
+	# without the decoder's delay, 0.5 s of a tone in ALAC = 96000 bytes
+	for x in mp3-sample.mp3:370000 alac-sample.m4a:95000; do
+		n=$(timeout 60 gst-launch-1.0 -q filesrc location=/chk/ffmpeg-slim/${x%:*} ! decodebin3 ! audioconvert ! audio/x-raw,format=S16LE,channels=2 ! fdsink fd=1 2>/dev/null | wc -c)
+		[ "$n" -ge "${x#*:}" ] && ok "${x%:*} decodes through decodebin3 ($n bytes)" || bad "${x%:*}: only $n bytes through decodebin3"
+	done
 else
 	echo "(libgstlibav.so not in this image: AAC_FFMPEG was off; faad stays the only AAC decoder)"
 fi

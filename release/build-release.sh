@@ -277,7 +277,7 @@ AEC=$S/audio/aec3-spa/build/libspa-aec-p2000.so
 AEC_PIN=$(pin "$K/rootfs/build.sh" AEC_PLUGIN_SHA256)
 [ "$(sha "$AEC")" = "$AEC_PIN" ] || die "libspa-aec-p2000.so is $(sha "$AEC"), rootfs/build.sh pins $AEC_PIN"
 echo "   libspa-aec-p2000.so $(sha "$AEC") = pinned"
-step ffmpeg-slim "FFmpeg AAC decoders + gst-libav (armhf, under emulation)"
+step ffmpeg-slim "FFmpeg audio decoders + gst-libav (armhf, under emulation)"
 # Reused from the cache when its inputs are the same: ffmpeg-slim/build.sh (versions, source
 # hashes, flags, base image), the Debian snapshot it takes from rootfs/build.sh, and the two
 # variables it reads. The tar is checked against the hash recorded when it was built.

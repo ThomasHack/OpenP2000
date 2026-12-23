@@ -29,7 +29,9 @@
 # start in the container with a copy of the file may rescan only the device plugins (their
 # dependency check differs without the devices); any other plugin loaded means the file does not
 # match this root (size or time), and the build stops instead of shipping a registry that is
-# rescanned at every boot.
+# rescanned at every boot. GStreamer compares only size and time, and libgstlibav.so is the same
+# file whatever decoders the slim FFmpeg has: so the elements the registry lists for it are compared
+# with those the plugin really registers. Without that a new decoder would silently be missing.
 #
 # check: GStreamer started on ROOT with (a copy of) the registry loads exactly the plugins left
 # out and nothing else: the registry is valid for this image. Nothing in ROOT changes.
@@ -50,6 +52,8 @@ MUST_OUT=libgstv4l2codecs.so
 gst() { chroot "$R" /usr/bin/env -i HOME=/root PATH=/usr/bin:/bin LC_ALL=C GST_DEBUG_NO_COLOR=1 "$@"; }
 # the plugin files a GStreamer start loaded (scanner log on stdin): basenames, sorted
 loaded() { sed -n 's/.*attempt to load plugin "\([^"]*\)".*/\1/p' | sed 's|.*/||' | sort -u; }
+# the element names in gst-inspect-1.0's page of a plugin (stdin), sorted
+features() { sed -n 's/^  \([a-z0-9_]*\): .*/\1/p' | sort; }
 # Work files under ROOT/tmp; on any exit the plugins moved aside go back and the files go.
 W=$R/tmp/gst-registry
 cleanup() {
@@ -105,6 +109,15 @@ checkunit)
 		case $p in libgstv4l2codecs.so | libgstvideo4linux2.so) ;;
 		*) die "a start with the unit-made registry rescanned $p: the file does not match this root (plugin size or time), it would be rescanned at every boot" ;; esac
 	done
+	if [ -f "$R/$PD/libgstlibav.so" ]; then
+		mkdir -p "$R/tmp/gst-registry/libav"
+		cp -p "$R/$PD/libgstlibav.so" "$R/tmp/gst-registry/libav/"
+		listed=$(gst env GST_REGISTRY=/tmp/gst-registry/check.bin gst-inspect-1.0 libav 2>/dev/null | features)
+		real=$(gst env GST_REGISTRY=/tmp/gst-registry/libav.bin GST_PLUGIN_SYSTEM_PATH_1_0=/tmp/gst-registry/libav \
+			gst-inspect-1.0 libav 2>/dev/null | features)
+		[ -n "$real" ] || die "libgstlibav.so does not load"
+		[ "$listed" = "$real" ] || die "the unit-made registry lists other elements of libgstlibav.so ($(echo $listed)) than it has ($(echo $real))"
+	fi
 	echo "gst-registry: /${reg#"$R"/} matches this root (a start in the container scans only: ${got:-none})"
 	;;
 check)

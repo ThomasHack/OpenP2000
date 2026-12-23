@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yoni Gozman
-# Build a minimal FFmpeg (AAC decoders only) and the matching gst-libav plugin
+# Build a minimal FFmpeg (AAC, MP3 and ALAC decoders only) and the matching gst-libav plugin
 # for the stick root image (Debian 13 trixie armhf, GStreamer 1.26), offline
 # from the unit. Output, in the ignored build tree:
 #
@@ -36,7 +36,8 @@ FFMPEG_SHA=733984395e0dbbe5c046abda2dc49a5544e7e0e1e2366bba849222ae9e3a03b1
 GSTLIBAV_VER=1.26.2
 GSTLIBAV_SHA=2eceba9cae4c495bb4ea134c27f010356036f1fa1972db5f54833f5f6c9f8db0
 # AAC_DECODERS: FFmpeg decoder names; "aac" is the float decoder (NEON), "aac_fixed" the integer one.
-AAC_DECODERS=${AAC_DECODERS:-aac,aac_fixed}
+# "mp3float" (NEON) and "alac" are for music files on a USB stick; phones send neither.
+AAC_DECODERS=${AAC_DECODERS:-aac,aac_fixed,mp3float,alac}
 # The unit is a Cortex-A5 with NEON and VFPv4-D16.
 CPUFLAGS="-mcpu=cortex-a5 -mfpu=neon-vfpv4 -mfloat-abi=hard"
 mkdir -p "$OUT"
@@ -86,7 +87,7 @@ $GSTLIBAV_SHA  gst-libav-$GSTLIBAV_VER.tar.xz" | sha256sum -c -
 	DESTDIR=/out/stage ninja -C build install
 	cd /out/stage
 	mkdir -p etc
-	{ echo "FFmpeg $FFMPEG_VER (sha256 $FFMPEG_SHA) and gst-libav $GSTLIBAV_VER (sha256 $GSTLIBAV_SHA), AAC decoders only: $AAC_DECODERS"
+	{ echo "FFmpeg $FFMPEG_VER (sha256 $FFMPEG_SHA) and gst-libav $GSTLIBAV_VER (sha256 $GSTLIBAV_SHA), decoders: $AAC_DECODERS"
 	  grep FFMPEG_LICENSE /src/ffmpeg-$FFMPEG_VER/config.h; echo "built by kernel-boot/k612/rootfs/ffmpeg-slim/build.sh"; } > etc/ffmpeg-slim.info
 	# runtime payload only: shared libraries (strip), plugin; no headers, pkg-config, static libs
 	rm -rf usr/include usr/share usr/lib/$MA/pkgconfig

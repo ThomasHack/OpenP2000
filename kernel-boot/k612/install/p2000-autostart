@@ -240,7 +240,7 @@ mcu_ready_collect() {
 #   REVCAM_HIDE_VIDEO2=1  layer 3: CarPlay's layer hidden from the first picture to reverse's end
 #   REVCAM_TIMEOUT_MS=250  no new frame for this long hides the picture (60..5000)
 #   REVCAM_STATUS_MS=200   decoder status poll (0 off, else 20..5000)
-#   REVCAM_OUT=400,240,0,0 picture width,height,x,y on the panel (the UI's camera area)
+#   REVCAM_OUT=848,480,0,0 picture width,height,x,y on the panel (the UI's camera area)
 #   REVCAM_CAMERA=ntsc  decoder start format: ntsc, pal, 720p25, 720p30
 #   REVCAM_UI=1         the UI opens its camera area while the driver shows a picture
 #                       (--reverse-camera; only with REVCAM=1 and mode 2)
@@ -258,7 +258,7 @@ REVCAM_ARGS=/run/p2000-revcam.args
 # revcam_stick: how long it waits for reverse to end before it loads the driver again
 REVCAM_STICK_WAIT_S=${REVCAM_STICK_WAIT_S:-600}
 REVCAM=1 REVCAM_MODE=2 REVCAM_LAYER=3 REVCAM_PRIO=1 REVCAM_HIDE_VIDEO2=1 REVCAM_TIMEOUT_MS=250
-REVCAM_STATUS_MS=200 REVCAM_OUT=400,240,0,0 REVCAM_CAMERA=ntsc REVCAM_UI=1
+REVCAM_STATUS_MS=200 REVCAM_OUT=848,480,0,0 REVCAM_CAMERA=ntsc REVCAM_UI=1
 revcam_src=defaults revcam_pid=
 revcam_insmod() { insmod "$@"; }
 revcam_rmmod() { rmmod ark_revcam; }
@@ -269,12 +269,12 @@ num_in() {
 	case $1 in '' | *[!0-9]*) return 1 ;; esac
 	[ ${#1} -le 5 ] && [ "$1" -ge "$2" ] && [ "$1" -le "$3" ]
 }
-# out_ok W,H,X,Y: a rectangle on the 400x240 panel, at least 16x16
+# out_ok W,H,X,Y: a rectangle on the 1280x480 panel, at least 16x16
 out_ok() {
 	case $1 in *[!0-9,]* | *,,* | ,* | *,) return 1 ;; esac
 	oldifs=$IFS; IFS=,; set -- $1; IFS=$oldifs
-	[ $# -eq 4 ] && num_in "$1" 16 400 && num_in "$2" 16 240 && num_in "$3" 0 384 && num_in "$4" 0 224 &&
-		[ $(($1 + $3)) -le 400 ] && [ $(($2 + $4)) -le 240 ]
+	[ $# -eq 4 ] && num_in "$1" 16 1280 && num_in "$2" 16 480 && num_in "$3" 0 1264 && num_in "$4" 0 464 &&
+		[ $(($1 + $3)) -le 1280 ] && [ $(($2 + $4)) -le 480 ]
 }
 # revcam_conf [FILE]: the settings from FILE, else from the first of the three places
 revcam_conf() {
@@ -436,9 +436,7 @@ ui_start() {
 		OPENP2000_DSP_FILE=$ROOT/var/lib/openp2000/dsp-eq.conf \
 		OPENP2000_DSP_ENABLE=$ROOT/etc/openp2000/dsp-eq.enable \
 		OPENP2000_UI_SETTINGS_FILE=$ROOT/var/lib/openp2000/ui-settings.conf \
-		OPENP2000_TOUCH_FILE=$ROOT/var/lib/openp2000/touch.conf \
-		OPENP2000_TOUCH_CALIBRATE=$touch_calibrate \
-		exec "$UI_BIN" --width 400 --height 240 \
+		exec "$UI_BIN" --width 1280 --height 480 \
 		--output /tmp/openp2000-ui/out --framebuffer /dev/fb0 --core "$@" <> "$FIFO" > /tmp/openp2000-ui/log 2>&1 &)
 }
 

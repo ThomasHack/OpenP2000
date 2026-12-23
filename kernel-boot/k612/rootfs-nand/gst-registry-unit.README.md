@@ -39,8 +39,17 @@ since 2026-12-21 (164,525 bytes, 34 plugins). In the slim root GStreamer lists t
 it as from a full scan, plus the hardware decoder, and rescans only the two device plugins (checked
 under qemu, where there is no decoder; not run on a unit yet).
 
-How to refresh it. After any other change of a media plugin file (Debian snapshot, FFmpeg
-build) the committed file no longer matches and the build falls back. Flash the new image, let it
+After a change that adds plugins, or changes ones that do not look at the machine.
+`gst-registry-graft.py UNIT IMAGE OUT PLUGIN...` takes the named plugins' records from a registry made
+in the build (`GST_REGISTRY=image`) and keeps the unit's for all others; it refuses device plugins and
+anything new or resized that was not named. Done on 2026-12-23 for `ogg`, `vorbis`, `wavparse`, `aiff`,
+`matroska`, `avi`, `apetag` (new) and `libav` (more audio decoders): 210,992 bytes, 41 plugins. The file
+is therefore no longer unit-made in every record; the two device plugins' records are the unit's.
+`libgstlibav.so` keeps its size and time whatever decoders its libraries have, so `checkunit` also
+compares the listed features with a full scan.
+
+How to refresh it. After a change of the Debian snapshot or GStreamer version the committed file no
+longer matches and the build falls back. Flash the new image, let it
 run a CarPlay session, take a diagnostic dump (the dump copies the registry as `gst-registry.bin`),
 check that it names `v4l2slh264dec`, and replace this file with it. `release/gst-registry-input-test.sh`
 and `rootfs-nand/gst-registry-mtime-test.sh` check the file's shape (they run in CI);

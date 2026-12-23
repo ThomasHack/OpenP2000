@@ -83,6 +83,10 @@ cp /w/opus.keep $P/libgstopus.so
 $G checkunit $R $((T + 1)) > /tmp/u 2>&1 && bad "checkunit accepted a root whose plugin time differs from the registry" || ok "checkunit refuses a root with another file time than the registry records: $(cut -c1-110 /tmp/u)"
 $G checkunit $R $T > /tmp/u 2>&1 && ok "checkunit accepts the recorded time again" || bad "checkunit refused the recorded time: $(cat /tmp/u)"
 cp $REG /w/unitlike.bin
+# the same plugin file, another feature list (what a changed libavcodec under libgstlibav.so does)
+LC_ALL=C sed "s/opusdec/opusdex/g" /w/unitlike.bin > $REG
+$G checkunit $R $T > /tmp/u 2>&1 && bad "checkunit accepted a registry with another feature" || ok "checkunit refuses a registry whose features are not the root'"'"'s: $(cut -c1-140 /tmp/u)"
+cp /w/unitlike.bin $REG
 echo "gst-registry-test: $pass ok, $fail failed"
 [ "$fail" = 0 ]' || armfail=1
 # gst-registry-mtime.py reads the file time out of a registry (here one made in the root, standing for the unit-made one)

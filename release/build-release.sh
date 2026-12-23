@@ -270,7 +270,7 @@ step ffmpeg-slim "FFmpeg AAC decoders + gst-libav (armhf, under emulation)"
 # Reused from the cache when its inputs are the same: ffmpeg-slim/build.sh (versions, source
 # hashes, flags, base image), the Debian snapshot it takes from rootfs/build.sh, and the two
 # variables it reads. The tar is checked against the hash recorded when it was built.
-FFKEY=$( { cat "$FFS"; pin "$K/rootfs/build.sh" DEBIAN_SNAPSHOT; echo "ROOTFS_BASE=${ROOTFS_BASE:-} AAC_DECODERS=${AAC_DECODERS:-}"; } | sha_in | cut -c1-16)
+FFKEY=$( { cat "$FFS"; pin "$K/rootfs/build.sh" DEBIAN_SNAPSHOT; echo "ROOTFS_BASE=${ROOTFS_BASE:-} AUDIO_DECODERS=${AUDIO_DECODERS:-}"; } | sha_in | cut -c1-16)
 FFC=$CACHE/ffslim-out/$FFKEY
 FFO=$B/ffmpeg-slim
 FFFILES="ffmpeg-slim.tar ffmpeg-slim.tar.sha256 MANIFEST.txt SOURCES.sha256 configure-license.txt ffmpeg-config.h"

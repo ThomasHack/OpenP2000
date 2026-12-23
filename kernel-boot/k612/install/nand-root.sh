@@ -101,7 +101,8 @@ NAND_STATE_ENABLE=etc/openp2000/state-flash.enable
 # cp/pairings.json (the paired phones' public keys) and cp/accessory-id, all
 # written by rename (livi-cp identity.rs/pairings.rs), so that a known phone
 # does pair-verify instead of a full pair-setup at every start,
-# research/carplay-startup.md). Their directories are made 0700 here and in
+# research/carplay-startup.md; cp/airplay-pairings.json, the same for AirPlay senders,
+# written 0600 the same way). Their directories are made 0700 here and in
 # the flash state; never logged, never in the diagnostic dump. NOT LIVI's config.json nor its backup
 # (~/.local/share/LIVI): they hold the access point passphrase and are
 # written at every start from p2000-openmmi.conf and the carry; the eight
@@ -123,7 +124,7 @@ NAND_STATE_ENABLE=etc/openp2000/state-flash.enable
 # carry, SSH material or anything from userdata: state_path_ok refuses such
 # names here too.
 NAND_STATE_BIND="var/lib/bluetooth var/lib/lockdown root/.local/state/wireplumber"
-NAND_STATE_COPY="root/.config/LIVI/devices.json var/lib/openp2000/car-settings.conf var/lib/openp2000/call-audio.conf root/.config/LIVI/cp/identity.json root/.config/LIVI/cp/pairings.json root/.config/LIVI/cp/accessory-id var/lib/openp2000/dsp-eq.conf var/lib/openp2000/dsp-eq.conf.sent var/lib/openp2000/webui.conf var/lib/openp2000/ui-settings.conf var/lib/openp2000/wifi-country.conf var/lib/openp2000/setup.conf var/lib/openp2000/carplay-label.conf var/lib/openp2000/carplay-icon-120.png var/lib/openp2000/carplay-icon-180.png var/lib/openp2000/carplay-icon-256.png var/lib/openp2000/revcam.conf"
+NAND_STATE_COPY="root/.config/LIVI/devices.json var/lib/openp2000/car-settings.conf var/lib/openp2000/call-audio.conf root/.config/LIVI/cp/identity.json root/.config/LIVI/cp/pairings.json root/.config/LIVI/cp/airplay-pairings.json root/.config/LIVI/cp/accessory-id var/lib/openp2000/dsp-eq.conf var/lib/openp2000/dsp-eq.conf.sent var/lib/openp2000/webui.conf var/lib/openp2000/ui-settings.conf var/lib/openp2000/wifi-country.conf var/lib/openp2000/setup.conf var/lib/openp2000/carplay-label.conf var/lib/openp2000/carplay-icon-120.png var/lib/openp2000/carplay-icon-180.png var/lib/openp2000/carplay-icon-256.png var/lib/openp2000/revcam.conf"
 NAND_STATE_SYNC_S=${NAND_STATE_SYNC_S:-5}
 # What LIVI's core keeps of its media sources (research/usb-media-20261223.md): files it
 # rewrites all the time, so p2000-state copies them on its own slow round (every

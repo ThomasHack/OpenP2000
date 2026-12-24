@@ -175,14 +175,14 @@ lines measured, 0 fields. Bit 4 is "no video" (stock `rn6752v1_input_signal_chec
 be 0 on five reads); bits 7, 5 and 0 give the format only when bit 4 is 0, so the flicker of bit 7
 (`10`/`90`, as on 2026-12-07: `90 90 10 10 10 10 10 90`) carries no information. The decoder
 answers (ID 0401), was reset as stock does it (GPIO 0 low 30 ms, high, 60 ms), took the NTSC
-table and reads channel 0. Our side does not power the camera (the MCU's PC10, at its reverse)
+table and reads channel 0 (the wrong input, see section 7). Our side does not power the camera (the MCU's PC10, at its reverse)
 or select its video input (the MCU's PB0/PB1 mux, from car setting 0x83 "Reverse camera" = 1,
 the owner's stock value, sent at every start). The start format (`cam_mode`) sets the decoder's
 output decoding, not its input detection, so it cannot set bit 4. The same "no video" came at all
 eight reverses of the run (six `10`, two `90` at the first read; the car settings went out
 right after the MCU's announcements), and on 2026-12-07 with the stock
-reset order, and the owner reports the camera failing on stock too. Nothing found on our side;
-no driver change. To narrow it down on the car: another camera or the camera's video line
+reset order, and the owner reports the camera failing on stock too. Nothing found on our side
+then (section 7 has what was missed); no driver change. To narrow it down on the car: another camera or the camera's video line
 measured at the unit, or "Reverse camera" set to another value on the Car Setting page.
 
 **Known, not changed:** the MCU's 13/13 leads GPIO 5 by about 0.4 s when reverse ends (run33:
@@ -198,3 +198,30 @@ timing, a fifth, `quiet`, appears when the machine is loaded); listener host tes
 macOS and in the build container (3 runs), glibc/nolibc comparison "same". Patch 0021 applies
 after 0010 on the pinned 4.19 files. UI unchanged: simulator tests not run. Release build: see
 `../install/ARTIFACTS.md` (0.7.1-rc1).
+
+## 7. The decoder's input (2026-12-23)
+
+**Stock reads input 1, the driver read input 0 [V code].** Register 0xD3 selects the decoder's
+video input. Stock's reset writes 0 there, which is what the driver copied. But on reverse
+`dvr_enter_carback` stores channel 0 (0x8030d044) and calls `rn6752_select_channel` (0x8030e55c)
+with it, and so does `dvr_start` (0x8030a90c) with the stored channel. That function writes the
+number inverted (`clz`, `lsr #5`): channel 0 gives 0xD3 = 1. The driver now writes 1 after its
+reset; the module parameter `input=0` brings the old value back.
+
+**Seen on another unit [V log].** Blue P2000 in a Porsche 997.2 with PCM 3.0, MCU
+`PCM3.0PDK241024B`, an aftermarket NTSC camera that works on the original firmware:
+
+- Input 0 (a fork's image on 0.7.1): `no video`, status `90` or `10`, at every reverse.
+- Input 1 (a fork's image on 0.7.3): status `01` and `81`, `decoder sees CVBS NTSC`, 252 and 521
+  frames with 0 deinterlace errors, the picture on the layer 0.45 s and 0.26 s after `reverse on`,
+  and seen on the screen.
+
+Not a strict A/B: the two images differ in more than this, and before the second test the MCU was
+sent its six car settings again.
+
+**Not tested on the BMW with CIC.** Its camera may have a fault of its own (`reverse-camera.md`: no
+signal for a while, on stock too), so "no video" there can have a second cause. On 2026-11-19 the
+stock kernel did detect it as NTSC (`docs/vendor-system/MCU.md`).
+
+Checks (offline): `ark-revcam.c` builds with W=1 and `-Werror` against the spike tree. No image was
+built from this change alone.

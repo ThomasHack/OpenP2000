@@ -98,6 +98,11 @@ sh release/build-release.sh
 
 It needs Docker; the result is in `release/out/`. [docs/BUILDING.md](docs/BUILDING.md) has the details.
 
+> [!NOTE]
+> **This build stops at the kernel source at the moment** (step `k419-src`, seen on 2026-12-24): it
+> fetches the chip maker's drivers from `yogihybo/linux-arkmicro`, and that repository is no longer on
+> GitHub. The plan is to keep the few files it needs in this repository.
+
 ## Your own look
 
 The start picture, the picture on Home, the icons, the font and its weights, the phone logos and the

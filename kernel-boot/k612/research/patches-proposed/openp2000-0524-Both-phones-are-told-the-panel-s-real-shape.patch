@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Thomas Hack <mail.thomas.hack+github@gmail.com>
 Date: Wed, 23 Dec 2026 15:46:01 +0100
-Subject: [PATCH 524/524] Both phones are told the panel's real shape
+Subject: [PATCH 524/531] Both phones are told the panel's real shape
 
 The PCM 3.0's panel is 1.80:1 with 400x240 pixels, but the phones were told square pixels, so
 CarPlay looked about 8 % too wide. projection_width_mm and projection_height_mm hold the size

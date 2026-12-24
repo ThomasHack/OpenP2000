@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Thomas Hack <mail.thomas.hack+github@gmail.com>
 Date: Wed, 23 Dec 2026 19:03:06 +0100
-Subject: [PATCH 526/526] The small panel in the look of the newer PCM; a
+Subject: [PATCH 526/531] The small panel in the look of the newer PCM; a
  switch for wireless CarPlay
 
 Only below 600x320; larger screens keep their look.
@@ -26,11 +26,11 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  native/crates/livi-ui-model/src/icons.rs      |   7 +
  .../livi-ui-model/src/settings/car_setting.rs |  10 +-
  .../livi-ui-model/src/settings/dsp_eq.rs      |   2 +-
- .../crates/livi-ui-model/src/settings/kept.rs |  18 +-
+ .../crates/livi-ui-model/src/settings/kept.rs |  19 +-
  .../livi-ui-model/src/settings/profile.rs     |  36 +--
  .../livi-ui-model/src/settings/touch_panel.rs |   4 +-
  native/crates/livi-ui/build.rs                |  97 ++++++-
- .../livi-ui/examples/openp2000/core_state.rs  |   6 +-
+ .../livi-ui/examples/openp2000/core_state.rs  |  14 +-
  .../livi-ui/examples/openp2000_simulator.md   |  50 ++--
  .../livi-ui/examples/openp2000_simulator.rs   | 245 +++++++++++-------
  .../livi-ui/examples/openp2000_window.rs      |  14 +-
@@ -41,7 +41,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  native/crates/livi-ui/ui/icons/Check.svg      |   1 +
  native/crates/livi-ui/ui/icons/TitleBack.svg  |   1 +
  native/crates/livi-ui/ui/interaction.slint    |   4 +-
- native/crates/livi-ui/ui/media.slint          |  70 +++--
+ native/crates/livi-ui/ui/media.slint          |  47 ++--
  native/crates/livi-ui/ui/media_parts.slint    |  25 +-
  native/crates/livi-ui/ui/overlays.slint       |  14 +-
  native/crates/livi-ui/ui/projection.slint     |  23 +-
@@ -58,7 +58,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  native/crates/livi-ui/ui/theme.slint          |  52 +++-
  native/crates/livi-ui/ui/tile.slint           |  27 ++
  native/crates/livi-ui/ui/top_bar.slint        | 148 +++++++++++
- 35 files changed, 872 insertions(+), 453 deletions(-)
+ 35 files changed, 866 insertions(+), 445 deletions(-)
  create mode 100644 native/crates/livi-ui/ui/icons/Check.svg
  create mode 100644 native/crates/livi-ui/ui/icons/TitleBack.svg
  delete mode 100644 native/crates/livi-ui/ui/side_bar.slint
@@ -167,78 +167,79 @@ index 2128c0ea..1e62eb4d 100644
  
  /// Whether the node is the page or one of its rows (what needs the values).
 diff --git a/native/crates/livi-ui-model/src/settings/kept.rs b/native/crates/livi-ui-model/src/settings/kept.rs
-index c5bbe107..9fd5e8a3 100644
+index 9c0d4f41..c54b2de7 100644
 --- a/native/crates/livi-ui-model/src/settings/kept.rs
 +++ b/native/crates/livi-ui-model/src/settings/kept.rs
-@@ -70,7 +70,7 @@ pub enum Form {
+@@ -71,7 +71,7 @@ pub enum Form {
  
  /// Core's configuration keys that are kept, and what a value looks like.
  /// The same list, in the same order, is in `carplay-config.sh`.
--pub const KEYS: [(&str, Form); 9] = [
-+pub const KEYS: [(&str, Form); 10] = [
+-pub const KEYS: [(&str, Form); 10] = [
++pub const KEYS: [(&str, Form); 11] = [
      ("autoConn", Form::Switch),
      ("appearanceMode", Form::Appearance),
      ("audioVolume", Form::Level),
-@@ -79,6 +79,7 @@ pub const KEYS: [(&str, Form); 9] = [
+@@ -80,6 +80,7 @@ pub const KEYS: [(&str, Form); 10] = [
      ("callVolume", Form::Level),
      ("hand", Form::Hand),
      ("wirelessAaEnabled", Form::Switch),
 +    ("wirelessCpEnabled", Form::Switch),
      ("autoSwitchOnReverse", Form::Switch),
+     ("airplayEnabled", Form::Switch),
  ];
- 
-@@ -119,7 +120,7 @@ pub fn valid(form: Form, text: &str) -> bool {
+@@ -121,7 +122,7 @@ pub fn valid(form: Form, text: &str) -> bool {
  }
  
  /// One value per key, `None` where the file has none.
--pub type Values = [Option<String>; 9];
-+pub type Values = [Option<String>; 10];
+-pub type Values = [Option<String>; 10];
++pub type Values = [Option<String>; 11];
  
  /// The valid lines of a file; anything else in it is left out (as the boot
  /// script ignores it). The last valid line of a key counts.
-@@ -178,7 +179,7 @@ struct Pending {
+@@ -180,7 +181,7 @@ struct Pending {
  }
  
  static PENDING: Mutex<Pending> = Mutex::new(Pending {
--    changes: [None, None, None, None, None, None, None, None, None],
-+    changes: [None, None, None, None, None, None, None, None, None, None],
+-    changes: [None, None, None, None, None, None, None, None, None, None],
++    changes: [None, None, None, None, None, None, None, None, None, None, None],
      due: None,
      waiting: false,
  });
-@@ -336,7 +337,8 @@ mod tests {
+@@ -338,8 +339,8 @@ mod tests {
              let text = text_of(form, value).unwrap_or_else(|| panic!("{key}: {value}"));
              assert!(valid(form, &text), "{key}={text}");
          }
--        // and a row of the P2000 tree: CarPlay's eight and Car's switch, nothing else of core's
-+        // and a row of the P2000 tree: CarPlay's nine and Car's switch, nothing else of core's
-+        // (in any order: the file's lines are read by name)
+-        // and a row of the P2000 tree: CarPlay's eight, Car's switch and Media's AirPlay switch,
+-        // nothing else of core's
++        // and a row of the P2000 tree: CarPlay's nine, Car's switch and Media's AirPlay switch,
++        // nothing else of core's (in any order: the file's lines are read by name)
          let tree = apply_as(
              crate::settings::raw_schema(),
              Profile {
-@@ -352,8 +354,10 @@ mod tests {
+@@ -355,8 +356,10 @@ mod tests {
                  .filter(|p| !p.starts_with("mcuCar."))
                  .collect()
          };
--        let shown: Vec<_> = rows("carplay").into_iter().chain(rows("car")).collect();
+-        let shown: Vec<_> = ["carplay", "car", "media"].into_iter().flat_map(rows).collect();
 -        let kept: Vec<_> = KEYS.iter().map(|(k, _)| *k).collect();
-+        let mut shown: Vec<_> = rows("carplay").into_iter().chain(rows("car")).collect();
++        let mut shown: Vec<_> = ["carplay", "car", "media"].into_iter().flat_map(rows).collect();
 +        let mut kept: Vec<_> = KEYS.iter().map(|(k, _)| *k).collect();
 +        shown.sort_unstable();
 +        kept.sort_unstable();
          assert_eq!(shown, kept);
      }
  
-@@ -394,7 +398,7 @@ mod tests {
+@@ -397,7 +400,7 @@ mod tests {
          let v = parse(text);
          assert_eq!(
              v,
--            [Some("false".into()), None, None, Some("0.30".into()), None, None, Some("1".into()), None, None]
-+            [Some("false".into()), None, None, Some("0.30".into()), None, None, Some("1".into()), None, None, None]
+-            [Some("false".into()), None, None, Some("0.30".into()), None, None, Some("1".into()), None, None, None]
++            [Some("false".into()), None, None, Some("0.30".into()), None, None, Some("1".into()), None, None, None, None]
          );
          assert_eq!(
              render(&v).lines().skip(2).collect::<Vec<_>>(),
 diff --git a/native/crates/livi-ui-model/src/settings/profile.rs b/native/crates/livi-ui-model/src/settings/profile.rs
-index 234289b6..58c70f98 100644
+index df38a41e..f47dfa6d 100644
 --- a/native/crates/livi-ui-model/src/settings/profile.rs
 +++ b/native/crates/livi-ui-model/src/settings/profile.rs
 @@ -22,7 +22,7 @@
@@ -248,12 +249,12 @@ index 234289b6..58c70f98 100644
 -// in the P2000 tree; the driving side since 2026-12-16): Phones (LIVI's Devices); CarPlay (auto
 +// in the P2000 tree; the driving side since 2026-12-16): Connections (LIVI's Devices); CarPlay (auto
  // connect, phone appearance, four volumes, driving side); Car (camera on reverse gear, then the six rows of the stock Car
- // Setting page); Audio (Equalizer, where the unit has it); System (About, Web interface, SSH access,
+ // Setting page); Media (since 2026-12-23: the AirPlay switch); Audio (Equalizer, where the unit has it); System (About, Web interface, SSH access,
  // Restart). The Call quality page of r5 is gone: echo cancellation is fixed to the light profile.
-@@ -94,10 +94,9 @@ pub const DROP: &[&str] = &[
+@@ -95,10 +95,9 @@ pub const DROP: &[&str] = &[
      "car:carPlayClusterEta",
      "car:carPlayClusterSpeedLimit",
-     // Nothing on this unit reads them: no gauges, no climate, one start page, English only, no DAB+ receiver, no system sounds,
+     // Nothing on this unit reads them: no gauges, no climate, one start page, English only, no system sounds,
 -    // one (dark) look, no overlay messages; wireless CarPlay is always on.
 +    // one (dark) look, no overlay messages.
      "car:speedUnit",
@@ -261,13 +262,15 @@ index 234289b6..58c70f98 100644
 -    "general/connections:wirelessCpEnabled",
      "general:startPage",
      "general:language",
-     "general/dab",
-@@ -137,11 +136,14 @@ pub const DEVELOPER: &[&str] = &[
- 
+     "audio:systemSoundsVolume",
+@@ -138,13 +137,16 @@ pub const DEVELOPER: &[&str] = &[
  /// The unit's own top-level pages: (route, label, icon, the page it follows).
  /// They hold what MOVE sends them.
--pub const PAGES: &[(&str, &str, &str, &str)] = &[("carplay", "CarPlay", "wirelessCp", "devices")];
-+pub const PAGES: &[(&str, &str, &str, &str)] = &[("carplay", "Android Auto & Apple CarPlay", "wirelessCp", "devices")];
+ pub const PAGES: &[(&str, &str, &str, &str)] = &[
+-    ("carplay", "CarPlay", "wirelessCp", "devices"),
++    ("carplay", "Android Auto & Apple CarPlay", "wirelessCp", "devices"),
+     ("media", "Media", "media", "car"),
+ ];
  
  /// Shown elsewhere: (row, the top-level page it goes to). The rows come first
  /// on that page, in this order.
@@ -278,7 +281,7 @@ index 234289b6..58c70f98 100644
      ("general/connections:autoConn", "carplay"),
      ("appearance:appearanceMode", "carplay"),
      ("audio:audioVolume", "carplay"),
-@@ -151,7 +153,6 @@ pub const MOVE: &[(&str, &str)] = &[
+@@ -154,7 +156,6 @@ pub const MOVE: &[(&str, &str)] = &[
      // Where the phone puts its side dock (the driver's side). A change ends
      // the session (core's restart list); the phone connects again.
      ("car:hand", "carplay"),
@@ -286,7 +289,7 @@ index 234289b6..58c70f98 100644
      ("general/tabSettings/camera:autoSwitchOnReverse", "car"),
      // The stock Car Setting rows, all of them, in the stock order.
      ("car/carSetting:mcuCar.reverseCamera", "car"),
-@@ -166,10 +167,10 @@ pub const MOVE: &[(&str, &str)] = &[
+@@ -171,10 +172,10 @@ pub const MOVE: &[(&str, &str)] = &[
  pub const LAST: &[&str] = &["system/restart"];
  
  /// Named differently (the row and its own page): on LIVI's Audio page "Music"
@@ -300,7 +303,7 @@ index 234289b6..58c70f98 100644
      ("audio:audioVolume", "Music volume"),
      ("audio:navVolume", "Navigation volume"),
      ("audio:voiceAssistantVolume", "Voice assistant volume"),
-@@ -419,6 +420,8 @@ mod tests {
+@@ -424,6 +425,8 @@ mod tests {
      /// Web interface, SSH access) are checked by their own tests.
      const VISIBLE: &[&str] = &[
          "devices:bluetoothPairedDevices",
@@ -309,15 +312,15 @@ index 234289b6..58c70f98 100644
          "carplay:autoConn",
          "carplay:appearanceMode",
          "carplay:audioVolume",
-@@ -426,7 +429,6 @@ mod tests {
+@@ -431,7 +434,6 @@ mod tests {
          "carplay:voiceAssistantVolume",
          "carplay:callVolume",
          "carplay:hand",
 -        "carplay:wirelessAaEnabled",
          "car:autoSwitchOnReverse",
+         "media:airplayEnabled",
          "system/about:page=About",
-         "system/restart:page=Restart",
-@@ -529,7 +531,7 @@ mod tests {
+@@ -535,7 +537,7 @@ mod tests {
              "General, Video, Appearance and an empty Audio are gone; no Developer page without the flag"
          );
          let phones = tree.children().iter().find(|c| c.route_key() == Some("devices")).unwrap();
@@ -326,7 +329,7 @@ index 234289b6..58c70f98 100644
      }
  
      #[test]
-@@ -558,7 +560,6 @@ mod tests {
+@@ -564,7 +566,6 @@ mod tests {
              for hidden in [
                  ":speedUnit",
                  ":temperatureUnit",
@@ -334,7 +337,7 @@ index 234289b6..58c70f98 100644
                  ":startPage",
                  ":language",
                  "dab",
-@@ -572,33 +573,34 @@ mod tests {
+@@ -578,33 +579,34 @@ mod tests {
          }
      }
  
@@ -530,10 +533,10 @@ index 71e148fa..606bf4c2 100644
      std::fs::write(out, logos).unwrap();
  }
 diff --git a/native/crates/livi-ui/examples/openp2000/core_state.rs b/native/crates/livi-ui/examples/openp2000/core_state.rs
-index f80f1048..adf622d4 100644
+index 965053af..17e4b948 100644
 --- a/native/crates/livi-ui/examples/openp2000/core_state.rs
 +++ b/native/crates/livi-ui/examples/openp2000/core_state.rs
-@@ -69,6 +69,8 @@ pub struct Status {
+@@ -69,10 +69,14 @@ pub struct Status {
      /// Paired phones, and those of them that are reachable now.
      pub paired: usize,
      pub connected: usize,
@@ -542,7 +545,13 @@ index f80f1048..adf622d4 100644
      pub title: String,
      pub artist: String,
      pub album: String,
-@@ -109,6 +111,7 @@ impl Status {
+     pub playing: bool,
++    /// A USB stick with music or films is there (core lists no other).
++    pub usb: bool,
+     /// Which cover core publishes (`artwork::ArtKey`; the picture itself is
+     /// not copied here, and so not compared on every patch).
+     pub artwork: ArtKey,
+@@ -104,10 +108,14 @@ impl Status {
                  .iter()
                  .filter(|d| d.status != DeviceStatus::Offline)
                  .count(),
@@ -550,7 +559,14 @@ index f80f1048..adf622d4 100644
              title: text("title"),
              artist: text("artist"),
              album: text("album"),
-@@ -147,7 +150,7 @@ mod tests {
+             playing: now["playing"].as_bool().unwrap_or(false),
++            usb: state["library"]["volumes"]
++                .as_array()
++                .is_some_and(|v| v.iter().any(|v| v["kind"] == "removable")),
+             artwork: ArtKey::of(state),
+         }
+     }
+@@ -132,7 +140,7 @@ mod tests {
              "nowPlaying": {"title": "Song", "artist": "Band", "playing": true, "elapsedMs": 5.0},
              "devices": [
                  {"id": "aa", "name": "iPhone", "protocol": "carplay", "lastTransport": "wifi",
@@ -559,7 +575,7 @@ index f80f1048..adf622d4 100644
                  {"id": "bb", "model": "Pixel 9", "protocol": "androidauto", "status": "offline"},
                  {"id": "cc", "status": "available", "session": 2}
              ]
-@@ -257,6 +260,7 @@ mod tests {
+@@ -242,14 +250,18 @@ mod tests {
                  phone: "iPhone".into(),
                  paired: 3,
                  connected: 2,
@@ -567,8 +583,19 @@ index f80f1048..adf622d4 100644
                  title: "Song".into(),
                  artist: "Band".into(),
                  album: String::new(),
+                 playing: true,
++                usb: false,
+                 artwork: ArtKey::default(),
+             }
+         );
+         assert_eq!(Status::of(&Value::Null), Status::default());
++        let drives = |kind: &str| json!({"library": {"volumes": [{"kind": "local"}, {"kind": kind}]}});
++        assert!(Status::of(&drives("removable")).usb && !Status::of(&drives("local")).usb);
+         // A phone without a name is shown by its model, then its id.
+         let s = json!({"devices": [{"id": "bb", "model": "Pixel 9", "status": "active"}]});
+         assert_eq!(Status::of(&s).phone, "Pixel 9");
 diff --git a/native/crates/livi-ui/examples/openp2000_simulator.md b/native/crates/livi-ui/examples/openp2000_simulator.md
-index f459be17..831406b6 100644
+index ec4bf96f..40de2c21 100644
 --- a/native/crates/livi-ui/examples/openp2000_simulator.md
 +++ b/native/crates/livi-ui/examples/openp2000_simulator.md
 @@ -73,7 +73,7 @@ It opens
@@ -593,7 +620,7 @@ index f459be17..831406b6 100644
  Enter, Escape (Back), H (Home), R (reverse gear on and off).
  
  `--mcu DIR`, with a checkout of OpenP2000, puts its simulated MCU
-@@ -127,22 +129,30 @@ up, and from the main Settings page to Home, the same way as the Back key.
+@@ -157,22 +159,30 @@ up, and from the main Settings page to Home, the same way as the Back key.
  ## Small panels (PCM 3.0, 400x240)
  
  Below 600x320 (`Ui.compact`) the UI has layouts of its own; 1280x480 is not
@@ -638,7 +665,7 @@ index f459be17..831406b6 100644
  
  ## Settings on the P2000
  
-@@ -263,7 +273,7 @@ restarts and runs as a stand-alone UI while there is no core.
+@@ -293,7 +303,7 @@ restarts and runs as a stand-alone UI while there is no core.
    leaves cleared (the top bar ends at 49.6 px) are drawn again in the same
    frame.
  - The settings pages show core's state (`openp2000/core_state.rs`): Settings >
@@ -647,7 +674,7 @@ index f459be17..831406b6 100644
    goes to core as `setConfig`. The home page's
    track title follows `nowPlaying`. Without a core the stand-alone state is
    shown.
-@@ -298,9 +308,9 @@ Settings.
+@@ -328,9 +338,9 @@ Settings.
  Before this the UI drew no prompt, so every request went unanswered and was
  declined after 10 s: no phone could pair from the screen.
  
@@ -659,7 +686,7 @@ index f459be17..831406b6 100644
  `openp2000/phones.rs` from the same state publish as before:
  
  - the list: each phone core knows, by name (with "· Connected" while it
-@@ -321,7 +331,7 @@ LIVI's Devices page, named Phones on the P2000 (`profile::LABELS`), drawn by
+@@ -351,7 +361,7 @@ LIVI's Devices page, named Phones on the P2000 (`profile::LABELS`), drawn by
    entry as above, then every phone bond the helper lists, also one core's
    list never had. The adapter stays discoverable and pairable throughout.
  - a pairing request that comes while a "Forget …?" is open replaces it
@@ -669,10 +696,10 @@ index f459be17..831406b6 100644
  A touch on a settings row that opens a page (SettingsRow's `open`) now opens
  it, as the knob's push does; before, only switches and buttons took touch.
 diff --git a/native/crates/livi-ui/examples/openp2000_simulator.rs b/native/crates/livi-ui/examples/openp2000_simulator.rs
-index dc92a4fa..e7dd6bb7 100644
+index 3b49654b..98b888eb 100644
 --- a/native/crates/livi-ui/examples/openp2000_simulator.rs
 +++ b/native/crates/livi-ui/examples/openp2000_simulator.rs
-@@ -713,32 +713,68 @@ fn prerender_art(ui: &AppWindow) {
+@@ -721,32 +721,68 @@ fn prerender_art(ui: &AppWindow) {
      }
  }
  
@@ -753,7 +780,7 @@ index dc92a4fa..e7dd6bb7 100644
  }
  
  /// `--bake-art DIR`: rasterise the home artwork for this window size and write
-@@ -779,6 +815,20 @@ fn prefetch_baked_art() {
+@@ -787,6 +823,20 @@ fn prefetch_baked_art() {
  /// after that frame is on screen (or before the checks run).
  fn set_late_icons(ui: &AppWindow) {
      ui.set_projection_icon(icon("CropPortraitOutlined"));
@@ -774,7 +801,7 @@ index dc92a4fa..e7dd6bb7 100644
      trace::mark("projection icon (svg parse)");
  }
  
-@@ -788,22 +838,10 @@ fn tile_page(tile: HomeTile) -> Page {
+@@ -796,22 +846,10 @@ fn tile_page(tile: HomeTile) -> Page {
      match tile {
          HomeTile::Carplay | HomeTile::AndroidAuto => Page::Projection,
          HomeTile::Media => Page::Media,
@@ -798,7 +825,7 @@ index dc92a4fa..e7dd6bb7 100644
  /// The home tile at a knob focus position, if there is one.
  fn home_tile(ui: &AppWindow, index: i32) -> Option<HomeTile> {
      usize::try_from(index).ok().and_then(|i| ui.get_home_tiles().row_data(i))
-@@ -893,7 +931,7 @@ struct Controller {
+@@ -902,7 +940,7 @@ struct Controller {
      /// a check) takes it.
      phone_touch: Option<Input>,
      /// The touch panel's calibration while it is open, what a button on
@@ -807,7 +834,7 @@ index dc92a4fa..e7dd6bb7 100644
      /// its `Touch` (`Some(None)`: the default).
      calibration: Option<calibrate::Calibration>,
      touch_ask: Option<touch_panel::Ask>,
-@@ -903,8 +941,27 @@ struct Controller {
+@@ -912,8 +950,27 @@ struct Controller {
  impl Controller {
      /// The state the settings pages show without a core (with core's
      /// defaults for what this UI itself acts on: `autoSwitchOnReverse`).
@@ -836,7 +863,7 @@ index dc92a4fa..e7dd6bb7 100644
      }
  
      fn new() -> Self {
-@@ -980,7 +1037,7 @@ impl Controller {
+@@ -989,7 +1046,7 @@ impl Controller {
          // Settings > System > Setup's "Run again": this UI's, never core's.
          let (changes, again) = first_setup::take(changes);
          self.setup_again |= again;
@@ -845,7 +872,7 @@ index dc92a4fa..e7dd6bb7 100644
          let (changes, ask) = touch_panel::take(changes);
          self.touch_ask = ask.or(self.touch_ask);
          // What the P2000 keeps across a power-off (a file of its own; core still gets the change).
-@@ -1008,7 +1065,7 @@ impl Controller {
+@@ -1017,7 +1074,7 @@ impl Controller {
          let t = std::time::Instant::now();
          let changed = match &core {
              Some(core) => self.follow(ui, Some(&core.mirror().json)),
@@ -854,18 +881,18 @@ index dc92a4fa..e7dd6bb7 100644
          };
          self.core = core;
          self.detail.state_us += t.elapsed().as_micros() as u64;
-@@ -1034,6 +1091,10 @@ impl Controller {
-                 (false, true) => "Shuffle",
-             }.into());
-             ui.set_media_usb_on(status.files && status.shuffle);
+@@ -1037,6 +1094,10 @@ impl Controller {
+             ui.set_artist(status.artist.as_str().into());
+             ui.set_album(status.album.as_str().into());
+             ui.set_playing(status.playing);
 +            let links = ui.global::<Links>();
 +            links.set_phone(!status.phone.is_empty());
 +            links.set_bluetooth(status.bluetooth);
-+            links.set_usb(!status.stick.is_empty());
-             if status.stick.is_empty() && ui.get_page() == Page::Media {
-                 // The button is gone: not a focus on nothing.
-                 let f = ui.global::<Focus>();
-@@ -1446,6 +1507,7 @@ impl Controller {
++            links.set_usb(status.usb);
+             let old = &self.status;
+             let album_changed = status.album != old.album || (status.album.is_empty() && status.artist != old.artist);
+             // Decoded only when the cover itself changed (`artwork::Tracker`).
+@@ -1456,6 +1517,7 @@ impl Controller {
                  s.set_empty_text(text.into());
                  s.set_title(title.into());
                  s.set_kind(ScreenKind::List);
@@ -873,7 +900,7 @@ index dc92a4fa..e7dd6bb7 100644
                  self.rows = rows;
                  // Read the saved curve on entry, never on each knob detent.
                  if self.route.is_empty() && self.rows.iter().any(|row| row.label == "Audio") {
-@@ -1717,18 +1779,6 @@ impl Controller {
+@@ -1735,18 +1797,6 @@ impl Controller {
      fn open_tile(&mut self, ui: &AppWindow, tile: HomeTile) {
          ui.set_projection_android(tile == HomeTile::AndroidAuto);
          self.open_page(ui, tile_page(tile));
@@ -892,7 +919,7 @@ index dc92a4fa..e7dd6bb7 100644
      }
  
      fn home(&mut self, ui: &AppWindow) {
-@@ -2322,17 +2372,6 @@ impl Controller {
+@@ -2347,17 +2397,6 @@ impl Controller {
              repeat,
              keyboard: false,
          };
@@ -910,7 +937,7 @@ index dc92a4fa..e7dd6bb7 100644
          let outcome = decide(code, ctx, &self.state["config"]);
          match outcome {
              Outcome::EnterMain => self.enter_main(ui),
-@@ -2910,7 +2949,7 @@ fn toggle_checks(
+@@ -2941,7 +2980,7 @@ fn toggle_checks(
      capture: &mut dyn FnMut(&str) -> Result<Value, Box<dyn std::error::Error>>,
  ) -> Result<(), Box<dyn std::error::Error>> {
      let index_of = |label: &str| c.borrow().rows.iter().position(|r| r.label == label);
@@ -919,7 +946,7 @@ index dc92a4fa..e7dd6bb7 100644
      let appearance = index_of(page).ok_or("no page with a checkbox")?;
      // Back is focus stop 0 on every page: row i is focus stop i + 1.
      assert_eq!(ui.global::<Focus>().get_main_index(), 0);
-@@ -3059,7 +3098,7 @@ fn kept_checks(
+@@ -3090,7 +3129,7 @@ fn kept_checks(
      };
      let index_of = |label: &str| c.borrow().rows.iter().position(|r| r.label == label);
      let labels: Vec<String> = c.borrow().rows.iter().map(|r| r.label.clone()).collect();
@@ -928,7 +955,7 @@ index dc92a4fa..e7dd6bb7 100644
      assert!(kept::wait_idle(Duration::from_secs(5)));
      let on = c.borrow().rows[auto].checked;
      assert_eq!(lines(), [format!("autoConn={on}")], "the four pushes, one line");
-@@ -3084,7 +3123,7 @@ fn kept_checks(
+@@ -3115,7 +3154,7 @@ fn kept_checks(
      assert_eq!(kept::writes(), written + 1, "ten steps, one write");
      assert!(!file.with_extension("conf.tmp").exists());
      tap(ui, "Escape")?;
@@ -937,7 +964,7 @@ index dc92a4fa..e7dd6bb7 100644
      Ok(())
  }
  
-@@ -3107,9 +3146,9 @@ fn touch_at(ui: &AppWindow, x: f32, y: f32) {
+@@ -3138,9 +3177,9 @@ fn touch_at(ui: &AppWindow, x: f32, y: f32) {
      settle(ui);
  }
  
@@ -949,7 +976,7 @@ index dc92a4fa..e7dd6bb7 100644
  /// scroll buttons work. From and back to Home.
  fn compact_checks(
      ui: &AppWindow,
-@@ -3118,20 +3157,19 @@ fn compact_checks(
+@@ -3149,20 +3188,19 @@ fn compact_checks(
  ) -> Result<(), Box<dyn std::error::Error>> {
      let f = ui.global::<Focus>();
      let s = ui.global::<SettingsState>();
@@ -974,7 +1001,7 @@ index dc92a4fa..e7dd6bb7 100644
          tap(ui, "Home")?;
          for _ in 0..i {
              tap(ui, "Right")?;
-@@ -3141,31 +3179,25 @@ fn compact_checks(
+@@ -3172,31 +3210,25 @@ fn compact_checks(
          capture(&format!("compact-tile-{i}"))?;
          tap(ui, "Escape")?;
          assert_eq!((ui.get_page(), f.get_main_index()), (Page::Home, 0), "Back from tile {i}");
@@ -1013,7 +1040,7 @@ index dc92a4fa..e7dd6bb7 100644
      tap(ui, "Escape")?;
      assert_eq!((ui.get_page(), s.get_title().as_str()), (Page::Settings, "Settings"));
      // A list longer than the page: down to its end and up again by touch, the
-@@ -3177,7 +3209,7 @@ fn compact_checks(
+@@ -3208,7 +3240,7 @@ fn compact_checks(
      down_enter(ui, 1 + car)?;
      let print = |v: Value| v["frame_fingerprint"].clone();
      let top = print(capture("compact-scroll-top")?);
@@ -1022,7 +1049,7 @@ index dc92a4fa..e7dd6bb7 100644
      touch_at(ui, up.0, up.1);
      assert_eq!(print(capture("compact-scroll-top")?), top, "nothing above the first row");
      touch_at(ui, down.0, down.1);
-@@ -3296,14 +3328,14 @@ fn calibration_checks(
+@@ -3327,14 +3359,14 @@ fn calibration_checks(
          settle(ui);
      };
      let open = || ui.global::<TouchCalibrationState>().get_active();
@@ -1041,7 +1068,7 @@ index dc92a4fa..e7dd6bb7 100644
      tap(ui, "Home")?;
  
      // A finger rests on a tile: the calibration, and no click on the tile.
-@@ -3360,7 +3392,7 @@ fn calibration_checks(
+@@ -3391,7 +3423,7 @@ fn calibration_checks(
      assert!(!open());
      assert_eq!(capture("touch-home")?["frame_fingerprint"], home);
      let lands = |touch: &mut touch::Touch| -> Result<(), String> {
@@ -1050,7 +1077,7 @@ index dc92a4fa..e7dd6bb7 100644
              press(touch, at, 320);
              assert_eq!(ui.get_page(), tile_page(tile));
              tap(ui, "Home")?;
-@@ -3373,7 +3405,7 @@ fn calibration_checks(
+@@ -3404,7 +3436,7 @@ fn calibration_checks(
      again.set_matrix(touch_panel::load().matrix());
      lands(&mut again)?;
  
@@ -1059,16 +1086,16 @@ index dc92a4fa..e7dd6bb7 100644
      let at_page = c.borrow().settings().find(&["system", touch_panel::ROUTE]).ok_or("no Touch page")?;
      let mut page = |name: &str| -> Result<(), Box<dyn std::error::Error>> {
          c.borrow_mut().open_page(ui, Page::Settings);
-@@ -3424,7 +3456,7 @@ fn profile_checks(
+@@ -3455,7 +3487,7 @@ fn profile_checks(
      let full = tree(Profile::FULL);
      let p2000 = tree(Profile { p2000: true, developer: false });
      let developer = tree(Profile { p2000: true, developer: true });
--    let sections = ["Phones", "CarPlay", "Car", "Audio", "System"];
-+    let sections = ["Connections", "Android Auto & Apple CarPlay", "Car", "Audio", "System"];
+-    let sections = ["Phones", "CarPlay", "Car", "Media", "Audio", "System"];
++    let sections = ["Connections", "Android Auto & Apple CarPlay", "Car", "Media", "Audio", "System"];
      assert_eq!(root_labels(&full), ["Devices", "General", "Car", "Audio", "Video", "Appearance", "System"]);
      assert!(full.find(&["general", "screenSettings"]).is_some());
      assert!(full.find(&["video", "clusterVideo"]).is_some());
-@@ -3461,8 +3493,8 @@ fn profile_checks(
+@@ -3492,8 +3524,8 @@ fn profile_checks(
      }
      let index_of = |label: &str| c.borrow().rows.iter().position(|r| r.label == label);
      for (label, name) in [
@@ -1079,7 +1106,7 @@ index dc92a4fa..e7dd6bb7 100644
          ("Car", "settings-car"),
          ("Audio", "settings-audio"),
          ("System", "settings-system"),
-@@ -3471,7 +3503,7 @@ fn profile_checks(
+@@ -3502,7 +3534,7 @@ fn profile_checks(
          assert_eq!(ui.global::<SettingsState>().get_title().as_str(), label);
          capture(name)?;
          // Visit read-only choice and level pages without activating any option.
@@ -1088,7 +1115,7 @@ index dc92a4fa..e7dd6bb7 100644
              let children: Vec<_> = c.borrow().rows.iter().enumerate()
                  .filter(|(_, row)| row.enabled && matches!(row.label.as_str(),
                      "Phone Appearance" | "Music volume" | "Navigation volume" |
-@@ -4015,7 +4047,7 @@ fn car_setting_checks(
+@@ -4046,7 +4078,7 @@ fn car_setting_checks(
      let shown: Vec<_> = labels.iter().map(|l| value_of(l).unwrap_or_default()).collect();
      assert_eq!(
          shown,
@@ -1097,7 +1124,7 @@ index dc92a4fa..e7dd6bb7 100644
          "the image's default file is shown"
      );
      assert!(!file.exists() && calls().is_empty(), "nothing written or sent before a change");
-@@ -4056,7 +4088,7 @@ fn car_setting_checks(
+@@ -4087,7 +4119,7 @@ fn car_setting_checks(
      tap(ui, "Enter")?;
      assert!(car_setting::wait_idle(Duration::from_secs(10)));
      c.borrow_mut().redraw_settings(ui);
@@ -1106,7 +1133,7 @@ index dc92a4fa..e7dd6bb7 100644
      let text = std::fs::read_to_string(&file)?;
      assert!(text.contains("0x84=3\n") && text.contains("0x8A=1\n") && text.ends_with("0x94=1\n"), "{text}");
      assert_eq!(calls().lines().count(), 4, "a second call");
-@@ -4134,7 +4166,7 @@ fn car_rows_checks(
+@@ -4165,7 +4197,7 @@ fn car_rows_checks(
          ["Automatic on reverse gear", "Reverse camera", "Reverse condition", "Front camera time out", "Dedicated right view", "Reverse Guidelines", "Reverse radar"]
      );
      let shown: Vec<_> = labels[1..].iter().map(|l| value_of(l).unwrap_or_default()).collect();
@@ -1115,7 +1142,7 @@ index dc92a4fa..e7dd6bb7 100644
      assert!(!file.exists() && calls().is_empty(), "nothing written or sent before a change");
      capture("car-setting")?;
      // The knob: one stop a row after Back, in order, the last one the end.
-@@ -4799,14 +4831,14 @@ fn check(
+@@ -4830,14 +4862,14 @@ fn check(
      if compact {
          assert_eq!(
              tiles,
@@ -1133,7 +1160,7 @@ index dc92a4fa..e7dd6bb7 100644
      assert_eq!(zone(), FocusZone::Main);
      dispatch(ui, "Right", true)?;
      assert_eq!(index(), 1, "Slint KeyPressed must move native focus");
-@@ -4827,7 +4859,7 @@ fn check(
+@@ -4858,7 +4890,7 @@ fn check(
      }
      assert_eq!(index(), 0);
      tap(ui, "Down")?;
@@ -1142,7 +1169,7 @@ index dc92a4fa..e7dd6bb7 100644
      tap(ui, "Up")?;
      assert_eq!(index(), 0);
      // Back on Home does nothing (no side menu).
-@@ -4860,7 +4892,7 @@ fn check(
+@@ -4891,7 +4923,7 @@ fn check(
      tap(ui, "Home")?;
      assert_eq!((ui.get_page(), index()), (Page::Home, 0));
      tap(ui, "Enter")?;
@@ -1151,7 +1178,7 @@ index dc92a4fa..e7dd6bb7 100644
      assert_eq!(ui.get_phone(), PhoneState::None);
      capture("projection-disconnected")?;
      // No phone: the back chevron is the one knob stop, and a push on it goes Home.
-@@ -5042,7 +5074,7 @@ fn phones_checks(
+@@ -5074,7 +5106,7 @@ fn phones_checks(
      let one = |n: u8| Action::ForgetDevice { id: format!("aa:00:00:00:00:0{n}") };
      tap(ui, "Home")?;
      ui.invoke_home_open(HomeTile::Settings);
@@ -1160,7 +1187,7 @@ index dc92a4fa..e7dd6bb7 100644
      let at = c.borrow().rows.iter().position(|r| r.label == list_title).ok_or("no Phones row")?;
      down_enter(ui, 1 + at)?;
      assert_eq!(title(), list_title);
-@@ -5056,7 +5088,7 @@ fn phones_checks(
+@@ -5088,7 +5120,7 @@ fn phones_checks(
      if ui.global::<Ui>().get_compact() {
          // The small panel: the bin on the second phone, and the last row, a
          // button from edge to edge; touched where they are drawn.
@@ -1169,7 +1196,7 @@ index dc92a4fa..e7dd6bb7 100644
              touch_at(ui, x, y);
              assert_eq!(ui.get_page(), Page::Interaction, "{message}");
              assert_eq!(ui.global::<InteractionState>().get_message().as_str(), message);
-@@ -5477,6 +5509,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+@@ -5509,6 +5541,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
      touch_panel::set_available(size.get_compact());
      if size.get_compact() {
          set_logos(&ui);
@@ -1192,7 +1219,7 @@ index dc92a4fa..e7dd6bb7 100644
          theme.set_background_override(slint::Color::from_rgb_u8(0x0e, 0x0e, 0x12));
          if theme.get_primary_override().alpha() == 0 {
              let red = slint::Color::from_rgb_u8(0xf0, 0x38, 0x32);
-@@ -5519,6 +5567,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+@@ -5551,6 +5599,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
      }
      let controller = Rc::new(RefCell::new(Controller::new()));
      trace::mark("Controller::new (settings schema)");
@@ -1202,7 +1229,7 @@ index dc92a4fa..e7dd6bb7 100644
      let weak = ui.as_weak();
      let c = controller.clone();
      ui.on_platform_key(move |text, down| {
-@@ -7397,7 +7448,7 @@ mod phones_tests {
+@@ -7458,7 +7509,7 @@ mod phones_tests {
      /// state `state` (as the `--core` loop feeds it).
      fn on_phones(ui: &AppWindow, c: &mut Controller, state: &Value) {
          c.open_page(ui, Page::Settings);
@@ -1282,7 +1309,7 @@ index cd0b88f4..772e280e 100644
      )?));
      let framebuffer = unit.borrow().dir.join("fb");
 diff --git a/native/crates/livi-ui/ui/app.slint b/native/crates/livi-ui/ui/app.slint
-index eb2e72bb..b2925cd2 100644
+index 762c2c3c..330ce12d 100644
 --- a/native/crates/livi-ui/ui/app.slint
 +++ b/native/crates/livi-ui/ui/app.slint
 @@ -6,7 +6,7 @@ import "fonts/Roboto-300.ttf";
@@ -1294,19 +1321,19 @@ index eb2e72bb..b2925cd2 100644
  import { Amber } from "amber.slint";
  import { Focus, FocusZone } from "focus.slint";
  import { Page, PhoneState, TabData } from "nav.slint";
-@@ -25,9 +25,9 @@ import { ReverseView, ReverseState, ReversePath, ReverseShape } from "reverse.sl
- import { SetupPage, SetupState, SetupStep, SetupRow } from "setup.slint";
+@@ -26,9 +26,9 @@ import { SetupPage, SetupState, SetupStep, SetupRow } from "setup.slint";
+ import { MediaMenu, MediaMenuExtras, MediaMenuIcon, MediaMenuPage, MediaMenuRow, MediaMenuView } from "openp2000_media.slint";
  import { CompactHome } from "home_compact.slint";
  import { CompactSetupPage } from "setup_compact.slint";
 -import { SideBar } from "side_bar.slint";
 +import { Links, TopBar } from "top_bar.slint";
  
--export { Art, HomeTile, Theme, Ui, Focus, FocusZone, Page, PhoneState, TabData, TouchPhase, SettingsState, ScreenKind, RowData, RowKind, PickData, KnobData, WheelData, MediaSource, MediaText, Press, DabState, StationData, SourceData, Band, DashState, GaugeData, CapData, TrailData, LabelData, LaneData, LaneArrowData, LampData, OverlayState, MaskData, ViewArea, TouchCalibrationState, Keyboard, KeyboardMode, KeyKind, KeyData, KeyRow, InteractionState, InteractionChoice, ReverseState, ReversePath, ReverseShape, SetupState, SetupStep, SetupRow }
-+export { Art, Icons, Links, HomeTile, Theme, Ui, Focus, FocusZone, Page, PhoneState, TabData, TouchPhase, SettingsState, ScreenKind, RowData, RowKind, PickData, KnobData, WheelData, MediaSource, MediaText, Press, DabState, StationData, SourceData, Band, DashState, GaugeData, CapData, TrailData, LabelData, LaneData, LaneArrowData, LampData, OverlayState, MaskData, ViewArea, TouchCalibrationState, Keyboard, KeyboardMode, KeyKind, KeyData, KeyRow, InteractionState, InteractionChoice, ReverseState, ReversePath, ReverseShape, SetupState, SetupStep, SetupRow }
+-export { Art, HomeTile, Theme, Ui, Focus, FocusZone, Page, PhoneState, TabData, TouchPhase, SettingsState, ScreenKind, RowData, RowKind, PickData, KnobData, WheelData, MediaSource, MediaText, Press, DabState, StationData, SourceData, Band, DashState, GaugeData, CapData, TrailData, LabelData, LaneData, LaneArrowData, LampData, OverlayState, MaskData, ViewArea, TouchCalibrationState, Keyboard, KeyboardMode, KeyKind, KeyData, KeyRow, InteractionState, InteractionChoice, ReverseState, ReversePath, ReverseShape, SetupState, SetupStep, SetupRow, MediaMenu, MediaMenuExtras, MediaMenuIcon, MediaMenuRow, MediaMenuView }
++export { Art, Icons, Links, HomeTile, Theme, Ui, Focus, FocusZone, Page, PhoneState, TabData, TouchPhase, SettingsState, ScreenKind, RowData, RowKind, PickData, KnobData, WheelData, MediaSource, MediaText, Press, DabState, StationData, SourceData, Band, DashState, GaugeData, CapData, TrailData, LabelData, LaneData, LaneArrowData, LampData, OverlayState, MaskData, ViewArea, TouchCalibrationState, Keyboard, KeyboardMode, KeyKind, KeyData, KeyRow, InteractionState, InteractionChoice, ReverseState, ReversePath, ReverseShape, SetupState, SetupStep, SetupRow, MediaMenu, MediaMenuExtras, MediaMenuIcon, MediaMenuRow, MediaMenuView }
  
  export component AppWindow inherits Window {
      in property <string> product-name: "OpenP2000";
-@@ -50,8 +50,7 @@ export component AppWindow inherits Window {
+@@ -51,8 +51,7 @@ export component AppWindow inherits Window {
      in-out property <Page> page: Page.home;
      // The home tiles in screen order; the knob's focus index is a position here.
      in property <[HomeTile]> home-tiles: Ui.compact ? [
@@ -1316,7 +1343,7 @@ index eb2e72bb..b2925cd2 100644
      ] : [HomeTile.carplay, HomeTile.media, HomeTile.settings];
      // The tile that opened the projection page (Ui.compact names the page after it).
      in property <bool> projection-android: false;
-@@ -154,7 +153,7 @@ export component AppWindow inherits Window {
+@@ -152,7 +151,7 @@ export component AppWindow inherits Window {
      }
  
      title: root.product-name;
@@ -1325,7 +1352,7 @@ index eb2e72bb..b2925cd2 100644
      default-font-weight: 500;
      preferred-width: 1600px;
      preferred-height: 600px;
-@@ -199,14 +198,6 @@ export component AppWindow inherits Window {
+@@ -197,14 +196,6 @@ export component AppWindow inherits Window {
      }
  
      property <length> chrome-height: root.nav-hidden || Ui.compact ? 0px : 62px * Ui.nbt-scale;
@@ -1340,7 +1367,7 @@ index eb2e72bb..b2925cd2 100644
      if !root.nav-hidden && !root.reversing && !Ui.compact: Rectangle {
          y: 0px;
          height: root.chrome-height;
-@@ -259,7 +250,7 @@ export component AppWindow inherits Window {
+@@ -257,7 +248,7 @@ export component AppWindow inherits Window {
      HorizontalLayout {
          x: 0px;
          y: root.chrome-height;
@@ -1349,8 +1376,8 @@ index eb2e72bb..b2925cd2 100644
          height: root.height - root.chrome-height;
          page-area := Rectangle {
              horizontal-stretch: 1;
-@@ -391,9 +382,7 @@ export component AppWindow inherits Window {
-                 usb => { root.media-usb(); }
+@@ -393,9 +384,7 @@ export component AppWindow inherits Window {
+                 back => { root.media-back(); }
              }
              if root.page == Page.settings: SettingsView {
 -                // Under the side column too: it puts its scroll buttons there.
@@ -1360,7 +1387,7 @@ index eb2e72bb..b2925cd2 100644
                  height: parent.height;
              }
              if root.page == Page.interaction: InteractionPage {
-@@ -411,14 +400,13 @@ export component AppWindow inherits Window {
+@@ -413,14 +402,13 @@ export component AppWindow inherits Window {
          }
      }
  
@@ -1380,7 +1407,7 @@ index eb2e72bb..b2925cd2 100644
          home => {
              root.page = Page.home;
              root.page-chosen(Page.home);
-@@ -483,7 +471,7 @@ export component SecondaryWindow inherits Window {
+@@ -485,7 +473,7 @@ export component SecondaryWindow inherits Window {
      in property <string> window-title;
      title: root.window-title;
      in property <string> empty-label: "No content on this screen";
@@ -1604,7 +1631,7 @@ index 47c591c2..0fd82f96 100644
                          x: 0;
                          width: parent.width * InteractionState.progress;
 diff --git a/native/crates/livi-ui/ui/media.slint b/native/crates/livi-ui/ui/media.slint
-index a1e20534..8dca3ee4 100644
+index 08884713..95ca1053 100644
 --- a/native/crates/livi-ui/ui/media.slint
 +++ b/native/crates/livi-ui/ui/media.slint
 @@ -2,7 +2,9 @@
@@ -1716,7 +1743,7 @@ index a1e20534..8dca3ee4 100644
              height: 26px;
              focused: root.can-seek && Focus.main(root.off + 3);
              progress: root.progress;
-@@ -563,13 +573,20 @@ export component MediaPage inherits Rectangle {
+@@ -558,13 +568,20 @@ export component MediaPage inherits Rectangle {
          spectrum-changed(on) => { root.spectrum-changed(on); }
      }
      property <bool> phone-heading: root.can-back && !DabState.can-pick && DabState.view == MediaSource.phone;
@@ -1739,43 +1766,6 @@ index a1e20534..8dca3ee4 100644
              width: Metrics.icon-px;
              height: self.width;
              source: @image-url("icons/ArrowBackIosOutlined.svg");
-@@ -586,22 +603,27 @@ export component MediaPage inherits Rectangle {
-     }
-     if root.phone-heading && !DabState.picking && root.usb-label != "": Rectangle {
-         property <bool> focused: Focus.main(4);
--        x: root.width - self.width - 8px;
--        y: Metrics.pad-top + (Metrics.header-h - self.height) / 2;
--        width: usb-text.preferred-width + 28px;
--        height: Ui.compact ? 32px : 48px * Ui.nbt-scale;
--        border-radius: self.height / 2;
--        border-width: 2px;
-+        x: root.width - self.width - (Ui.compact ? Ui.top-right : 8px);
-+        y: Ui.compact ? (Ui.top-row - self.height) / 2 : Metrics.pad-top + (Metrics.header-h - self.height) / 2;
-+        width: usb-text.preferred-width + (Ui.compact ? 20px : 28px);
-+        height: Ui.compact ? 28px : 48px * Ui.nbt-scale;
-+        border-radius: Ui.compact ? 0px : self.height / 2;
-+        border-width: Ui.compact ? 0px : 2px;
-         border-color: self.focused ? Theme.primary : Theme.divider;
--        background: root.usb-on ? Theme.primary.with-alpha(0.35) : Theme.text.with-alpha(0.10);
-+        background: Ui.compact ? transparent : root.usb-on ? Theme.primary.with-alpha(0.35) : Theme.text.with-alpha(0.10);
-+        if Ui.compact: TileFace {
-+            lit: root.usb-on;
-+            pressed: usb-touch.pressed;
-+            outlined: parent.focused;
-+        }
-         usb-text := Text {
-             text: root.usb-label;
-             color: Theme.text;
--            font-size: Ui.compact ? 17px : 26px * Ui.nbt-scale;
-+            font-size: Ui.compact ? 14px : 26px * Ui.nbt-scale;
-             horizontal-alignment: center;
-             vertical-alignment: center;
-         }
--        TouchArea { clicked => { root.usb(); } }
-+        usb-touch := TouchArea { clicked => { root.usb(); } }
-     }
-     header := SourceHeader {
-         visible: !DabState.picking && !root.phone-heading;
 diff --git a/native/crates/livi-ui/ui/media_parts.slint b/native/crates/livi-ui/ui/media_parts.slint
 index 9c1b0e13..9bd3d29a 100644
 --- a/native/crates/livi-ui/ui/media_parts.slint

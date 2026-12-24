@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Thomas Hack <mail.thomas.hack+github@gmail.com>
 Date: Wed, 23 Dec 2026 19:03:06 +0100
-Subject: [PATCH 525/526] The UI is told which phone's Bluetooth link is up
+Subject: [PATCH 525/531] The UI is told which phone's Bluetooth link is up
 
 DeviceView gets the field bluetooth: the phone's hands-free link is up. The PCM 3.0's Home
 page shows a symbol for it. Left out of the JSON while it is false.
@@ -15,10 +15,10 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  2 files changed, 6 insertions(+), 1 deletion(-)
 
 diff --git a/native/crates/livi-core-proto/src/state.rs b/native/crates/livi-core-proto/src/state.rs
-index aa569971..f00db85d 100644
+index 18338143..f4f32c7e 100644
 --- a/native/crates/livi-core-proto/src/state.rs
 +++ b/native/crates/livi-core-proto/src/state.rs
-@@ -382,6 +382,9 @@ pub struct DeviceView {
+@@ -407,6 +407,9 @@ pub struct DeviceView {
      #[serde(default, skip_serializing_if = "Option::is_none")]
      pub last_transport: Option<String>,
      pub status: DeviceStatus,

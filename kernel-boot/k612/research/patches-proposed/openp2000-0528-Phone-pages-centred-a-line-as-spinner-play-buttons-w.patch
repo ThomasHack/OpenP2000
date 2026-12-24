@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Thomas Hack <mail.thomas.hack+github@gmail.com>
 Date: Wed, 23 Dec 2026 20:08:17 +0100
-Subject: [PATCH] Phone pages centred, a line as spinner, play buttons with the
- red line
+Subject: [PATCH 528/531] Phone pages centred, a line as spinner, play buttons
+ with the red line
 
 The small panel, after the owner has seen every page:
 - CarPlay, Android Auto and Connections without a phone: icon, title and
@@ -340,7 +340,7 @@ index 105b1711..80231b88 100644
  
      #[test]
 diff --git a/native/crates/livi-ui/examples/openp2000_simulator.md b/native/crates/livi-ui/examples/openp2000_simulator.md
-index 831406b6..0235bd13 100644
+index 40de2c21..46c8cdd6 100644
 --- a/native/crates/livi-ui/examples/openp2000_simulator.md
 +++ b/native/crates/livi-ui/examples/openp2000_simulator.md
 @@ -101,7 +101,8 @@ It opens at 400x240 (PCM 3.0), drawn twice as large; `--width`, `--height` and
@@ -354,10 +354,10 @@ index 831406b6..0235bd13 100644
  `--mcu DIR`, with a checkout of OpenP2000, puts its simulated MCU
  (`kernel-boot/k612/tools/p2000-mcu-sim.py`) and the real MCU listener between
 diff --git a/native/crates/livi-ui/examples/openp2000_simulator.rs b/native/crates/livi-ui/examples/openp2000_simulator.rs
-index 92330c3b..70122003 100644
+index 0d76a5c9..9c82f8e4 100644
 --- a/native/crates/livi-ui/examples/openp2000_simulator.rs
 +++ b/native/crates/livi-ui/examples/openp2000_simulator.rs
-@@ -447,6 +447,9 @@ mod frame_log {
+@@ -455,6 +455,9 @@ mod frame_log {
      }
  }
  
@@ -367,7 +367,7 @@ index 92330c3b..70122003 100644
  /// Where a helper thread wakes the `--core` loop (`Msg::Redraw`).
  static WAKE: std::sync::Mutex<Option<std::sync::mpsc::Sender<core_link::Msg>>> =
      std::sync::Mutex::new(None);
-@@ -961,6 +964,10 @@ impl Controller {
+@@ -970,6 +973,10 @@ impl Controller {
              return None;
          }
          let mut state = Self::stand_alone_state();
@@ -378,7 +378,7 @@ index 92330c3b..70122003 100644
          merge(&mut state, json!({
              "devices": [
                  {"id":"aa:00:00:00:00:01","name":"Demo phone","protocol":"androidauto","status":"active","session":1,"bluetooth":true},
-@@ -6239,6 +6246,26 @@ fn run_with_core(
+@@ -6284,6 +6291,26 @@ fn run_with_core(
                      night.heard(on);
                      continue;
                  }

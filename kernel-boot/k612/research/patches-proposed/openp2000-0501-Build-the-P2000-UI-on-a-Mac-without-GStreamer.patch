@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Thomas Hack <mail.thomas.hack+github@gmail.com>
 Date: Mon, 21 Dec 2026 16:12:20 +0100
-Subject: [PATCH 501/523] Build the P2000 UI on a Mac without GStreamer
+Subject: [PATCH 501/531] Build the P2000 UI on a Mac without GStreamer
 
 livi-video-view needs GStreamer and was a plain macOS dependency of
 livi-ui, so the software-rendered P2000 UI could not be built there without
@@ -14,7 +14,7 @@ Signed-off-by: Thomas Hack <mail.thomas.hack+github@gmail.com>
  1 file changed, 4 insertions(+), 1 deletion(-)
 
 diff --git a/native/crates/livi-ui/Cargo.toml b/native/crates/livi-ui/Cargo.toml
-index ab0e813d..5a2221f4 100644
+index d54bfc0d..09b3eea7 100644
 --- a/native/crates/livi-ui/Cargo.toml
 +++ b/native/crates/livi-ui/Cargo.toml
 @@ -17,6 +17,7 @@ default = ["desktop"]
@@ -25,7 +25,7 @@ index ab0e813d..5a2221f4 100644
    "slint/backend-winit",
    "slint/backend-winit-wayland",
    "slint/renderer-femtovg",
-@@ -63,7 +64,9 @@ slint = { workspace = true, features = ["backend-android-activity-06"] }
+@@ -64,7 +65,9 @@ slint = { workspace = true, features = ["backend-android-activity-06"] }
  i-slint-backend-android-activity = { version = "=1.19.1", default-features = false, features = ["aa-06"] }
  
  [target.'cfg(target_os = "macos")'.dependencies]

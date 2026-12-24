@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Thomas Hack <mail.thomas.hack+github@gmail.com>
 Date: Wed, 23 Dec 2026 13:46:14 +0100
-Subject: [PATCH 521/523] Android Auto's sound goes through pulsesink
+Subject: [PATCH 521/531] Android Auto's sound goes through pulsesink
 
 Android Auto opens three plain PCM outputs at once and leaves them silent between sounds. As
 pipewiresink streams they stopped the whole PipeWire graph: no music, no prompts. Files and
@@ -17,10 +17,10 @@ Signed-off-by: Thomas Hack <mail.thomas.hack+github@gmail.com>
  1 file changed, 16 insertions(+), 2 deletions(-)
 
 diff --git a/native/crates/livi-audio/src/player.rs b/native/crates/livi-audio/src/player.rs
-index a69030ba..25a949e8 100644
+index fb6d8c0d..6724788a 100644
 --- a/native/crates/livi-audio/src/player.rs
 +++ b/native/crates/livi-audio/src/player.rs
-@@ -250,8 +250,15 @@ fn pipewire_chain(cfg: &Config, extra: &str, realtime_args: &str) -> String {
+@@ -260,8 +260,15 @@ fn pipewire_chain(cfg: &Config, extra: &str, realtime_args: &str) -> String {
      .join(" ")
  }
  
@@ -37,7 +37,7 @@ index a69030ba..25a949e8 100644
      // OpenP2000: `pipewiresink` (LIVI_AUDIO_SINK) is not an audio base sink: it has no
      // buffer-time or latency-time, the stream's own latency is the graph's. Extra properties
      // for it come from `LIVI_AUDIO_PW_SINK_ARGS`.
-@@ -1008,7 +1015,7 @@ impl Player {
+@@ -1023,7 +1030,7 @@ impl Player {
          };
  
          if let Some(device) = cfg.device.as_deref().filter(|d| !d.is_empty()) {
@@ -46,7 +46,7 @@ index a69030ba..25a949e8 100644
              let sink = pipeline.by_name(SINK_NAME)?;
              let default = sink.property_value(device_property);
              sink.set_property(device_property, device);
-@@ -1774,6 +1781,13 @@ mod tests {
+@@ -1817,6 +1824,13 @@ mod tests {
          assert!(!speech.contains("avdec_aac"), "{speech}");
      }
  

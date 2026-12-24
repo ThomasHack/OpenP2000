@@ -32,6 +32,7 @@ for e in appsrc appsink fdsink fdsrc filesink filesrc queue queue2 capsfilter te
 	pulsesink pulsesrc alsasink alsasrc pipewiresrc pipewiresink opusdec opusenc opusparse \
 	rtpopusdepay rtpopuspay rtpmp4gdepay rtpjitterbuffer aacparse faad \
 	playbin3 playbin decodebin3 uridecodebin3 souphttpsrc hlsdemux2 qtdemux tsdemux id3demux \
+	oggdemux vorbisdec wavparse aiffparse matroskademux avidemux apedemux flacparse mpegaudioparse \
 	waylandsink kmssink autoaudiosink; do
 	if nand_out "$e"; then
 		gst-inspect-1.0 "$e" >/dev/null 2>&1 && bad "element $e in the NAND root (trim-nand.list leaves it out)" || ok "element $e left out of the NAND root"
@@ -49,23 +50,27 @@ if gst-inspect-1.0 | grep -i -E '265|hevc'; then
 else
 	ok "no 265/hevc element at all"
 fi
-# the audio decoders of the optional slim FFmpeg (ffmpeg-slim/) are allowed
-gst-inspect-1.0 | grep -v '^typefindfunctions:' | grep -i -E 'avdec|libde265|openh264|x265|nvh26|vah26' | grep -v -E '^libav: +avdec_(aac|aac_fixed|mp3float|alac):' \
+# the slim FFmpeg's (ffmpeg-slim/) audio decoders are allowed
+gst-inspect-1.0 | grep -v '^typefindfunctions:' | grep -i -E 'avdec|libde265|openh264|x265|nvh26|vah26' | grep -v -E '^libav: +avdec_(aac|aac_fixed|alac|flac|mp3float):' \
 	&& bad "software or other video decoder present" || ok "no avdec(video)/de265/openh264/x265/nv/va"
+# whatever its name: an element that says it is a video decoder may only be jpegdec or the hardware's (v4l2...)
+vdec=
+for e in $(gst-inspect-1.0 | sed -n 's/^[a-z0-9]*:  *\([A-Za-z0-9_]*dec[A-Za-z0-9_]*\): .*/\1/p'); do
+	case $e in jpegdec | v4l2*) continue ;; esac
+	gst-inspect-1.0 "$e" 2>/dev/null | grep -q -E '^ +Klass +.*Decoder.*Video|^ +Klass +.*Video.*Decoder' && vdec="$vdec $e"
+done
+[ -z "$vdec" ] && ok "no software video decoder of any kind (H.264, VP9, MPEG-4, ...)" || bad "software video decoder:$vdec"
 
 echo "== slim FFmpeg audio decoders (optional, ffmpeg-slim/)"
 if [ -e /usr/lib/*-linux-gnu*/gstreamer-1.0/libgstlibav.so ]; then
 	gst-inspect-1.0 avdec_aac >/dev/null 2>&1 && ok "element avdec_aac" || bad "element avdec_aac missing (libgstlibav.so present but the plugin does not load)"
 	gst-inspect-1.0 avdec_aac_fixed >/dev/null 2>&1 && ok "element avdec_aac_fixed" || bad "element avdec_aac_fixed missing"
-	# music files on a USB stick; also fails when the image's GStreamer registry does not list them
-	for d in mp3float alac; do
-		gst-inspect-1.0 avdec_$d >/dev/null 2>&1 && ok "element avdec_$d" || bad "element avdec_$d missing"
-	done
+	for e in avdec_alac avdec_flac avdec_mp3float; do gst-inspect-1.0 $e >/dev/null 2>&1 && ok "element $e" || bad "element $e missing"; done
 	# only these audio decoders may register, plus the two libavfilter-based video elements gst-libav always registers
 	# (avdeinterlace, avvideocompare: harmless, unused; no codec, demuxer or muxer)
-	extra=$(gst-inspect-1.0 libav 2>/dev/null | sed -n 's/^  \([a-z0-9_]*\): .*/\1/p' | grep -v -E '^(avdec_aac|avdec_aac_fixed|avdec_mp3float|avdec_alac|avdeinterlace|avvideocompare)$' || true)
-	[ -z "$extra" ] && ok "libav plugin registers only the AAC, MP3 and ALAC decoders (and avdeinterlace/avvideocompare)" || bad "libav plugin registers more: $(echo $extra)"
-	# the libav* libraries must be the slim ones: no codec but AAC, MP3 and ALAC may be compiled in
+	extra=$(gst-inspect-1.0 libav 2>/dev/null | sed -n 's/^  \([a-z0-9_]*\): .*/\1/p' | grep -v -E '^(avdec_aac|avdec_aac_fixed|avdec_alac|avdec_flac|avdec_mp3float|avdeinterlace|avvideocompare)$' || true)
+	[ -z "$extra" ] && ok "libav plugin registers only the five audio decoders (and avdeinterlace/avvideocompare)" || bad "libav plugin registers more: $(echo $extra)"
+	# the libav* libraries must be the slim ones: no codec but those may be compiled in
 	ls -l /usr/lib/*-linux-gnu*/libav*.so.* | sed 's/^/      /'
 	n=$(cat /usr/lib/*-linux-gnu*/libavcodec.so.*.*.* | wc -c)
 	[ "$n" -lt 2000000 ] && ok "libavcodec is slim ($n bytes)" || bad "libavcodec is $n bytes: not the slim build"
@@ -87,14 +92,36 @@ if [ -e /usr/lib/*-linux-gnu*/gstreamer-1.0/libgstlibav.so ]; then
 	else
 		bad "sample $SMP missing"
 	fi
-	# whole files, found and decoded as LIVI's file player does it (decodebin3): 84 silent MP3 frames = 387072 bytes
-	# without the decoder's delay, 0.5 s of a tone in ALAC = 96000 bytes
-	for x in mp3-sample.mp3:370000 alac-sample.m4a:95000; do
-		n=$(timeout 60 gst-launch-1.0 -q filesrc location=/chk/ffmpeg-slim/${x%:*} ! decodebin3 ! audioconvert ! audio/x-raw,format=S16LE,channels=2 ! fdsink fd=1 2>/dev/null | wc -c)
-		[ "$n" -ge "${x#*:}" ] && ok "${x%:*} decodes through decodebin3 ($n bytes)" || bad "${x%:*}: only $n bytes through decodebin3"
+else
+	echo "(libgstlibav.so not in this image: AAC_FFMPEG was off; faad stays the only AAC decoder; no MP3, FLAC or ALAC)"
+fi
+
+echo "== music and video files (media-samples/, played as LIVI plays them: playbin3)"
+# media FILE SECONDS TITLE [COVER]: all of the file's sound comes out (S16LE 48 kHz stereo is 192000 B/s),
+# the title is read as UTF-8, the cover picture is found
+MS=/chk/media-samples
+media() {
+	n=$(timeout 120 gst-launch-1.0 -q playbin3 uri=file://$MS/$1 flags=0x2 audio-sink="audioconvert ! audioresample ! audio/x-raw,format=S16LE,rate=48000,channels=2 ! filesink location=/tmp/m.pcm" >/tmp/m.log 2>&1; wc -c < /tmp/m.pcm 2>/dev/null || echo 0)
+	loud=$(tail -c 96000 /tmp/m.pcm 2>/dev/null | od -An -v -t u2 | tr -s ' ' '\n' | sort -u | wc -l)
+	rm -f /tmp/m.pcm
+	[ "$n" -gt $(($2 * 192000 - 40000)) ] && [ "$n" -lt $(($2 * 192000 + 40000)) ] && [ "$loud" -gt 100 ] &&
+		ok "$1: $n bytes of sound" || bad "$1: $n bytes of sound ($loud values) for $2 s: $(tail -n 2 /tmp/m.log | tr '\n' ' ')"
+	[ -n "${3:-}" ] || return 0
+	CHARSET=UTF-8 LC_ALL=C.UTF-8 timeout 120 gst-launch-1.0 -t playbin3 uri=file://$MS/$1 flags=0x2 audio-sink=fakesink >/tmp/m.log 2>&1
+	grep -q "title: $3\$" /tmp/m.log && ok "$1: title $3" || bad "$1: title: $(grep -i title /tmp/m.log | head -n 1)"
+	[ -z "${4:-}" ] || { grep -q -E '^ *(image|preview image): ' /tmp/m.log && ok "$1: cover picture" || bad "$1: no cover picture"; }
+}
+if [ -d "$MS" ] && [ -e /usr/lib/*-linux-gnu*/gstreamer-1.0/libgstlibav.so ]; then
+	media s.mp3 2 Tön cover; media s.flac 2 Tön cover; media s-aac.m4a 2 Tön cover; media s-alac.m4a 2 Tön cover
+	media s.ogg 2 Tön; media s.opus 2 Tön; media s.wav 2; media s.aiff 2
+	for f in v.mp4 v.mov v.mkv v.avi v.webm; do media $f 2; done
+	# the picture up to the hardware decoder's door: H.264 in the form v4l2slh264dec takes
+	for f in v.mp4:qtdemux v.mov:qtdemux v.mkv:matroskademux v.avi:avidemux; do
+		n=$(timeout 60 gst-launch-1.0 -q filesrc location=$MS/${f%:*} ! ${f#*:} ! h264parse ! video/x-h264,stream-format=byte-stream,alignment=au ! fdsink fd=1 2>/dev/null | wc -c)
+		[ "$n" -gt 2000 ] && ok "${f%:*}: H.264 picture data through h264parse ($n bytes)" || bad "${f%:*}: $n bytes of H.264"
 	done
 else
-	echo "(libgstlibav.so not in this image: AAC_FFMPEG was off; faad stays the only AAC decoder)"
+	bad "media samples or the slim FFmpeg missing: music files not checked"
 fi
 
 echo "== pipelines"
@@ -269,7 +296,7 @@ for b in livi-core openp2000-keys; do pgrep -x $b > /dev/null && ok "$b running 
 sleep 1
 for v in HOME=/root XDG_RUNTIME_DIR=/run/user/0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/0/bus LIVI_HELPER_BIN=/tmp/fakeapp/livi-helperd \
 	LIVI_GST_HOST_BIN=/tmp/fakeapp/livi-gst-host LIVI_NO_COMPOSITOR=1 LIVI_NO_UI=1 LIVI_GST_SINK=arkfb LIVI_ARKFB_DEVICE=/dev/fb4 \
-	LIVI_AA_WIRELESS=0 LIVI_CP_WIRED=1 LIVI_AA_USB=0 GST_DEBUG=2 LIVI_AUDIO_REALTIME_SINK_ARGS=buffer-time=200000; do
+	LIVI_CP_WIRED=1 LIVI_AA_USB=1 LIVI_BT_EXTERNAL=1 GST_DEBUG=2 LIVI_AUDIO_REALTIME_SINK_ARGS=buffer-time=200000; do
 	grep -qx "$v" /tmp/fake-livi-core.env && ok "core environment $v" || bad "core environment lacks $v"
 done
 grep -q 'ignoring a line' /tmp/cp-start.out && ok "env file: malformed line ignored" || bad "env file: malformed line not reported"
@@ -345,19 +372,19 @@ echo "-- LIVI's helper finds bluetoothd already set up (no restart, research/aut
 # then sleeps 5 s unless this drop-in has exactly this content and main.conf's [General]
 # Class line is exactly "Class = 0x200418"; in the chroot the restart does nothing.
 D=/etc/systemd/system/bluetooth.service.d/livi-no-sap.conf
-[ "$(cat $D 2>/dev/null)" = "$(printf '[Service]\nExecStart=\nExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=midi')" ] && [ "$(tail -c 1 $D | od -An -c | tr -d ' ')" = '\n' ] &&
-	[ -x /usr/libexec/bluetooth/bluetoothd ] && ok "bluetooth.service.d/livi-no-sap.conf as the helper writes it (wireless CarPlay only)" || bad "livi-no-sap.conf content"
+[ "$(cat $D 2>/dev/null)" = "$(printf '[Service]\nExecStart=\nExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=sap,midi')" ] && [ "$(tail -c 1 $D | od -An -c | tr -d ' ')" = '\n' ] &&
+	[ -x /usr/libexec/bluetooth/bluetoothd ] && ok "bluetooth.service.d/livi-no-sap.conf as the helper writes it (wireless CarPlay and Android Auto)" || bad "livi-no-sap.conf content"
 ls /etc/systemd/system/bluetooth.service.d | grep -v '^livi-no-sap.conf$' | grep -q '^livi-' && bad "other livi-* drop-ins (the helper deletes them and restarts)" || ok "no other livi-* drop-in"
 [ "$(sed -n '/^\[General\]/,/^\[/p' /etc/bluetooth/main.conf | sed 's/^#*//' | sed 's/^[[:space:]]*//' | grep -c '^Class.*=')" = 1 ] &&
 	grep -qx 'Class = 0x200418' /etc/bluetooth/main.conf && ok "main.conf: one Class line, exactly 'Class = 0x200418'" || bad "main.conf Class line"
 echo "-- carplay-config.sh: the input type (outer script, run here with test hooks)"
 CC=/chk/outer/carplay-config.sh
 printf 'ssid=x\nwpa_passphrase=dummy-not-real\n' > /tmp/fake-hostapd.conf
-HOSTAPD_CONFS=/tmp/fake-hostapd.conf OUT=/tmp/cfgtest/config.json CP_HAND=rhd CP_INPUT=touch sh $CC > /dev/null 2>&1 &&
-	grep -q '"carPlayPrimaryInput": "touch",' /tmp/cfgtest/config.json && grep -q '"hand": 1,' /tmp/cfgtest/config.json &&
-	ok "CP_INPUT=touch -> carPlayPrimaryInput touch, CP_HAND=rhd -> hand 1" || bad "carplay-config CP_INPUT"
-HOSTAPD_CONFS=/tmp/fake-hostapd.conf OUT=/tmp/cfgtest/config.json sh $CC > /dev/null 2>&1 && grep -q '"carPlayPrimaryInput": "knob",' /tmp/cfgtest/config.json &&
-	ok "default input knob" || bad "carplay-config default input"
+HOSTAPD_CONFS=/tmp/fake-hostapd.conf OUT=/tmp/cfgtest/config.json CP_HAND=rhd CP_INPUT=knob sh $CC > /dev/null 2>&1 &&
+	grep -q '"carPlayPrimaryInput": "knob",' /tmp/cfgtest/config.json && grep -q '"hand": 1,' /tmp/cfgtest/config.json &&
+	ok "CP_INPUT=knob -> carPlayPrimaryInput knob, CP_HAND=rhd -> hand 1" || bad "carplay-config CP_INPUT"
+HOSTAPD_CONFS=/tmp/fake-hostapd.conf OUT=/tmp/cfgtest/config.json sh $CC > /dev/null 2>&1 && grep -q '"carPlayPrimaryInput": "touch",' /tmp/cfgtest/config.json &&
+	ok "default input touch" || bad "carplay-config default input"
 HOSTAPD_CONFS=/tmp/fake-hostapd.conf OUT=/tmp/cfgtest/bad.json CP_INPUT=mouse sh $CC > /dev/null 2>&1; [ $? = 2 ] && [ ! -e /tmp/cfgtest/bad.json ] &&
 	ok "CP_INPUT=mouse refused (exit 2, nothing written)" || bad "carplay-config accepted CP_INPUT=mouse"
 printf 'ssid=x\nhw_mode=a\nchannel=44\nieee80211n=1\nht_capab=[HT40+][SHORT-GI-40]\ncountry_code=AU\nwpa_passphrase=dummy-not-real\n' > /tmp/fake-hostapd.conf

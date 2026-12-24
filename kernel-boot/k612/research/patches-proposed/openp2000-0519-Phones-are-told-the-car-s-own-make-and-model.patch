@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Thomas Hack <mail.thomas.hack+github@gmail.com>
 Date: Wed, 23 Dec 2026 13:03:24 +0100
-Subject: [PATCH 519/523] Phones are told the car's own make and model
+Subject: [PATCH 519/531] Phones are told the car's own make and model
 
 LIVI_CAR_MAKE and LIVI_CAR_MODEL replace "LIVI" and "Universal" as the
 vehicle's make and model in Android Auto's service discovery, in CarPlay's

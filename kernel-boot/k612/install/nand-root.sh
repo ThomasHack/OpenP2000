@@ -101,7 +101,8 @@ NAND_STATE_ENABLE=etc/openp2000/state-flash.enable
 # cp/pairings.json (the paired phones' public keys) and cp/accessory-id, all
 # written by rename (livi-cp identity.rs/pairings.rs), so that a known phone
 # does pair-verify instead of a full pair-setup at every start,
-# research/carplay-startup.md). Their directories are made 0700 here and in
+# research/carplay-startup.md; cp/airplay-pairings.json, the same for AirPlay senders,
+# written 0600 the same way). Their directories are made 0700 here and in
 # the flash state; never logged, never in the diagnostic dump. NOT LIVI's config.json nor its backup
 # (~/.local/share/LIVI): they hold the access point passphrase and are
 # written at every start from p2000-openmmi.conf and the carry; the eight
@@ -127,8 +128,16 @@ NAND_STATE_ENABLE=etc/openp2000/state-flash.enable
 # carry, SSH material or anything from userdata: state_path_ok refuses such
 # names here too.
 NAND_STATE_BIND="var/lib/bluetooth var/lib/lockdown root/.local/state/wireplumber"
-NAND_STATE_COPY="root/.config/LIVI/devices.json var/lib/openp2000/car-settings.conf var/lib/openp2000/call-audio.conf root/.config/LIVI/cp/identity.json root/.config/LIVI/cp/pairings.json root/.config/LIVI/cp/accessory-id var/lib/openp2000/dsp-eq.conf var/lib/openp2000/dsp-eq.conf.sent var/lib/openp2000/webui.conf var/lib/openp2000/ui-settings.conf var/lib/openp2000/wifi-country.conf var/lib/openp2000/setup.conf var/lib/openp2000/carplay-label.conf var/lib/openp2000/carplay-icon-120.png var/lib/openp2000/carplay-icon-180.png var/lib/openp2000/carplay-icon-256.png var/lib/openp2000/revcam.conf var/lib/openp2000/touch.conf var/lib/openp2000/tyres.conf var/lib/openp2000/volume.conf"
+NAND_STATE_COPY="root/.config/LIVI/devices.json var/lib/openp2000/car-settings.conf var/lib/openp2000/call-audio.conf root/.config/LIVI/cp/identity.json root/.config/LIVI/cp/pairings.json root/.config/LIVI/cp/airplay-pairings.json root/.config/LIVI/cp/accessory-id var/lib/openp2000/dsp-eq.conf var/lib/openp2000/dsp-eq.conf.sent var/lib/openp2000/webui.conf var/lib/openp2000/ui-settings.conf var/lib/openp2000/wifi-country.conf var/lib/openp2000/setup.conf var/lib/openp2000/carplay-label.conf var/lib/openp2000/carplay-icon-120.png var/lib/openp2000/carplay-icon-180.png var/lib/openp2000/carplay-icon-256.png var/lib/openp2000/revcam.conf var/lib/openp2000/touch.conf var/lib/openp2000/tyres.conf var/lib/openp2000/volume.conf"
 NAND_STATE_SYNC_S=${NAND_STATE_SYNC_S:-5}
+# What LIVI's core keeps of its media sources (research/usb-media-20261223.md): files it
+# rewrites all the time, so p2000-state copies them on its own slow round (every
+# NAND_STATE_SLOW_S seconds, only when something but the time stamp changed), reduced and
+# with size limits: state/sdr.json (the DAB and FM station lists), state/media.json (where a
+# music drive stopped, without the cover picture), state/status.json (only whether the radio
+# played last), and the station logos. Copied in at start, a directory at a time.
+NAND_STATE_SLOW_DIRS="root/.config/LIVI/state root/.config/LIVI/dab/logos"
+NAND_STATE_SLOW_S=${NAND_STATE_SLOW_S:-180}
 # The rename OpenMMI -> OpenP2000 (2026-12-08): files a flash state saved under the
 # old names move to the new ones once, before they are copied in (state_migrate).
 # OLD:NEW pairs below the flash state's root/; nothing else in it is touched.
@@ -312,7 +321,7 @@ state_flash_up() {
 			state_why="no $NAND_STATE_FLASH_TOOL"
 		fi
 	fi
-	for p in $NAND_STATE_BIND $NAND_STATE_COPY; do
+	for p in $NAND_STATE_BIND $NAND_STATE_COPY $NAND_STATE_SLOW_DIRS; do
 		state_path_ok "$p" || state_why="path $p may not be kept in flash"
 	done
 	[ -z "$state_why" ] || { say "state: in RAM only ($state_why)"; return 1; }
@@ -389,6 +398,11 @@ state_flash_up() {
 				[ "${f%/*}" = "$st_d" ] && [ -f "$D/root/$f" ] && cp -p "$D/root/$f" "/newroot/$f" && nc=$((nc + 1))
 			done
 		fi
+	done
+	for st_d in $NAND_STATE_SLOW_DIRS; do
+		set -- "$D/root/$st_d"/*.*
+		[ -f "$1" ] || continue
+		(umask 077; mkdir -p "/newroot/$st_d") && cp -p "$@" "/newroot/$st_d/" && nc=$((nc + $#))
 	done
 	state_src=flash
 	set -- $(df -k "$D" 2>/dev/null | sed -n 2p)
@@ -503,6 +517,14 @@ nand_tick() {
 		sleep 0.25
 		j=$((j + 1))
 		stick_mount && break
+		# a music drive, or an exFAT one: no stick for init, nothing to wait for
+		[ -z "$root_src" ] || { nand_deadline=; return 0; }
+		if usbmedia_other_fs; then
+			nand_deadline=
+			say "USB disk without a FAT file system: NAND root"
+			root_up && autostart
+			return 0
+		fi
 	done
 	if [ -n "$dir" ]; then nand_deadline=; return 0; fi
 	if [ "$(nand_up_s)" -ge "$nand_deadline" ]; then

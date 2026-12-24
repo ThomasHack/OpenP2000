@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Thomas Hack <mail.thomas.hack+github@gmail.com>
 Date: Wed, 23 Dec 2026 19:40:21 +0100
-Subject: [PATCH] Settings > Car > Tyres chooses the picture on Home
+Subject: [PATCH 527/531] Settings > Car > Tyres chooses the picture on Home
 
 Summer or Winter, for the owner's two pictures of the car (ui/assets/local/home-summer.png and
 home-winter.png, not in the repository). The row is there only when the build has both. Kept in
@@ -351,7 +351,7 @@ index 606bf4c2..d3e7b265 100644
          let value = if path.is_file() {
              println!("cargo:rerun-if-changed={}", path.display());
 diff --git a/native/crates/livi-ui/examples/openp2000_simulator.rs b/native/crates/livi-ui/examples/openp2000_simulator.rs
-index e7dd6bb7..92330c3b 100644
+index 98b888eb..0d76a5c9 100644
 --- a/native/crates/livi-ui/examples/openp2000_simulator.rs
 +++ b/native/crates/livi-ui/examples/openp2000_simulator.rs
 @@ -19,7 +19,7 @@ use livi_core_proto::input::{Input, Phase, Point};
@@ -363,7 +363,7 @@ index e7dd6bb7..92330c3b 100644
  };
  use livi_ui_model::settings::view::{
      Change, Local, Presence, Row, RowKind as ModelRowKind, Screen, Settings,
-@@ -720,13 +720,26 @@ mod logos {
+@@ -728,13 +728,26 @@ mod logos {
  
  /// The phones with their logos, and Home's picture, where the build has them;
  /// otherwise the plain icons of the `Art` global and the emblem stay.
@@ -396,7 +396,7 @@ index e7dd6bb7..92330c3b 100644
      let art = ui.global::<Art>();
      let bar = (art.get_bar_icon() * ui.window().scale_factor()).round() as u32;
      let none = slint::Color::default();
-@@ -740,9 +753,7 @@ fn set_logos(ui: &AppWindow) {
+@@ -748,9 +761,7 @@ fn set_logos(ui: &AppWindow) {
          art.set_android_auto(picture(&image, None));
          art.set_android_auto_tint(none);
      }
@@ -407,7 +407,7 @@ index e7dd6bb7..92330c3b 100644
  }
  
  /// A decoded picture for Slint; `side`: made smaller to that square first, with
-@@ -935,6 +946,8 @@ struct Controller {
+@@ -944,6 +955,8 @@ struct Controller {
      /// its `Touch` (`Some(None)`: the default).
      calibration: Option<calibrate::Calibration>,
      touch_ask: Option<touch_panel::Ask>,
@@ -416,7 +416,7 @@ index e7dd6bb7..92330c3b 100644
      touch_matrix: Option<Option<[f64; 6]>>,
  }
  
-@@ -996,6 +1009,7 @@ impl Controller {
+@@ -1005,6 +1018,7 @@ impl Controller {
              phone_touch: None,
              calibration: None,
              touch_ask: None,
@@ -424,7 +424,7 @@ index e7dd6bb7..92330c3b 100644
              touch_matrix: None,
              held: HashSet::new(),
              pressed: 0,
-@@ -1037,6 +1051,12 @@ impl Controller {
+@@ -1046,6 +1060,12 @@ impl Controller {
          // Settings > System > Setup's "Run again": this UI's, never core's.
          let (changes, again) = first_setup::take(changes);
          self.setup_again |= again;
@@ -437,7 +437,7 @@ index e7dd6bb7..92330c3b 100644
          // Settings > System > Touchscreen: likewise.
          let (changes, ask) = touch_panel::take(changes);
          self.touch_ask = ask.or(self.touch_ask);
-@@ -1464,6 +1484,9 @@ impl Controller {
+@@ -1470,6 +1490,9 @@ impl Controller {
      }
  
      fn settings_screen(&mut self, ui: &AppWindow) {
@@ -447,7 +447,7 @@ index e7dd6bb7..92330c3b 100644
          // SSH access: its status is read in the background while its page
          // is open (first, so that the first draw says "Checking…"); a
          // password made there is forgotten as soon as the page is left.
-@@ -3994,6 +4017,7 @@ fn car_setting_test_files(output: &Path) -> std::io::Result<()> {
+@@ -4025,6 +4048,7 @@ fn car_setting_test_files(output: &Path) -> std::io::Result<()> {
          std::env::set_var("OPENP2000_MCU_READY", &tool);
          std::env::set_var("OPENP2000_CAR_SETTINGS_FILE", dir.join("state/car-settings.conf"));
          std::env::set_var("OPENP2000_CAR_SETTINGS_DEFAULT", dir.join("etc-car-settings.conf"));
@@ -455,7 +455,7 @@ index e7dd6bb7..92330c3b 100644
      }
      Ok(())
  }
-@@ -4160,7 +4184,12 @@ fn car_rows_checks(
+@@ -4191,7 +4215,12 @@ fn car_rows_checks(
          c.borrow_mut().redraw_settings(ui);
          Ok(())
      };
@@ -469,7 +469,7 @@ index e7dd6bb7..92330c3b 100644
      assert_eq!(
          labels,
          ["Automatic on reverse gear", "Reverse camera", "Reverse condition", "Front camera time out", "Dedicated right view", "Reverse Guidelines", "Reverse radar"]
-@@ -4170,7 +4199,7 @@ fn car_rows_checks(
+@@ -4201,7 +4230,7 @@ fn car_rows_checks(
      assert!(!file.exists() && calls().is_empty(), "nothing written or sent before a change");
      capture("car-setting")?;
      // The knob: one stop a row after Back, in order, the last one the end.
@@ -478,7 +478,7 @@ index e7dd6bb7..92330c3b 100644
          tap(ui, "Down")?;
          assert_eq!(ui.global::<Focus>().get_main_index(), stop);
          if stop == 1 {
-@@ -4178,8 +4207,20 @@ fn car_rows_checks(
+@@ -4209,8 +4238,20 @@ fn car_rows_checks(
          }
      }
      tap(ui, "Down")?;
@@ -500,7 +500,7 @@ index e7dd6bb7..92330c3b 100644
      choose("Reverse condition", 1)?;
      assert_eq!(value_of("Reverse condition").as_deref(), Some("Reverse State"));
      assert_eq!(std::fs::read_to_string(&file)?.lines().filter(|l| l.starts_with("0x")).collect::<Vec<_>>(),
-@@ -5507,6 +5548,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+@@ -5539,6 +5580,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
      size.set_height(height as f32);
      // The small panel's touch comes from the MCU and wants a calibration.
      touch_panel::set_available(size.get_compact());

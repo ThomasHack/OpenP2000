@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Thomas Hack <mail.thomas.hack+github@gmail.com>
 Date: Wed, 23 Dec 2026 13:46:14 +0100
-Subject: [PATCH 522/523] Phones on Bluetooth alone are listed
+Subject: [PATCH 522/531] Phones on Bluetooth alone are listed
 
 A paired phone came into the list only with its first CarPlay or Android Auto session, so a
 phone whose session does not start could not be seen or forgotten. Its hands-free link now

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Thomas Hack <mail.thomas.hack+github@gmail.com>
 Date: Mon, 21 Dec 2026 16:12:20 +0100
-Subject: [PATCH 502/523] Take the MCU listener's touch lines, and show the UI
+Subject: [PATCH 502/531] Take the MCU listener's touch lines, and show the UI
  in a window
 
 The P2000 UI reads {"signal":"touch",...} lines from the listener as
@@ -26,7 +26,7 @@ Signed-off-by: Thomas Hack <mail.thomas.hack+github@gmail.com>
  create mode 100644 native/crates/livi-ui/examples/openp2000_window.rs
 
 diff --git a/native/crates/livi-ui/Cargo.toml b/native/crates/livi-ui/Cargo.toml
-index 5a2221f4..e5fd4c53 100644
+index 09b3eea7..84fae798 100644
 --- a/native/crates/livi-ui/Cargo.toml
 +++ b/native/crates/livi-ui/Cargo.toml
 @@ -24,6 +24,13 @@ desktop = [
@@ -258,7 +258,7 @@ index 00000000..62f25bea
 +    }
 +}
 diff --git a/native/crates/livi-ui/examples/openp2000_simulator.md b/native/crates/livi-ui/examples/openp2000_simulator.md
-index 1d67a953..83861494 100644
+index e43597c1..5a6f9a8f 100644
 --- a/native/crates/livi-ui/examples/openp2000_simulator.md
 +++ b/native/crates/livi-ui/examples/openp2000_simulator.md
 @@ -43,6 +43,39 @@ through the platform FocusScope and LIVI's existing `keys::decide` model.
@@ -302,7 +302,7 @@ index 1d67a953..83861494 100644
  
  One page of three tiles, in the order of `AppWindow.home-tiles`: **CarPlay**
 diff --git a/native/crates/livi-ui/examples/openp2000_simulator.rs b/native/crates/livi-ui/examples/openp2000_simulator.rs
-index ba891021..5cff821f 100644
+index 00d44ba6..853d759d 100644
 --- a/native/crates/livi-ui/examples/openp2000_simulator.rs
 +++ b/native/crates/livi-ui/examples/openp2000_simulator.rs
 @@ -55,6 +55,9 @@ mod night_wire;
@@ -315,7 +315,7 @@ index ba891021..5cff821f 100644
  // The first-start setup (welcome, Wi-Fi country, clock) over the UI.
  #[path = "openp2000/setup.rs"]
  mod setup;
-@@ -2265,6 +2268,16 @@ fn dispatch(ui: &AppWindow, name: &str, down: bool) -> Result<(), String> {
+@@ -2332,6 +2335,16 @@ fn dispatch(ui: &AppWindow, name: &str, down: bool) -> Result<(), String> {
      advance(16);
      Ok(())
  }
@@ -332,7 +332,7 @@ index ba891021..5cff821f 100644
  fn tap(ui: &AppWindow, name: &str) -> Result<(), String> {
      dispatch(ui, name, true)?;
      dispatch(ui, name, false)?;
-@@ -4536,6 +4549,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+@@ -4604,6 +4617,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
      let mut telemetry = night_wire::TELEMETRY.to_string();
      let mut reverse_cfg = reverse::Config::default();
      let mut reverse_camera: Option<PathBuf> = None;
@@ -341,7 +341,7 @@ index ba891021..5cff821f 100644
      trace::init(
          std::env::var_os("OPENP2000_STARTUP_TRACE").is_some()
              || std::env::args().any(|a| a == "--startup-trace"),
-@@ -4608,6 +4623,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+@@ -4676,6 +4691,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                  let cm: u8 = args.next().ok_or("--radar-step-cm needs a value")?.parse()?;
                  reverse_cfg.radar.step_cm = cm.max(1);
              }
@@ -357,7 +357,7 @@ index ba891021..5cff821f 100644
              // Leave the camera area transparent (a camera on the video layer
              // under the UI); default opaque black.
              "--reverse-see-through" => reverse_cfg.see_through = true,
-@@ -4621,6 +4645,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+@@ -4689,6 +4713,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
              // `--core`: write near-black pixels as they are; by default they
              // are kept off the UI layer's black colour key (`KEY_FLOOR`).
              "--keep-black" => keep_black = true,
@@ -367,7 +367,7 @@ index ba891021..5cff821f 100644
              // Tests: draw every frame as a whole, as the reference for what
              // the partial repaint of the same input must leave on the display.
              "--full-repaint" => full_repaint = true,
-@@ -4640,7 +4667,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+@@ -4708,7 +4735,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
              "--startup-trace" => {}
              "--help" => {
                  println!(
@@ -376,7 +376,7 @@ index ba891021..5cff821f 100644
                  );
                  return Ok(());
              }
-@@ -4729,6 +4756,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+@@ -4797,6 +4824,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
      ui.set_stream_height(height as i32);
      setup_reverse(&ui, &reverse_cfg);
      let mut reversing = reverse::Reverse::new(reverse_cfg);
@@ -384,7 +384,7 @@ index ba891021..5cff821f 100644
      trace::mark("window size and plain properties");
      if checking {
          car_setting_test_files(&output)?;
-@@ -4921,6 +4949,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+@@ -4990,6 +5018,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
              night,
              reverse: reversing,
              camera: reverse::Camera::new(reverse_camera),
@@ -393,7 +393,7 @@ index ba891021..5cff821f 100644
          };
          return run_with_core(&ui, &window, &controller, &output, size, with);
      }
-@@ -4980,6 +5010,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+@@ -5049,6 +5079,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                  if let Some(key) = command["key"].as_str() {
                      dispatch(&ui, key, command["pressed"].as_bool().unwrap_or(true))?;
                  }
@@ -403,7 +403,7 @@ index ba891021..5cff821f 100644
                  // The listener's reversing lines, as `--core` takes them;
                  // the automatic switch as the settings pages now have it.
                  if let Some(signal) = reverse::signal(&command) {
-@@ -5095,6 +5128,8 @@ struct CoreRun {
+@@ -5168,6 +5201,8 @@ struct CoreRun {
      reverse: reverse::Reverse,
      /// `--reverse-camera`: the camera driver's flag.
      camera: reverse::Camera,
@@ -412,7 +412,7 @@ index ba891021..5cff821f 100644
  }
  
  /// The `--core` loop: key lines from stdin and core's state changes, one at
-@@ -5114,6 +5149,8 @@ fn run_with_core(
+@@ -5187,6 +5222,8 @@ fn run_with_core(
          mut night,
          reverse: mut reversing,
          mut camera,
@@ -421,7 +421,7 @@ index ba891021..5cff821f 100644
      } = with;
      use core_link::{Msg, Route};
      use livi_core_proto::input::Input;
-@@ -5298,6 +5335,7 @@ fn run_with_core(
+@@ -5384,6 +5421,7 @@ fn run_with_core(
              Msg::Cover => {}
              // The connecting overlay is stepped below, on every pass.
              Msg::Tick => {}
@@ -429,7 +429,7 @@ index ba891021..5cff821f 100644
              Msg::InputClosed => {
                  eprintln!("openp2000-ui: key input closed; running without keys");
                  continue;
-@@ -5339,9 +5377,13 @@ fn run_with_core(
+@@ -5426,9 +5464,13 @@ fn run_with_core(
                      night.heard(on);
                      continue;
                  }

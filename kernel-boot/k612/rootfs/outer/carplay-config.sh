@@ -34,12 +34,14 @@ CONFS=${HOSTAPD_CONFS:-"/carry/hostapd.conf /tmp/hostapd-essential.conf"}
 #                              bottom, which crowds the icon rows on a 480-line screen)
 #   CP_HAND=lhd|rhd            driving side; the phone puts a side dock on the driver's side
 #                              (the default only: ui-settings.conf's hand= line wins)
-#   CP_INPUT=knob|touch        the car's main input, told to the phone (carPlayPrimaryInput)
+#   CP_INPUT=touch|knob        the car's main input, told to the phone (carPlayPrimaryInput)
+# The picture's size and rate and whether wireless Android Auto is on are not written here:
+# they are the P2000 profile's in livi-core (p2000_defaults), so in the root image.
 CP_DOCK=${CP_DOCK:-side}
 CP_HAND=${CP_HAND:-lhd}
 case "$CP_HAND" in lhd) hand=0 ;; rhd) hand=1 ;; *) echo "carplay-config: CP_HAND must be lhd or rhd" >&2; exit 2 ;; esac
 case "$CP_DOCK" in side|bottom|auto) ;; *) echo "carplay-config: CP_DOCK must be side, bottom or auto" >&2; exit 2 ;; esac
-CP_INPUT=${CP_INPUT:-knob}
+CP_INPUT=${CP_INPUT:-touch}
 case "$CP_INPUT" in knob|touch) ;; *) echo "carplay-config: CP_INPUT must be knob or touch" >&2; exit 2 ;; esac
 CP_DPI=${CP_DPI:-0}
 CP_SAFE=${CP_SAFE:-0,0,0,0}
@@ -53,10 +55,10 @@ four() {
 	a=$2 b=$3 c=$4 d=$5
 }
 # ui_settings: the JSON lines ('  "key": value,') for the valid lines of $UI_SETTINGS, in the
-# fixed order below; nothing without the file. Only these ten keys and only these values
+# fixed order below; nothing without the file. Only these eleven keys and only these values
 # (the same list as the UI's settings/kept.rs):
 #   autoConn, wirelessAaEnabled, wirelessCpEnabled,
-#   autoSwitchOnReverse                                   true | false
+#   autoSwitchOnReverse, airplayEnabled                  true | false (AirPlay: off without the line)
 #   appearanceMode                                        auto | day | night
 #   audioVolume navVolume voiceAssistantVolume callVolume 0 to 1, at most two decimals
 #   hand                                                  0 (left-hand drive) | 1 (right-hand)
@@ -83,13 +85,13 @@ ui_settings() (
 	size=$(wc -c < "$UI_SETTINGS" 2> /dev/null | tr -d ' ')
 	case "$size" in '' | *[!0-9]*) note "the size of $UI_SETTINGS is unknown: ignored"; exit 0 ;; esac
 	[ "$size" -le 1024 ] || { note "$UI_SETTINGS has $size bytes (more than 1024): ignored"; exit 0; }
-	autoConn= appearanceMode= audioVolume= navVolume= voiceAssistantVolume= callVolume= hand= wirelessAaEnabled= wirelessCpEnabled= autoSwitchOnReverse=
+	autoConn= appearanceMode= audioVolume= navVolume= voiceAssistantVolume= callVolume= hand= wirelessAaEnabled= wirelessCpEnabled= autoSwitchOnReverse= airplayEnabled=
 	while IFS= read -r line || [ -n "$line" ]; do
 		case "$line" in '' | '#'*) continue ;; esac
 		case "$line" in *=*) ;; *) note "a line without = ignored"; continue ;; esac
 		k=${line%%=*} v=${line#*=}
 		case "$k" in
-		autoConn | wirelessAaEnabled | wirelessCpEnabled | autoSwitchOnReverse)
+		autoConn | wirelessAaEnabled | wirelessCpEnabled | autoSwitchOnReverse | airplayEnabled)
 			case "$v" in true | false) ;; *) note "$k: not true or false, ignored"; continue ;; esac ;;
 		appearanceMode)
 			case "$v" in auto | day | night) ;; *) note "$k: not auto, day or night, ignored"; continue ;; esac ;;
@@ -112,6 +114,7 @@ ui_settings() (
 		wirelessAaEnabled) wirelessAaEnabled=$v ;;
 		wirelessCpEnabled) wirelessCpEnabled=$v ;;
 		autoSwitchOnReverse) autoSwitchOnReverse=$v ;;
+		airplayEnabled) airplayEnabled=$v ;;
 		esac
 	done < "$UI_SETTINGS"
 	[ -z "$hand" ] || printf 'hand=%s\n' "$hand"
@@ -124,7 +127,8 @@ ui_settings() (
 	[ -z "$callVolume" ] || printf '  "callVolume": %s,\n' "$callVolume"
 	[ -z "$wirelessAaEnabled" ] || printf '  "wirelessAaEnabled": %s,\n' "$wirelessAaEnabled"
 	[ -z "$autoSwitchOnReverse" ] || printf '  "autoSwitchOnReverse": %s,\n' "$autoSwitchOnReverse"
-	note "applied:${autoConn:+ autoConn=$autoConn}${appearanceMode:+ appearanceMode=$appearanceMode}${audioVolume:+ audioVolume=$audioVolume}${navVolume:+ navVolume=$navVolume}${voiceAssistantVolume:+ voiceAssistantVolume=$voiceAssistantVolume}${callVolume:+ callVolume=$callVolume}${hand:+ hand=$hand}${wirelessAaEnabled:+ wirelessAaEnabled=$wirelessAaEnabled}${wirelessCpEnabled:+ wirelessCpEnabled=$wirelessCpEnabled}${autoSwitchOnReverse:+ autoSwitchOnReverse=$autoSwitchOnReverse}"
+	[ -z "$airplayEnabled" ] || printf '  "airplayEnabled": %s,\n' "$airplayEnabled"
+	note "applied:${autoConn:+ autoConn=$autoConn}${appearanceMode:+ appearanceMode=$appearanceMode}${audioVolume:+ audioVolume=$audioVolume}${navVolume:+ navVolume=$navVolume}${voiceAssistantVolume:+ voiceAssistantVolume=$voiceAssistantVolume}${callVolume:+ callVolume=$callVolume}${hand:+ hand=$hand}${wirelessAaEnabled:+ wirelessAaEnabled=$wirelessAaEnabled}${wirelessCpEnabled:+ wirelessCpEnabled=$wirelessCpEnabled}${autoSwitchOnReverse:+ autoSwitchOnReverse=$autoSwitchOnReverse}${airplayEnabled:+ airplayEnabled=$airplayEnabled}"
 	exit 0
 )
 # carplay_button: the JSON lines for the phone's button back to the car, from the files the web
@@ -236,8 +240,7 @@ button_json=$(carplay_button) || button_json=
 {
 	cat <<EOT
 {
-  "wirelessCpEnabled": true,
-  "wirelessAaEnabled": false,
+  "wirelessCpEnabled": $wireless_cp,
   "wifiInterface": "wlan0",
 EOT
 	printf '  "wifiPassword": "'
@@ -247,8 +250,7 @@ EOT
   "carPlayMfiI2cBus": 0,
   "carPlayMfiPowerGpio": -1,
   "btAdapter": "hci0",
-  "carName": "OpenP2000",
-  "projectionFps": 60,
+  "carName": "Porsche 911 Carrera 4S",
 EOT
 	printf '%s' "$ap_json"
 	cat <<EOT

@@ -1,531 +1,93 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Thomas Hack <mail.thomas.hack+github@gmail.com>
 Date: Tue, 22 Dec 2026 00:02:28 +0100
-Subject: [PATCH 508/523] Scale a picture larger than the panel in the video
+Subject: [PATCH 508/531] Scale a picture larger than the panel in the video
  layer
 
 The PCM 3.0's panel is 400x240 and Android Auto's smallest picture is
-800x480. Such a stream was refused. The LCD controller's scaler now fits it
-to the screen, keeping its shape, with the driver's existing calls. Smaller
-and equal pictures are shown as before.
+800x480. Such a stream was refused. The scaler that files and AirPlay use
+now also fits it to the screen, keeping its shape.
+Smaller and equal pictures are shown as before.
 
 Tested: unit tests with a fake device.
-Not-tested: on a unit.
+On a unit (PCM 3.0, 2026-12-23) an earlier version of this patch showed both phones'
+pictures with the same driver calls; this version has not run there.
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 Signed-off-by: Thomas Hack <mail.thomas.hack+github@gmail.com>
 ---
- native/crates/openp2000-arkfb/src/abi.rs      |  80 +++++++++
- native/crates/openp2000-arkfb/src/device.rs   |  33 +++-
- native/crates/openp2000-arkfb/src/format.rs   | 166 +++++++++++-------
- .../crates/openp2000-arkfb/src/presenter.rs   |  65 ++++---
- 4 files changed, 254 insertions(+), 90 deletions(-)
+ .../crates/openp2000-arkfb/src/presenter.rs   | 49 +++++++++++++++----
+ 1 file changed, 40 insertions(+), 9 deletions(-)
 
-diff --git a/native/crates/openp2000-arkfb/src/abi.rs b/native/crates/openp2000-arkfb/src/abi.rs
-index 8eacdef4..9f134d8b 100644
---- a/native/crates/openp2000-arkfb/src/abi.rs
-+++ b/native/crates/openp2000-arkfb/src/abi.rs
-@@ -60,12 +60,41 @@ pub struct ArkFbInitDisplay {
-     pub hal_field_1a0: u32,
- }
- 
-+/// `struct ark_disp_scaler` (vendor, 14 words). The driver takes the source
-+/// and output sizes from it and ignores the rest.
-+#[repr(C)]
-+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-+pub struct ArkDispScaler {
-+    pub src_w: i32,
-+    pub src_h: i32,
-+    pub win: [i32; 4],
-+    pub out_x: i32,
-+    pub out_y: i32,
-+    pub out_w: i32,
-+    pub out_h: i32,
-+    pub cut: [i32; 4],
-+}
-+
-+/// `struct ark_disp_reg`: one LCD controller register by its physical address.
-+#[repr(C)]
-+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-+pub struct ArkDispReg {
-+    pub addr: u32,
-+    pub value: u32,
-+}
-+
- const _: () = assert!(size_of::<ArkFbDmabuf>() == 24);
-+const _: () = assert!(size_of::<ArkDispScaler>() == 56);
-+const _: () = assert!(size_of::<ArkDispReg>() == 8);
- const _: () = assert!(size_of::<ArkFbInitDisplay>() == 60);
- 
- pub const ARKFB_WAITFORVSYNC: u32 = ioc(IOC_NONE, O, 38, 0);
- pub const ARKFB_SHOW_WINDOW_REAL: u32 = ioc(IOC_NONE, O, 43, 0);
- pub const ARKFB_HIDE_WINDOW_REAL: u32 = ioc(IOC_NONE, O, 44, 0);
-+/// Pixel format; unlike `INIT_VIDEO_DISPLAY` it leaves the scaler switched on.
-+pub const ARKFB_SET_WINDOW_FORMAT: u32 = ioc(IOC_WRITE, O, 43, size_of::<u32>());
-+pub const ARKFB_SET_WINDOW_SCALER: u32 = ioc(IOC_WRITE, O, 45, size_of::<ArkDispScaler>());
-+pub const ARKFB_SET_REG_VALUE: u32 = ioc(IOC_WRITE, O, 47, size_of::<ArkDispReg>());
- pub const ARKFB_INIT_VIDEO_DISPLAY: u32 = ioc(IOC_WRITE, O, 55, size_of::<ArkFbInitDisplay>());
- pub const ARKFB_GET_LAYER_ID: u32 = ioc(IOC_READ, O, 57, size_of::<i32>());
- pub const ARKFB_SET_FB_DMABUF: u32 = ioc(IOC_READ | IOC_WRITE, O, 64, size_of::<ArkFbDmabuf>());
-@@ -80,6 +109,24 @@ pub const FB_VAR_SCREENINFO_WORDS: usize = 40;
- pub const FORMAT_Y_UV420: u32 = 0x11;
- /// Layers 0-2 are OSD layers; 3 and 4 are video layers 1 and 2.
- pub const FIRST_VIDEO_LAYER: i32 = 3;
-+const LCDC_BASE: u32 = 0xe050_0000;
-+const VIDEO_SIZE: u32 = 0x44;
-+const VIDEO2_SIZE: u32 = 0x330;
-+
-+/// The register with a video layer's size on the screen. The driver has no
-+/// call that sets it apart from the source size.
-+pub fn layer_size_register(layer: i32, width: u32, height: u32) -> Option<ArkDispReg> {
-+    let offset = match layer {
-+        3 => VIDEO_SIZE,
-+        4 => VIDEO2_SIZE,
-+        _ => return None,
-+    };
-+    Some(ArkDispReg {
-+        addr: LCDC_BASE + offset,
-+        value: (height & 0xfff) << 12 | (width & 0xfff),
-+    })
-+}
-+
- /// `VIDEOx_SOURCE_SIZE` holds 12 bits per dimension.
- pub const MAX_SOURCE_DIMENSION: u32 = 0xfff;
- 
-@@ -101,6 +148,9 @@ mod tests {
-         // The driver comment calls this "real vendor ioctl 0x4f2c".
-         assert_eq!(ARKFB_HIDE_WINDOW_REAL, 0x4f2c);
-         assert_eq!(ARKFB_INIT_VIDEO_DISPLAY, 0x403c_4f37);
-+        assert_eq!(ARKFB_SET_WINDOW_FORMAT, 0x4004_4f2b);
-+        assert_eq!(ARKFB_SET_WINDOW_SCALER, 0x4038_4f2d);
-+        assert_eq!(ARKFB_SET_REG_VALUE, 0x4008_4f2f);
-         assert_eq!(ARKFB_GET_LAYER_ID, 0x8004_4f39);
-     }
- 
-@@ -115,6 +165,36 @@ mod tests {
-         assert_eq!(offset_of!(ArkFbDmabuf, done_seq), 20);
-     }
- 
-+    #[test]
-+    fn scaler_struct_layout_matches_the_c_header() {
-+        assert_eq!(offset_of!(ArkDispScaler, src_w), 0);
-+        assert_eq!(offset_of!(ArkDispScaler, src_h), 4);
-+        assert_eq!(offset_of!(ArkDispScaler, out_x), 24);
-+        assert_eq!(offset_of!(ArkDispScaler, out_w), 32);
-+        assert_eq!(offset_of!(ArkDispScaler, out_h), 36);
-+    }
-+
-+    #[test]
-+    fn only_the_two_video_layers_have_a_size_register() {
-+        let reg = |layer| layer_size_register(layer, 400, 240);
-+        let value = 240 << 12 | 400;
-+        assert_eq!(
-+            reg(3),
-+            Some(ArkDispReg {
-+                addr: 0xe050_0044,
-+                value
-+            })
-+        );
-+        assert_eq!(
-+            reg(4),
-+            Some(ArkDispReg {
-+                addr: 0xe050_0330,
-+                value
-+            })
-+        );
-+        assert_eq!((reg(2), reg(5), reg(-1)), (None, None, None));
-+    }
-+
-     #[test]
-     fn init_display_layout_matches_the_vendor_struct() {
-         assert_eq!(size_of::<ArkFbInitDisplay>(), 60);
-diff --git a/native/crates/openp2000-arkfb/src/device.rs b/native/crates/openp2000-arkfb/src/device.rs
-index 125a46cf..2ec7fbe3 100644
---- a/native/crates/openp2000-arkfb/src/device.rs
-+++ b/native/crates/openp2000-arkfb/src/device.rs
-@@ -75,19 +75,42 @@ impl FbLayer {
-     }
- }
- 
-+impl FbLayer {
-+    /// After `INIT_VIDEO_DISPLAY`, which sets every size to the stream's and
-+    /// switches the scaler off: switches it on and sets the size on the
-+    /// screen. The source size stays, the driver checks buffers against it.
-+    /// The layer is hidden meanwhile.
-+    fn scale(&self, w: &Window) -> io::Result<()> {
-+        let mut size = layer_size_register(self.layer, w.width, w.height)
-+            .ok_or_else(|| io::Error::from(io::ErrorKind::Unsupported))?;
-+        let mut format = FORMAT_Y_UV420;
-+        ioctl(self.fd(), ARKFB_SET_WINDOW_FORMAT, &mut format)?;
-+        let mut scaler = ArkDispScaler {
-+            src_w: w.src_width as i32,
-+            src_h: w.src_height as i32,
-+            out_w: w.width as i32,
-+            out_h: w.height as i32,
-+            ..Default::default()
-+        };
-+        ioctl(self.fd(), ARKFB_SET_WINDOW_SCALER, &mut scaler)?;
-+        ioctl(self.fd(), ARKFB_SET_REG_VALUE, &mut size)
-+    }
-+}
-+
- impl Device for FbLayer {
-     fn init(&mut self, w: &Window) -> io::Result<()> {
-         let mut init = ArkFbInitDisplay {
-             x: w.x,
-             y: w.y,
--            screen_width: w.width,
--            screen_height: w.height,
-+            screen_width: w.src_width,
-+            screen_height: w.src_height,
-             format: FORMAT_Y_UV420,
--            win_width: w.width,
--            win_height: w.height,
-+            win_width: w.src_width,
-+            win_height: w.src_height,
-             ..Default::default()
-         };
--        ioctl(self.fd(), ARKFB_INIT_VIDEO_DISPLAY, &mut init)
-+        ioctl(self.fd(), ARKFB_INIT_VIDEO_DISPLAY, &mut init)?;
-+        if w.is_scaled() { self.scale(w) } else { Ok(()) }
-     }
- 
-     fn set(&mut self, fd: RawFd, p: Planes) -> io::Result<(u32, u32)> {
-diff --git a/native/crates/openp2000-arkfb/src/format.rs b/native/crates/openp2000-arkfb/src/format.rs
-index 38a5a48b..09efc07d 100644
---- a/native/crates/openp2000-arkfb/src/format.rs
-+++ b/native/crates/openp2000-arkfb/src/format.rs
-@@ -40,13 +40,6 @@ pub enum FormatError {
-     MissingDrmFormat,
-     /// Zero, odd or over the 12-bit source size.
-     Size { width: i32, height: i32 },
--    /// The stream does not fit on the screen (the layer does not scale).
--    TooLarge {
--        width: u32,
--        height: u32,
--        screen_width: u32,
--        screen_height: u32,
--    },
- }
- 
- impl fmt::Display for FormatError {
-@@ -64,15 +57,6 @@ impl fmt::Display for FormatError {
-                 f,
-                 "{width}x{height} is not a usable size (even, 2..={MAX_SOURCE_DIMENSION})"
-             ),
--            Self::TooLarge {
--                width,
--                height,
--                screen_width,
--                screen_height,
--            } => write!(
--                f,
--                "{width}x{height} does not fit the {screen_width}x{screen_height} screen and the layer does not scale"
--            ),
-         }
-     }
- }
-@@ -221,39 +205,66 @@ pub fn plane_layout(g: &Geometry, p: &PlaneInput) -> Result<Planes, LayoutError>
-     })
- }
- 
--/// Layer placement on the screen.
-+/// Layer placement on the screen, and the stream size it is made from.
- #[derive(Clone, Copy, Debug, PartialEq, Eq)]
- pub struct Window {
-     pub x: u32,
-     pub y: u32,
-+    /// Size on the screen.
-     pub width: u32,
-     pub height: u32,
-+    /// Size of the pictures.
-+    pub src_width: u32,
-+    pub src_height: u32,
- }
- 
--/// Centres a stream that is smaller than the screen (the driver programs
--/// source = window = layer size, so there is no scaling). `x` is kept even.
--/// Without a known screen size the layer goes to (0, 0).
--pub fn centre(g: &Geometry, screen: Option<(u32, u32)>) -> Result<Window, FormatError> {
--    let (x, y) = match screen {
--        None => (0, 0),
-+impl Window {
-+    pub fn is_scaled(&self) -> bool {
-+        (self.width, self.height) != (self.src_width, self.src_height)
-+    }
-+}
-+
-+/// Centres a stream on the screen. One that is larger is scaled down to fit,
-+/// keeping its shape; one that is smaller stays at its own size. `x` and a
-+/// scaled size are kept even. Without a known screen size the layer goes to
-+/// (0, 0), unscaled.
-+pub fn place(g: &Geometry, screen: Option<(u32, u32)>) -> Window {
-+    let (w, h) = (g.width, g.height);
-+    let (x, y, width, height) = match screen {
-+        None => (0, 0, w, h),
-         Some((sw, sh)) => {
--            if g.width > sw || g.height > sh {
--                return Err(FormatError::TooLarge {
--                    width: g.width,
--                    height: g.height,
--                    screen_width: sw,
--                    screen_height: sh,
--                });
--            }
--            (((sw - g.width) / 2) & !1, (sh - g.height) / 2)
-+            let (ow, oh) = if w <= sw && h <= sh {
-+                (w, h)
-+            } else if u64::from(w) * u64::from(sh) >= u64::from(h) * u64::from(sw) {
-+                (even(sw), even(scaled(h, sw, w)))
-+            } else {
-+                (even(scaled(w, sh, h)), even(sh))
-+            };
-+            (
-+                ((sw.saturating_sub(ow)) / 2) & !1,
-+                sh.saturating_sub(oh) / 2,
-+                ow,
-+                oh,
-+            )
-         }
-     };
--    Ok(Window {
-+    Window {
-         x,
-         y,
--        width: g.width,
--        height: g.height,
--    })
-+        width,
-+        height,
-+        src_width: w,
-+        src_height: h,
-+    }
-+}
-+
-+/// `v * num / den`, for a result no larger than `v`.
-+fn scaled(v: u32, num: u32, den: u32) -> u32 {
-+    (u64::from(v) * u64::from(num) / u64::from(den)) as u32
-+}
-+
-+fn even(v: u32) -> u32 {
-+    (v & !1).max(2)
- }
- 
- #[cfg(test)]
-@@ -438,47 +449,74 @@ mod tests {
-         ));
-     }
- 
-+    fn at(
-+        x: u32,
-+        y: u32,
-+        (width, height): (u32, u32),
-+        (src_width, src_height): (u32, u32),
-+    ) -> Window {
-+        Window {
-+            x,
-+            y,
-+            width,
-+            height,
-+            src_width,
-+            src_height,
-+        }
-+    }
-+
-     #[test]
-     fn a_full_screen_stream_sits_at_the_origin() {
-+        let w = place(&g(1280, 480), Some((1280, 480)));
-+        assert_eq!(w, at(0, 0, (1280, 480), (1280, 480)));
-+        assert!(!w.is_scaled());
-+        assert_eq!(place(&g(1280, 480), None), w);
-+    }
-+
-+    #[test]
-+    fn a_smaller_stream_is_centred_at_its_own_size() {
-         assert_eq!(
--            centre(&g(1280, 480), Some((1280, 480))).unwrap(),
--            Window {
--                x: 0,
--                y: 0,
--                width: 1280,
--                height: 480
--            }
-+            place(&g(800, 480), Some((1280, 480))),
-+            at(240, 0, (800, 480), (800, 480))
-         );
--        assert_eq!(centre(&g(1280, 480), None).unwrap().x, 0);
-+        assert_eq!(
-+            place(&g(642, 360), Some((1280, 480))),
-+            at(318, 60, (642, 360), (642, 360))
-+        );
-+    }
-+
-+    #[test]
-+    fn the_phones_picture_is_halved_on_the_pcm_panel() {
-+        let w = place(&g(800, 480), Some((400, 240)));
-+        assert_eq!(w, at(0, 0, (400, 240), (800, 480)));
-+        assert!(w.is_scaled());
-     }
- 
-     #[test]
--    fn a_smaller_stream_is_centred() {
-+    fn a_larger_stream_keeps_its_shape() {
-         assert_eq!(
--            centre(&g(800, 480), Some((1280, 480))).unwrap(),
--            Window {
--                x: 240,
--                y: 0,
--                width: 800,
--                height: 480
--            }
-+            place(&g(1280, 720), Some((400, 240))),
-+            at(0, 8, (400, 224), (1280, 720))
-         );
-         assert_eq!(
--            centre(&g(642, 360), Some((1280, 480))).unwrap(),
--            Window {
--                x: 318,
--                y: 60,
--                width: 642,
--                height: 360
--            }
-+            place(&g(1280, 480), Some((400, 240))),
-+            at(0, 45, (400, 150), (1280, 480))
-+        );
-+        assert_eq!(
-+            place(&g(480, 800), Some((400, 240))),
-+            at(128, 0, (144, 240), (480, 800))
-         );
-     }
- 
-     #[test]
--    fn a_larger_stream_is_refused() {
--        assert!(matches!(
--            centre(&g(1920, 720), Some((1280, 480))),
--            Err(FormatError::TooLarge { .. })
--        ));
-+    fn a_scaled_stream_stays_on_the_screen() {
-+        for (w, h) in [(4094, 2), (2, 4094), (4094, 4094), (402, 240), (400, 242)] {
-+            let p = place(&g(w, h), Some((400, 240)));
-+            assert!(
-+                p.x + p.width <= 400 && p.y + p.height <= 240,
-+                "{w}x{h}: {p:?}"
-+            );
-+            assert!(p.width >= 2 && p.height >= 2, "{w}x{h}: {p:?}");
-+        }
-     }
- }
 diff --git a/native/crates/openp2000-arkfb/src/presenter.rs b/native/crates/openp2000-arkfb/src/presenter.rs
-index 5612c463..879c5c5b 100644
+index f5e19ff8..85b1d6bc 100644
 --- a/native/crates/openp2000-arkfb/src/presenter.rs
 +++ b/native/crates/openp2000-arkfb/src/presenter.rs
-@@ -10,7 +10,7 @@
- //! vsyncs, then drop every held picture. Any device error: logged once, the
- //! layer is hidden, and frames are dropped until the stream changes.
+@@ -47,8 +47,8 @@ enum Phase {
+     Failed,
+ }
  
--use crate::format::{Geometry, Planes, Window, centre};
-+use crate::format::{Geometry, Planes, Window, place};
- use crate::hold::HoldQueue;
- use crate::vstats::{self, Clocks, Report, VideoStats};
- use std::io;
-@@ -20,7 +20,8 @@ use std::os::fd::RawFd;
- pub const HIDE_POLL_VSYNCS: usize = 10;
+-/// How a stream that may be scaled lies in memory (files and AirPlay; the phone's own screen
+-/// has the panel's size and is always shown 1:1).
++/// How a stream that is fitted to the screen lies in memory (files and AirPlay). The phone's own
++/// screen has none: it is shown 1:1, or scaled down where the panel is smaller than its picture.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub struct Source {
+     /// Row length in memory.
+@@ -356,7 +356,14 @@ impl<D: Device, T> Presenter<D, T> {
  
- pub trait Device {
--    /// `ARKFB_INIT_VIDEO_DISPLAY` with NV12, the window's size and position.
-+    /// `ARKFB_INIT_VIDEO_DISPLAY` with NV12, the window's size and position,
-+    /// and the scaler where the window is smaller than the pictures.
-     fn init(&mut self, window: &Window) -> io::Result<()>;
-     /// `ARKFB_SET_FB_DMABUF` -> `(seq, done_seq)`.
-     fn set(&mut self, fd: RawFd, planes: Planes) -> io::Result<(u32, u32)>;
-@@ -244,23 +245,20 @@ impl<D: Device, T> Presenter<D, T> {
-             return false;
-         };
-         if self.phase == Phase::Idle {
--            let window = match centre(&g, self.screen) {
--                Ok(w) => w,
--                Err(e) => {
--                    self.fail(&e.to_string());
--                    self.refuse(item);
--                    return false;
--                }
--            };
-+            let window = place(&g, self.screen);
-             let result = self.device.as_mut().map(|d| d.init(&window));
-             if let Some(Err(e)) = result {
--                self.fail(&format!("ARKFB_INIT_VIDEO_DISPLAY: {e}"));
-+                self.fail(&format!("setting the layer up: {e}"));
-                 self.refuse(item);
-                 return false;
-             }
-             (self.log)(&format!(
--                "[arkfb] layer {}x{} at ({}, {})",
--                window.width, window.height, window.x, window.y
-+                "[arkfb] layer {}x{} at ({}, {}){}",
-+                window.width,
-+                window.height,
-+                window.x,
-+                window.y,
-+                if window.is_scaled() { ", scaled" } else { "" }
-             ));
-             self.phase = Phase::Ready;
-         }
-@@ -526,6 +524,8 @@ mod tests {
-             y: 0,
-             width: 1280,
-             height: 480,
-+            src_width: 1280,
-+            src_height: 480,
-         };
-         assert_eq!(
-             fake.calls(),
-@@ -607,7 +607,33 @@ mod tests {
-                 x: 240,
-                 y: 0,
-                 width: 800,
--                height: 480
+     fn set_up(&mut self, g: &Geometry) -> Result<(), String> {
+         let init = |e: io::Error| format!("ARKFB_INIT_VIDEO_DISPLAY: {e}");
+-        if let Some(src) = self.source {
++        // Without a source, only a picture larger than the panel is fitted (PCM 3.0: 400x240,
++        // the smallest picture of Android Auto is 800x480).
++        let larger = self.screen.is_some_and(|(w, h)| g.width > w || g.height > h);
++        let source = self.source.or(larger.then_some(Source {
++            stride: g.width,
++            par: (1, 1),
++        }));
++        if let Some(src) = source {
+             let p = fit(g, src.stride, src.par, self.screen);
+             if p.scaled() || p.cropped() {
+                 if let Some(d) = self.device.as_mut() {
+@@ -739,20 +746,44 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn a_stream_larger_than_the_screen_fails_without_touching_the_layer() {
+-        let (fake, mut p, dropped, _) = setup();
++    fn a_phones_picture_larger_than_the_screen_is_scaled_down() {
++        let fake = Fake::default();
++        let mut p = Presenter::new(Some(fake.clone()), Some((400, 240)), Box::new(|_| {}));
+         p.set_geometry(Geometry {
+-            width: 1920,
+-            height: 720,
+-            dma_drm: false,
++            width: 800,
++            height: 480,
++            dma_drm: true,
+         });
++        assert!(p.present(3, P, Pic(Arc::new(AtomicUsize::new(0)))));
++        assert_eq!(
++            fake.calls()[0],
++            Call::Placed(Placement {
++                stride: 800,
++                width: 800,
 +                height: 480,
-+                src_width: 800,
-+                src_height: 480
++                out: Window {
++                    x: 0,
++                    y: 0,
++                    width: 400,
++                    height: 240,
++                },
 +            })
 +        );
 +        assert_eq!(fake.calls().last(), Some(&Call::Show));
 +    }
 +
 +    #[test]
-+    fn a_stream_larger_than_the_screen_is_scaled_instead_of_dropped() {
-+        let fake = Fake::default();
-+        let mut p = Presenter::new(Some(fake.clone()), Some((400, 240)), Box::new(|_| {}));
-+        p.set_geometry(Geometry {
-+            width: 800,
-+            height: 480,
-+            dma_drm: true,
-+        });
-+        assert!(p.present(3, P, Pic(Arc::new(AtomicUsize::new(0)))));
-+        assert_eq!(
-+            fake.calls()[0],
-+            Call::Init(Window {
-+                x: 0,
-+                y: 0,
-+                width: 400,
-+                height: 240,
-+                src_width: 800,
-+                src_height: 480
-             })
-         );
-         assert_eq!(fake.calls().last(), Some(&Call::Show));
-@@ -663,20 +689,17 @@ mod tests {
-     }
- 
-     #[test]
--    fn a_stream_larger_than_the_screen_fails_without_touching_the_layer() {
 +    fn a_layer_that_cannot_be_set_up_gets_no_picture() {
-         let (fake, mut p, dropped, _) = setup();
--        p.set_geometry(Geometry {
--            width: 1920,
--            height: 720,
--            dma_drm: false,
--        });
++        let (fake, mut p, dropped, _) = setup();
 +        fake.0.lock().unwrap().fail_init = true;
 +        p.set_geometry(G);
          assert!(!p.present(1, P, Pic(dropped.clone())));

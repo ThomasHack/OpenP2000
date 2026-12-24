@@ -123,7 +123,7 @@ before "ROOT openp2000-services start bt" "INSMOD audio-m1.ko" && before "INSMOD
 grep -q "^1.0 autostart lcd started$" "$U/root/run/p2000-boot-times" && grep -q "^1.0 autostart livi started$" "$U/root/run/p2000-boot-times" &&
 	[ "$(readlink "$U/run/boot-times-link")" = "$U/root/run/p2000-boot-times" ] &&
 	ok "timing record: every status line in the root's /run/p2000-boot-times, linked outside the root" || bad "boot times: $(cat "$U/root/run/p2000-boot-times" 2>/dev/null | tr '\n' '|')"
-grep -q "^CONFIG lhd side 0 0,0,0,0 0,0,0,0 knob$" "$U/trace" && ok "defaults without a settings file: lhd, side dock, knob" || bad "defaults: $(grep CONFIG "$U/trace")"
+grep -q "^CONFIG lhd side 0 0,0,0,0 0,0,0,0 touch$" "$U/trace" && ok "defaults without a settings file: lhd, side dock, touch" || bad "defaults: $(grep CONFIG "$U/trace")"
 [ -z "$(ls "$U/mods/"*/*.ko 2>/dev/null)" ] && [ -f "$U/mods/bt/load-order.txt" ] && ok "module files freed after a clean run, load orders kept" || bad "module files not freed"
 
 # PipeWire and the decoder wait for core's log (research/carplay-startup.md):
@@ -230,11 +230,11 @@ grep -q "unknown key CP_HAND2" "$U/out" && grep -q "unknown key WIFI_PASS" "$U/o
 	! grep -q nope "$U/out" && ok "settings: unknown keys and malformed lines reported by name only" || bad "settings reporting"
 printf 'CP_UI=0\n' > "$U/mnt/p2000-openmmi.conf"; rm -rf "$U/run/lock" "$U/state/ui"; run ""
 ! grep -q UI_START "$U/trace" && grep -q "ui off" "$U/run/status" && ok "CP_UI=0: no UI (headless; openp2000-carplay then starts the key bridge)" || bad "CP_UI=0"
-# the shipped settings file for this car parses cleanly to rhd
+# the shipped settings file parses cleanly
 if [ -f "$D/../rootfs/p2000-openmmi.conf" ]; then
 	fresh; cp "$D/../rootfs/p2000-openmmi.conf" "$U/mnt/p2000-openmmi.conf"; run ""
-	grep -q "^CONFIG rhd side 0 0,0,0,0 0,0,0,0 knob$" "$U/trace" && ! grep -q "ignored\|default kept" "$U/out" &&
-		ok "rootfs/p2000-openmmi.conf: rhd, side dock, knob, no warnings" || bad "rootfs/p2000-openmmi.conf: $(grep CONFIG "$U/trace"); $(grep 'settings' "$U/out")"
+	grep -q "^CONFIG lhd side 0 0,0,0,0 0,0,0,0 touch$" "$U/trace" && ! grep -q "ignored\|default kept" "$U/out" &&
+		ok "rootfs/p2000-openmmi.conf: lhd, side dock, touch, no warnings" || bad "rootfs/p2000-openmmi.conf: $(grep CONFIG "$U/trace"); $(grep 'settings' "$U/out")"
 fi
 echo "autostart checks failed: $fails"
 exit "$fails"

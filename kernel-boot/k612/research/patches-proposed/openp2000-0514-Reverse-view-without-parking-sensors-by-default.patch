@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Thomas Hack <mail.thomas.hack+github@gmail.com>
 Date: Tue, 22 Dec 2026 08:43:09 +0100
-Subject: [PATCH 514/523] Reverse view without parking sensors by default
+Subject: [PATCH 514/531] Reverse view without parking sensors by default
 
 The PCM 3.0's MCU reads no parking sensors but reports "nothing near"
 while reversing, which looked like a free path. Radar lines are ignored,
@@ -89,10 +89,10 @@ index a492a774..fe94733a 100644
          // Off: steering and sensors are kept, the UI is not touched.
          r.heard(Signal::Steering { side: 0, step: 4 });
 diff --git a/native/crates/livi-ui/examples/openp2000_simulator.md b/native/crates/livi-ui/examples/openp2000_simulator.md
-index bc8142c1..f459be17 100644
+index 21ef6d3a..ec4bf96f 100644
 --- a/native/crates/livi-ui/examples/openp2000_simulator.md
 +++ b/native/crates/livi-ui/examples/openp2000_simulator.md
-@@ -352,6 +352,10 @@ right with the parking-sensor zones as curved bands round both bumpers.
+@@ -382,6 +382,10 @@ right with the parking-sensor zones as curved bands round both bumpers.
    arc), so the obstacle shows against the lines; nothing is drawn over the
    camera area while the rear zones are all 0.
  
@@ -103,7 +103,7 @@ index bc8142c1..f459be17 100644
  The same lines work in `--interactive` mode (simulator injection) and in
  `--core` mode (from the listener's FIFO).
  
-@@ -373,6 +377,8 @@ Flags (defaults in brackets); the unproven ones are marked:
+@@ -403,6 +407,8 @@ Flags (defaults in brackets); the unproven ones are marked:
  
  - `--steering-left-side 0|1`: the MCU side that means the wheel is turned
    left [0, seen].
@@ -112,7 +112,7 @@ index bc8142c1..f459be17 100644
  - `--radar-rear-first`: the first four radar bytes are the rear zones
    [front first, seen]; `--radar-front-first` states the default.
  - `--radar-order A,B,C,D`: the zone of each byte of a group, 0 outer-left,
-@@ -388,7 +394,8 @@ Flags (defaults in brackets); the unproven ones are marked:
+@@ -418,7 +424,8 @@ Flags (defaults in brackets); the unproven ones are marked:
  - `--reverse-see-through`: the camera area is transparent (a hole to the
    video layer, for an analogue camera shown there later) [opaque black].
  
@@ -123,10 +123,10 @@ index bc8142c1..f459be17 100644
  zones red and draws two bars; steering changes the path and the frame, a
  repeat draws nothing; front values light only front zones and draw no
 diff --git a/native/crates/livi-ui/examples/openp2000_simulator.rs b/native/crates/livi-ui/examples/openp2000_simulator.rs
-index 844dea0f..4aeba82e 100644
+index 7919431b..e0849546 100644
 --- a/native/crates/livi-ui/examples/openp2000_simulator.rs
 +++ b/native/crates/livi-ui/examples/openp2000_simulator.rs
-@@ -2458,6 +2458,7 @@ fn apply_reverse(ui: &AppWindow, reverse: &mut reverse::Reverse) -> bool {
+@@ -2525,6 +2525,7 @@ fn apply_reverse(ui: &AppWindow, reverse: &mut reverse::Reverse) -> bool {
  fn setup_reverse(ui: &AppWindow, cfg: &reverse::Config) {
      let state = ui.global::<ReverseState>();
      state.set_see_through(cfg.see_through);
@@ -134,7 +134,7 @@ index 844dea0f..4aeba82e 100644
      state.set_view_width(reverse::VIEW_W as f32);
      state.set_view_height(reverse::VIEW_H as f32);
      state.set_panel_view_width(reverse::PANEL_W as f32);
-@@ -3488,6 +3489,36 @@ fn reverse_auto_checks(
+@@ -3555,6 +3556,36 @@ fn reverse_auto_checks(
      Ok(())
  }
  
@@ -171,7 +171,7 @@ index 844dea0f..4aeba82e 100644
  /// From the home page: listener lines for reverse, steering and radar. While
  /// reverse is off they change nothing; on, the view covers the page, the
  /// guidelines follow the steering step, the sensor levels light the zone
-@@ -3496,10 +3527,11 @@ fn reverse_auto_checks(
+@@ -3563,10 +3594,11 @@ fn reverse_auto_checks(
  /// exactly as before.
  fn reverse_checks(
      ui: &AppWindow,
@@ -184,9 +184,9 @@ index 844dea0f..4aeba82e 100644
      let mut hear = |line: Value| -> bool {
          let signal = reverse::signal(&line).expect("a reversing signal");
          rev.heard(signal);
-@@ -4803,7 +4835,11 @@ fn check(
-     pairing_checks(ui, c, &mut capture)?;
+@@ -4871,7 +4903,11 @@ fn check(
      phones_checks(ui, c, &mut capture)?;
+     media_checks::run(ui, c, &mut capture)?;
      tap(ui, "Home")?;
 -    reverse_checks(ui, &mut capture, &last)?;
 +    no_sensor_checks(ui, &mut capture, &last)?;
@@ -197,7 +197,7 @@ index 844dea0f..4aeba82e 100644
      reverse_auto_checks(ui, c, &mut capture, &last)?;
      tap(ui, "Home")?;
      setup_checks(ui, c, &mut capture, &last)?;
-@@ -5197,6 +5233,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+@@ -5265,6 +5301,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                      _ => return Err("--steering-left-side needs 0 or 1".into()),
                  }
              }

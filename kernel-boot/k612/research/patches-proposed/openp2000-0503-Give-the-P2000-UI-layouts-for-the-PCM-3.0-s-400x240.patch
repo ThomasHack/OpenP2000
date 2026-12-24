@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Thomas Hack <mail.thomas.hack+github@gmail.com>
 Date: Mon, 21 Dec 2026 16:53:09 +0100
-Subject: [PATCH 503/523] Give the P2000 UI layouts for the PCM 3.0's 400x240
+Subject: [PATCH 503/531] Give the P2000 UI layouts for the PCM 3.0's 400x240
 
 At 400x240 the wide layout lost content: the settings' fourth row, the
 volume slider, half of the equalizer and the buttons of a pairing request
@@ -92,10 +92,10 @@ index 9b1eaa60..71e148fa 100644
 +    std::fs::write(out, logos).unwrap();
  }
 diff --git a/native/crates/livi-ui/examples/openp2000_simulator.md b/native/crates/livi-ui/examples/openp2000_simulator.md
-index 83861494..00e04305 100644
+index 5a6f9a8f..51beefa7 100644
 --- a/native/crates/livi-ui/examples/openp2000_simulator.md
 +++ b/native/crates/livi-ui/examples/openp2000_simulator.md
-@@ -93,6 +93,21 @@ Every settings page has the back chevron in its header, as its first focus
+@@ -123,6 +123,21 @@ Every settings page has the back chevron in its header, as its first focus
  stop (a page opens with the focus on it): pushed or touched, it leads one page
  up, and from the main Settings page to Home, the same way as the Back key.
  
@@ -118,7 +118,7 @@ index 83861494..00e04305 100644
  
  On the P2000 (`p2000-mcu-ready` installed, or `OPENP2000_PROFILE=p2000`) the
 diff --git a/native/crates/livi-ui/examples/openp2000_simulator.rs b/native/crates/livi-ui/examples/openp2000_simulator.rs
-index 5cff821f..cae296a0 100644
+index 853d759d..83b1ebf8 100644
 --- a/native/crates/livi-ui/examples/openp2000_simulator.rs
 +++ b/native/crates/livi-ui/examples/openp2000_simulator.rs
 @@ -26,8 +26,8 @@ use serde_json::{Value, json};
@@ -132,7 +132,7 @@ index 5cff821f..cae296a0 100644
  
  slint::include_modules!();
  
-@@ -708,6 +708,34 @@ fn prerender_art(ui: &AppWindow) {
+@@ -716,6 +716,34 @@ fn prerender_art(ui: &AppWindow) {
      }
  }
  
@@ -167,7 +167,7 @@ index 5cff821f..cae296a0 100644
  /// `--bake-art DIR`: rasterise the home artwork for this window size and write
  /// it as `DIR/svg-<name>.omart` (see `baked_image`). Run by
  /// `sh platform/p2000/build.sh art`, never on the unit.
-@@ -753,12 +781,24 @@ fn set_late_icons(ui: &AppWindow) {
+@@ -761,12 +789,24 @@ fn set_late_icons(ui: &AppWindow) {
  /// where they are: the order on screen is `AppWindow.home-tiles`.
  fn tile_page(tile: HomeTile) -> Page {
      match tile {
@@ -194,7 +194,7 @@ index 5cff821f..cae296a0 100644
  /// The home tile at a knob focus position, if there is one.
  fn home_tile(ui: &AppWindow, index: i32) -> Option<HomeTile> {
      usize::try_from(index).ok().and_then(|i| ui.get_home_tiles().row_data(i))
-@@ -792,6 +832,9 @@ struct Controller {
+@@ -800,6 +840,9 @@ struct Controller {
      // Built on first use: the schema is only needed once Settings is opened.
      settings: std::cell::OnceCell<Settings>,
      route: Vec<usize>,
@@ -204,7 +204,7 @@ index 5cff821f..cae296a0 100644
      rows: Vec<Row>,
      state: Value,
      held: HashSet<String>,
-@@ -851,6 +894,7 @@ impl Controller {
+@@ -861,6 +904,7 @@ impl Controller {
          Self {
              settings: std::cell::OnceCell::new(),
              route: vec![],
@@ -212,7 +212,7 @@ index 5cff821f..cae296a0 100644
              rows: vec![],
              state: Self::stand_alone_state(),
              core: None,
-@@ -1283,6 +1327,13 @@ impl Controller {
+@@ -1306,6 +1350,13 @@ impl Controller {
                  } else {
                      (title, rows)
                  };
@@ -226,7 +226,7 @@ index 5cff821f..cae296a0 100644
                  s.set_title(title.into());
                  s.set_kind(ScreenKind::List);
                  self.rows = rows;
-@@ -1523,6 +1574,7 @@ impl Controller {
+@@ -1547,6 +1598,7 @@ impl Controller {
              ui.global::<SetupState>().set_shown(!flow.hidden);
          }
          self.route.clear();
@@ -234,8 +234,8 @@ index 5cff821f..cae296a0 100644
          ui.set_simulator_replay_active(false);
          ui.set_page(page);
          if page == Page::Settings {
-@@ -1538,6 +1590,24 @@ impl Controller {
-         self.enter_main(ui);
+@@ -1565,6 +1617,24 @@ impl Controller {
+         }
      }
  
 +    /// A Home tile, pushed or touched.
@@ -259,7 +259,7 @@ index 5cff821f..cae296a0 100644
      fn home(&mut self, ui: &AppWindow) {
          self.open_page(ui, Page::Home);
      }
-@@ -1553,6 +1623,8 @@ impl Controller {
+@@ -1581,6 +1651,8 @@ impl Controller {
                  let s = ui.global::<SettingsState>();
                  let base = i32::from(s.get_can_back());
                  base + match s.get_kind() {
@@ -268,7 +268,7 @@ index 5cff821f..cae296a0 100644
                      ScreenKind::List => self.rows.len() as i32,
                      ScreenKind::Select => s.get_picks().row_count() as i32,
                      ScreenKind::Number => 3,
-@@ -1567,7 +1639,7 @@ impl Controller {
+@@ -1595,7 +1667,7 @@ impl Controller {
      }
  
      fn back(&mut self, ui: &AppWindow) {
@@ -277,7 +277,7 @@ index 5cff821f..cae296a0 100644
              let popped = self.route.pop();
              self.settings_screen(ui);
              self.enter_main(ui);
-@@ -1584,7 +1656,7 @@ impl Controller {
+@@ -1615,7 +1687,7 @@ impl Controller {
          match ui.get_page() {
              Page::Home => {
                  if let Some(tile) = home_tile(ui, index as i32) {
@@ -286,7 +286,7 @@ index 5cff821f..cae296a0 100644
                  }
              }
              Page::Settings => {
-@@ -2028,6 +2100,17 @@ impl Controller {
+@@ -2089,6 +2161,17 @@ impl Controller {
              repeat,
              keyboard: false,
          };
@@ -304,7 +304,7 @@ index 5cff821f..cae296a0 100644
          let outcome = decide(code, ctx, &self.state["config"]);
          match outcome {
              Outcome::EnterMain => self.enter_main(ui),
-@@ -2616,8 +2699,7 @@ fn settings_back_checks(
+@@ -2683,8 +2766,7 @@ fn settings_back_checks(
      let f = ui.global::<Focus>();
      let open = |ui: &AppWindow| -> Result<(), String> {
          tap(ui, "Home")?;
@@ -314,7 +314,7 @@ index 5cff821f..cae296a0 100644
          tap(ui, "Enter")
      };
      let at_root = || {
-@@ -2735,6 +2817,110 @@ fn kept_checks(
+@@ -2802,6 +2884,110 @@ fn kept_checks(
      Ok(())
  }
  
@@ -425,7 +425,7 @@ index 5cff821f..cae296a0 100644
  /// Down `n` times then Enter.
  fn down_enter(ui: &AppWindow, n: usize) -> Result<(), String> {
      for _ in 0..n {
-@@ -2884,8 +3070,7 @@ fn reverse_auto_checks(
+@@ -2951,8 +3137,7 @@ fn reverse_auto_checks(
      // Home -> Settings -> ... -> the row, with the knob.
      let flip = |ui: &AppWindow| -> Result<(), Box<dyn std::error::Error>> {
          tap(ui, "Home")?;
@@ -435,7 +435,7 @@ index 5cff821f..cae296a0 100644
          tap(ui, "Enter")?;
          let stack = c.borrow().settings().find(keys).ok_or("no automatic reverse row")?;
          for &at in &stack {
-@@ -3532,7 +3717,7 @@ fn media_checks(
+@@ -3599,7 +3784,7 @@ fn media_checks(
      assert_eq!(index(), 0, "the turn stops at Back");
      tap(ui, "Enter")?;
      assert_eq!(ui.get_page(), Page::Home, "the chevron leads Home");
@@ -444,7 +444,7 @@ index 5cff821f..cae296a0 100644
      tap(ui, "Enter")?;
      assert_eq!(ui.get_page(), Page::Media);
      ui.invoke_media_back();
-@@ -4060,8 +4245,7 @@ fn setup_checks(
+@@ -4127,8 +4312,7 @@ fn setup_checks(
      //    country step always, on the saved country); Later goes back there.
      assert!(first_setup::done());
      tap(ui, "Home")?;
@@ -454,7 +454,7 @@ index 5cff821f..cae296a0 100644
      tap(ui, "Enter")?;
      let index_of = |label: &str| c.borrow().rows.iter().position(|r| r.label == label);
      down_enter(ui, 1 + index_of("System").ok_or("System")?)?;
-@@ -4104,11 +4288,18 @@ fn check(
+@@ -4171,11 +4355,18 @@ fn check(
      c.borrow_mut().home(ui);
      let first = capture("home")?;
      assert_eq!(ui.get_page(), Page::Home);
@@ -478,7 +478,7 @@ index 5cff821f..cae296a0 100644
      assert_eq!(index(), 0, "CarPlay has the focus");
      assert_eq!(zone(), FocusZone::Main);
      dispatch(ui, "Right", true)?;
-@@ -4119,24 +4310,25 @@ fn check(
+@@ -4186,24 +4377,25 @@ fn check(
      assert_ne!(media_focus["frame_fingerprint"], first["frame_fingerprint"]);
      tap(ui, "Right")?;
      assert_eq!(index(), 2);
@@ -510,7 +510,7 @@ index 5cff821f..cae296a0 100644
      tap(ui, "Enter")?;
      assert_eq!(ui.get_page(), Page::Settings);
      capture("settings")?;
-@@ -4178,13 +4370,13 @@ fn check(
+@@ -4245,13 +4437,13 @@ fn check(
      tap(ui, "Enter")?;
      tap(ui, "Escape")?;
      assert_eq!((ui.get_page(), index()), (Page::Home, 0));
@@ -526,7 +526,7 @@ index 5cff821f..cae296a0 100644
      tap(ui, "Enter")?;
      assert_eq!(ui.get_page(), Page::Media);
      tap(ui, "Home")?;
-@@ -4199,7 +4391,7 @@ fn check(
+@@ -4266,7 +4458,7 @@ fn check(
      dispatch(ui, "Enter", false)?;
      for _ in 0..10 {
          tap(ui, "Home")?;
@@ -535,7 +535,7 @@ index 5cff821f..cae296a0 100644
          tap(ui, "Enter")?;
          tap(ui, "Escape")?;
      }
-@@ -4221,6 +4413,9 @@ fn check(
+@@ -4288,6 +4480,9 @@ fn check(
      ui.invoke_page_chosen(Page::Home);
      assert_eq!((ui.get_page(), index()), (Page::Home, 0));
      assert_eq!(capture("home-touch-back")?["frame_fingerprint"], first["frame_fingerprint"]);
@@ -545,7 +545,7 @@ index 5cff821f..cae296a0 100644
      artwork_checks(ui, c, &mut capture)?;
      pairing_checks(ui, c, &mut capture)?;
      phones_checks(ui, c, &mut capture)?;
-@@ -4469,7 +4664,9 @@ fn artwork_checks(
+@@ -4537,7 +4732,9 @@ fn artwork_checks(
      };
      assert_eq!((w, h), (artwork::MAX_PX, artwork::MAX_PX), "the 600 px cover is scaled down");
      let home_art = fingerprint(capture("artwork-home")?);
@@ -556,7 +556,7 @@ index 5cff821f..cae296a0 100644
      show(true);
      let media_art = fingerprint(capture("artwork-media")?);
      assert_ne!(media_art, media_plain, "the Media page shows the cover");
-@@ -4484,7 +4681,7 @@ fn artwork_checks(
+@@ -4552,7 +4749,7 @@ fn artwork_checks(
      // Its own cover arrives: shown, and a different picture.
      feed(now(Some(&other), "Next album"));
      assert!(ui.get_has_artwork());
@@ -565,7 +565,7 @@ index 5cff821f..cae296a0 100644
      // Not an image: the placeholder.
      feed(now(Some("AAAA"), "Next album"));
      assert!(!ui.get_has_artwork());
-@@ -4738,6 +4935,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+@@ -4806,6 +5003,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
          }
      }
      window.set_size(PhysicalSize::new(width, height));
@@ -603,20 +603,20 @@ index 25f275eb..4d1c9a80 100644
                  open_path(&ui, path);
                  keys_ui::home_destination_opened(&ui);
 diff --git a/native/crates/livi-ui/ui/app.slint b/native/crates/livi-ui/ui/app.slint
-index de86d51d..47ece94a 100644
+index b5b059bd..5c9ca6a0 100644
 --- a/native/crates/livi-ui/ui/app.slint
 +++ b/native/crates/livi-ui/ui/app.slint
-@@ -23,6 +23,9 @@ import { InteractionPage, InteractionState, InteractionChoice } from "interactio
- import { HomePage, HomeTile } from "home.slint";
+@@ -24,6 +24,9 @@ import { HomePage, HomeTile } from "home.slint";
  import { ReverseView, ReverseState, ReversePath, ReverseShape } from "reverse.slint";
  import { SetupPage, SetupState, SetupStep, SetupRow } from "setup.slint";
+ import { MediaMenu, MediaMenuExtras, MediaMenuIcon, MediaMenuPage, MediaMenuRow, MediaMenuView } from "openp2000_media.slint";
 +import { CompactHome } from "home_compact.slint";
 +import { CompactSetupPage } from "setup_compact.slint";
 +import { SideBar } from "side_bar.slint";
  
- export { Art, HomeTile, Theme, Ui, Focus, FocusZone, Page, PhoneState, TabData, TouchPhase, SettingsState, ScreenKind, RowData, RowKind, PickData, KnobData, WheelData, MediaSource, MediaText, Press, DabState, StationData, SourceData, Band, DashState, GaugeData, CapData, TrailData, LabelData, LaneData, LaneArrowData, LampData, OverlayState, MaskData, ViewArea, TouchCalibrationState, Keyboard, KeyboardMode, KeyKind, KeyData, KeyRow, InteractionState, InteractionChoice, ReverseState, ReversePath, ReverseShape, SetupState, SetupStep, SetupRow }
+ export { Art, HomeTile, Theme, Ui, Focus, FocusZone, Page, PhoneState, TabData, TouchPhase, SettingsState, ScreenKind, RowData, RowKind, PickData, KnobData, WheelData, MediaSource, MediaText, Press, DabState, StationData, SourceData, Band, DashState, GaugeData, CapData, TrailData, LabelData, LaneData, LaneArrowData, LampData, OverlayState, MaskData, ViewArea, TouchCalibrationState, Keyboard, KeyboardMode, KeyKind, KeyData, KeyRow, InteractionState, InteractionChoice, ReverseState, ReversePath, ReverseShape, SetupState, SetupStep, SetupRow, MediaMenu, MediaMenuExtras, MediaMenuIcon, MediaMenuRow, MediaMenuView }
  
-@@ -46,7 +49,12 @@ export component AppWindow inherits Window {
+@@ -47,7 +50,12 @@ export component AppWindow inherits Window {
      }
      in-out property <Page> page: Page.home;
      // The home tiles in screen order; the knob's focus index is a position here.
@@ -630,7 +630,7 @@ index de86d51d..47ece94a 100644
      // Sizes at which home artwork is drawn (see the Art global).
      out property <length> home-media-note-size: home.media-note-size;
      // The Settings preview (settings/view.slint) fills the page right of
-@@ -187,8 +195,16 @@ export component AppWindow inherits Window {
+@@ -188,8 +196,16 @@ export component AppWindow inherits Window {
          view-area: root.view-area;
      }
  
@@ -649,7 +649,7 @@ index de86d51d..47ece94a 100644
          y: 0px;
          height: root.chrome-height;
          background: Theme.background;
-@@ -238,14 +254,16 @@ export component AppWindow inherits Window {
+@@ -239,14 +255,16 @@ export component AppWindow inherits Window {
          }
      }
      HorizontalLayout {
@@ -668,7 +668,7 @@ index de86d51d..47ece94a 100644
                  width: parent.width;
                  height: parent.height;
                  tiles: root.home-tiles;
-@@ -257,6 +275,12 @@ export component AppWindow inherits Window {
+@@ -258,6 +276,12 @@ export component AppWindow inherits Window {
                  media-enabled: root.home-media-enabled;
                  open(i) => { root.home-open(i); }
              }
@@ -681,7 +681,7 @@ index de86d51d..47ece94a 100644
              if root.page == Page.projection && !root.simulator-replay-active: ProjectionPage {
                  width: parent.width;
                  height: parent.height;
-@@ -288,6 +312,7 @@ export component AppWindow inherits Window {
+@@ -289,6 +313,7 @@ export component AppWindow inherits Window {
                  mirror-idle <=> root.mirror-idle;
                  mirror-leave => { root.mirror-leave(); }
                  can-back: root.projection-can-back;
@@ -689,7 +689,7 @@ index de86d51d..47ece94a 100644
                  back => { root.projection-back(); }
              }
              if root.page == Page.media && root.local-video: Rectangle {
-@@ -360,7 +385,9 @@ export component AppWindow inherits Window {
+@@ -368,7 +393,9 @@ export component AppWindow inherits Window {
                  back => { root.media-back(); }
              }
              if root.page == Page.settings: SettingsView {
@@ -700,7 +700,7 @@ index de86d51d..47ece94a 100644
                  height: parent.height;
              }
              if root.page == Page.interaction: InteractionPage {
-@@ -378,9 +405,29 @@ export component AppWindow inherits Window {
+@@ -386,9 +413,29 @@ export component AppWindow inherits Window {
          }
      }
  

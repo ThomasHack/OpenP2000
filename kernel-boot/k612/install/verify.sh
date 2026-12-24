@@ -265,7 +265,7 @@ say(rd(os.path.join(out, "ark1668-p2000-spike.dtb")) == rd(os.path.join(k612, ".
 # Values read on the unit after stock Linux (research/cold-boot-contract.md
 # section 2): every fixup must be a no-op on them, except OSD1's address.
 STOCK = {"sys": {0x044: 0xffffffff, 0x048: 0xffffffff, 0x04c: 0xffffffff, 0x050: 0xffffffff, 0x074: 0xffffffff,
-                 0x078: 0xfffffffb, 0x064: 0x002101de, 0x06c: 0x00080000, 0x054: 0x58c10095, 0x060: 0x04100001,
+                 0x078: 0xfffffffb, 0x064: 0x002101de, 0x06c: 0x00080000, 0x060: 0x04100001,
                  0x1c0: 0x11111111, 0x1c4: 0x11111111, 0x1c8: 0x11111111, 0x1cc: 0x00001111, 0x1e0: 0x000a5555,
                  0x1e4: 0x3f140000, 0x1ec: 0x00000bbf, 0x1f0: 0x555547ec},
          "lcdc": {0x074: 0x000260ff, 0x060: 0x03000204, 0x064: 0x00033001, 0x068: 0x03020100, 0x06c: 0x00033004,
@@ -308,16 +308,16 @@ for img in imgs.split():
     fbs = re.findall(r"framebuffer@([0-9a-f]+) \{(.*?)\n\t\};", t, re.S)
     say(len(re.findall(r'"simple-framebuffer"', t)) == 1 and len(fbs) == 1 and fbs[0][0] == "b658000" and "reg = <0xb658000 0x258000>;" in fbs[0][1],
         "%s: exactly one simple-framebuffer (the hidden console), at 0x0B658000 (0x258000 bytes)" % img)
-    # The boot splash (research/boot-branding.md): branding/splash.oms, drawn into the
+    # The boot splash (research/boot-branding.md): branding/local/splash.oms, drawn into the
     # first half (where OSD1 points), the console flip to the second half on OSD1's
     # address register, a 60 s deadline; the old stripe is gone.
-    oms = rd(os.path.join(k612, "branding", "splash.oms"))
+    oms = rd(os.path.join(k612, "branding", "local", "splash.oms"))
     pimg = subprocess.run(["fdtget", "-t", "bx", dtbp, "/coldboot", "p2000,splash-image"], capture_output=True, text=True).stdout.split()
-    say(bytes(int(b, 16) for b in pimg) == oms and oms[:4] == b"OMS1" and struct.unpack_from("<HH", oms, 4) == (1280, 480) and len(oms) <= 32768,
-        "%s: /coldboot p2000,splash-image = branding/splash.oms (OMS1 1280x480, %d bytes, sha256 %s)" % (img, len(oms), hashlib.sha256(oms).hexdigest()[:16]))
-    say(fdt(dtbp, "/coldboot", "p2000,splash", "x") == "b400000 500 1e0 1400" and fdt(dtbp, "/coldboot", "p2000,splash-console", "x") == "b658000 e0500080" and
+    say(bytes(int(b, 16) for b in pimg) == oms and oms[:4] == b"OMS1" and struct.unpack_from("<HH", oms, 4) == (400, 240) and len(oms) <= 32768,
+        "%s: /coldboot p2000,splash-image = branding/local/splash.oms (OMS1 400x240, %d bytes, sha256 %s)" % (img, len(oms), hashlib.sha256(oms).hexdigest()[:16]))
+    say(fdt(dtbp, "/coldboot", "p2000,splash", "x") == "b400000 190 f0 640" and fdt(dtbp, "/coldboot", "p2000,splash-console", "x") == "b658000 e0500080" and
         fdt(dtbp, "/coldboot", "p2000,splash-timeout-ms", "u") == "60000" and fdt(dtbp, "/coldboot", "p2000,stripe") is None,
-        "%s: splash at 0x0B400000 1280x480/5120, console 0x0B658000 via OSD1 address 0xE0500080, 60 s deadline, no stripe" % img)
+        "%s: splash at 0x0B400000 400x240/1600, console 0x0B658000 via OSD1 address 0xE0500080, 60 s deadline, no stripe" % img)
     lw = [int(v, 16) for v in (fdt(dtbp, "/coldboot/lcdc", "p2000,rmw", "x") or "").split()]
     say((0x80, 0xffffffff, 0x0b400000) in list(zip(lw[0::3], lw[1::3], lw[2::3])),
         "%s: the lcdc block points OSD1 at the splash buffer (0x0B400000)" % img)
@@ -403,7 +403,7 @@ if nand:
         "initramfs /init is initramfs/init + install/init.patch + install/init-nand.patch")
     extra = (("bin/p2000-autostart", "install/p2000-autostart-nand"), ("lib/p2000/p2000-autostart-install.sh", "install/p2000-autostart"),
              ("lib/p2000/nand-root.sh", "install/nand-root.sh"), ("lib/p2000/flash-carry.sh", "install/flash-carry.sh"),
-             ("lib/p2000/wifi-watch.sh", "install/wifi-watch.sh"),
+             ("lib/p2000/wifi-watch.sh", "install/wifi-watch.sh"), ("lib/p2000/usb-media.sh", "install/usb-media.sh"),
              ("bin/p2000-state", "install/p2000-state"), ("lib/p2000/addon-root.sh", "install/addon-root.sh"),
              ("bin/p2000-ssh", "install/p2000-ssh"), ("lib/p2000/bootlog.sh", "install/bootlog.sh"),
              ("bin/p2000-bootlog", "install/p2000-bootlog"), ("bin/p2000-wifi-country", "install/p2000-wifi-country"),
@@ -444,6 +444,10 @@ if nand:
     sk = files.get("bin/p2000-sshkey", b"")
     say(sk[:4] == b"\x7fELF" and sk[18:20] == b"\x28\x00" and b"/lib/ld-linux" not in sk and 0 < len(sk) <= 32768,
         "nand: initramfs /bin/p2000-sshkey is a static ARM binary (%d bytes)" % len(sk))
+    # The USB drive mounter (install/p2000-usbmedia.c): static ARM, small.
+    um = files.get("bin/p2000-usbmedia", b"")
+    say(um[:4] == b"\x7fELF" and um[18:20] == b"\x28\x00" and b"/lib/ld-linux" not in um and 0 < len(um) <= 32768,
+        "nand: initramfs /bin/p2000-usbmedia is a static ARM binary (%d bytes)" % len(um))
     # The MCU listener, nolibc (inner.sh): the build's own binary, static ARM, small.
     sm = files.get("bin/p2000-mculisten", b"")
     say(sm == rd(os.path.join(O, "p2000-initramfs/p2000-mculisten")) and sm[:4] == b"\x7fELF" and sm[18:20] == b"\x28\x00" and
@@ -452,7 +456,7 @@ if nand:
 say(not any(re.search(r"(test|modlist)\.sh$|quiet-test|autostart-test", n) for n in kinds), "initramfs carries no test harness or build helper")
 kid = rd(os.path.join(out, "p2000-kernel-id"))
 say(files.get("etc/p2000-kernel-id") == kid and re.fullmatch(rb"[0-9a-f]{64}\n", kid) is not None, "initramfs /etc/p2000-kernel-id = %s" % kid.decode().strip()[:16])
-groups = ("bt", "i2c", "audio", "media", "revcam")
+groups = ("bt", "i2c", "audio", "media", "revcam", "usbfs")
 for g in groups:
     p = "lib/modules/p2000/%s/" % g
     mine = sorted(n[len(p):] for n in files if n.startswith(p))
@@ -529,7 +533,7 @@ say(os.path.exists(mp) and os.access(mp, os.X_OK) and static_arm(rd(mp)),
 dp = os.path.join(x, "bin/openp2000-dsp")
 say(os.path.exists(dp) and os.access(dp, os.X_OK) and static_arm(rd(dp)),
     "p2000-modules.sqsh bin/openp2000-dsp: static ARM, executable (%d bytes)" % (len(rd(dp)) if os.path.exists(dp) else 0))
-say(sorted(want) == have, "p2000-modules.sqsh holds exactly the five groups (bt i2c audio media revcam), the Bluetooth firmware, hostapd, p2000-mcu-ready, openp2000-dsp and the id%s"
+say(sorted(want) == have, "p2000-modules.sqsh holds exactly the six groups (bt i2c audio media revcam usbfs), the Bluetooth firmware, hostapd, p2000-mcu-ready, openp2000-dsp and the id%s"
     % ("" if sorted(want) == have else " (extra: %s; missing: %s)" % (sorted(set(have) - set(want)), sorted(set(want) - set(have)))))
 say(rd(os.path.join(x, "p2000-kernel-id")) == kid, "%s id = the initramfs id" % modimg)
 if nand:

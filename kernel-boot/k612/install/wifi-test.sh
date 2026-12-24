@@ -681,6 +681,7 @@ mkdir -p "$R/newroot/root/.cache/gstreamer-1.0"
 CPPRIV=c0ffee11c0ffee22c0ffee33c0ffee44c0ffee55c0ffee66c0ffee77c0ffee88 CPPEER=feedbeef01feedbeef02feedbeef03feedbeef04feedbeef05feedbeef06feed
 printf '{"priv":"%s","pub":"ab","pi":"5b0e6a2c-fake"}' "$CPPRIV" > "$R/newroot/root/.config/LIVI/cp/identity.json"
 printf '{"phone-1":"%s"}' "$CPPEER" > "$R/newroot/root/.config/LIVI/cp/pairings.json"
+printf '{"sender-1":"%s"}' "$CPPEER" > "$R/newroot/root/.config/LIVI/cp/airplay-pairings.json"
 mkdir -p "$R/state/diag"; echo "7 noap at=30s steps=0 usb=0 cause=nousb k=6.12.118-install-nand" > "$R/state/diag/history"
 { echo "boot 7: noap at 30 s; earlier record line"; echo "an old record: ssid carplay_$SFX, SHA256:$FPB, $SSID2"; echo "[uptime 19.0] [cp] CarPlayAvailability wired=Some(X { available: Some(true), usb_transport_identifier: Some(\"$USBID\") })"; } > "$R/state/diag/rec-7.txt"
 # a fake /proc for the summary's CPU section (diag_cpu): process 845 is core, 1250 the media host

@@ -87,9 +87,17 @@ static bool hard_reset = true;
 module_param(hard_reset, bool, 0444);
 MODULE_PARM_DESC(hard_reset, "reset the decoder with GPIO 0 like stock (else soft reset, reg 0x80)");
 
-static bool ahd;
+static bool ahd = true;
 module_param(ahd, bool, 0444);
-MODULE_PARM_DESC(ahd, "size the buffers for 720p cameras (7.4 MiB of frames instead of 3.3 MiB)");
+MODULE_PARM_DESC(ahd, "size the buffers for 720p cameras (default 1: 7.4 MiB of frames instead of 3.3 MiB)");
+
+static int input = 1;
+module_param(input, int, 0444);
+MODULE_PARM_DESC(input, "decoder video input, register 0xD3: 1 (default, what stock reads while reversing) or 0");
+
+static bool detect = true;
+module_param(detect, bool, 0444);
+MODULE_PARM_DESC(detect, "follow the format the decoder sees (default 1); 0 stays with cam_mode, 720p only between 25 and 30 pictures/s");
 
 static bool pal_progressive = true;
 module_param(pal_progressive, bool, 0444);
@@ -129,13 +137,13 @@ static int status_ms = 200;
 module_param(status_ms, int, 0444);
 MODULE_PARM_DESC(status_ms, "decoder status poll while capturing; status bit 4 (no video) hides the picture (default 200, 0 off)");
 
-/* The camera area of the UI's reverse view (ui/reverse.slint: 1280 - 432 px sensor panel). */
-static int out_x, out_y, out_w = 848, out_h = 480;
+/* The camera area of the UI's reverse view (ui/reverse.slint: the whole 400x240 panel). */
+static int out_x, out_y, out_w = 400, out_h = 240;
 module_param(out_x, int, 0444);
 module_param(out_y, int, 0444);
 module_param(out_w, int, 0444);
 module_param(out_h, int, 0444);
-MODULE_PARM_DESC(out_w, "picture width on the panel (default 848: the camera area of the UI's reverse view; 1280 full screen as stock)");
+MODULE_PARM_DESC(out_w, "picture width on the panel (default 400, full screen as stock)");
 
 /* ---- hardware ---------------------------------------------------------- */
 
@@ -1003,7 +1011,12 @@ static void decoder_init(struct revcam *rc)
 		msleep(100);
 		dec_write(rc, RN_RESET, 0x30);
 	}
-	dec_write(rc, RN_CHANNEL, 0);
+	/*
+	 * Stock's reset writes 0, but dvr_start (0x8030a90c) and dvr_enter_carback
+	 * select channel 0, and rn6752_select_channel (0x8030e55c) writes the
+	 * number inverted: the camera is read from input 1.
+	 */
+	dec_write(rc, RN_CHANNEL, !!input);
 	dec_write(rc, 0x1a, 0x83);	/* no blue screen */
 	rc->dec_id = dec_identify(rc);
 	if (rc->dec_id <= DEC_UNKNOWN)
@@ -1297,7 +1310,7 @@ static int revcam_probe(struct platform_device *pdev)
 	int i, ret;
 
 	if (mode < 0 || mode > 2 || (layer != 3 && layer != 4) || out_w < 16 || out_h < 16 ||
-	    out_x < 0 || out_y < 0 || out_x + out_w > 1280 || out_y + out_h > 480 || frame_timeout_ms < 60)
+	    out_x < 0 || out_y < 0 || out_x + out_w > 400 || out_y + out_h > 240 || frame_timeout_ms < 60)
 		return -EINVAL;
 	rc = devm_kzalloc(dev, sizeof(*rc), GFP_KERNEL);
 	if (!rc)

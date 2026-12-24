@@ -66,6 +66,12 @@ avahi-daemon avahi-utils rfkill wireless-regdb"
 # parser/payloader plugins (videoparsersbad, rtp) contain h265parse and
 # rtph265pay/depay but no decoder; v4l2codecs registers v4l2slh265dec only if
 # a media device supports it (the Hantro G1 does not).
+# The same holds for every other video format since 2026-12-23: no software decoder for H.264,
+# VP8/VP9 or MPEG-4 (libav's video decoders, vpx, openh264, ...) may be listed. The one core
+# cannot play them, and playbin3 would choose them. H.264 is the hardware's.
+# Music and video files from a USB drive (research/usb-media-20261223.md): ogg, vorbis, wavparse,
+# aiff, matroska, avi and apetag are here for them; MP3, FLAC and ALAC come from the slim FFmpeg
+# below (libav), their parsers from audioparsers, MP4/MOV from isomp4, ID3 tags from id3demux.
 GST_KEEP_PLUGINS="
 coreelements app typefindfunctions pbtypes
 playback
@@ -76,6 +82,7 @@ opus opusparse rtp rtpmanager audioparsers faad
 audiotestsrc videotestsrc
 waylandsink kms
 isomp4 mpegtsdemux adaptivedemux2 soup id3demux
+ogg vorbis wavparse aiff matroska avi apetag
 fbdevsink
 "
 
@@ -101,10 +108,11 @@ SQSH_BLOCK=${SQSH_BLOCK:-65536}
 mkdir -p "$OUT"
 BINS=$(sh "$HERE/find-bins.sh")
 set --
-# ---- Optional: slim FFmpeg AAC decoder (avdec_aac) --------------------------
-# ffmpeg-slim/build.sh builds a minimal FFmpeg (AAC, MP3 and ALAC decoders only) and the matching
+# ---- Optional: slim FFmpeg audio decoders (avdec_aac, alac, flac, mp3float) --
+# ffmpeg-slim/build.sh builds a minimal FFmpeg (audio decoders only) and the matching
 # libgstlibav.so as one tar (research/aac-decoder-ffmpeg.md). AAC_FFMPEG=auto (default)
-# installs it when the tar exists, 1 requires it, 0 leaves it out. It only adds the
+# installs it when the tar exists, 1 requires it, 0 leaves it out (then MP3, FLAC and ALAC
+# files do not play, and AirPlay has no ALAC). For CarPlay it only adds the
 # element; the launcher keeps using faad until LIVI_AUDIO_AAC_DECODER=avdec_aac is set.
 FFSLIM_TAR=${FFMPEG_SLIM_TAR:-$HERE/../../build/k612/ffmpeg-slim/ffmpeg-slim.tar}
 AAC_FFMPEG=${AAC_FFMPEG:-auto}

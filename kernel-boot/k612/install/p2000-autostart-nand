@@ -31,6 +31,9 @@
 # p2000-revcam.conf of a stick plugged in while the unit runs, copied to FILE:
 # kept for the next starts and applied to the camera driver once reverse is
 # off (install/p2000-autostart revcam_stick). Status lines "revcam-stick ...".
+# "p2000-autostart usbfs" (the USB drive mounter, install/p2000-usbmedia.c, runs
+# it when it meets the first exFAT drive): loads the usbfs group (exFAT), which
+# costs nothing until then. Status line "usbfs ...".
 # P2000_NAND_LIB=1 only defines the functions (install/autostart-test.sh).
 set -u
 P2000_INSTALL_LIB=1
@@ -125,10 +128,20 @@ livi_late() {
 	else mark livi-late "failed (openp2000-carplay start)"; return 1; fi
 }
 
+usbfs_load() {
+	kmod_mounted || [ -d "$KMOD_DIR/usbfs" ] || { mark usbfs "failed (no modules attached)"; return 1; }
+	cmp -s "$KMOD_DIR/usbfs/SHA256SUMS" "$MODS/usbfs/SHA256SUMS" || { mark usbfs "failed (not this kernel's modules)"; return 1; }
+	for m in $(cat "$MODS/usbfs/load-order.txt"); do
+		mod_loaded "$m" || mod_builtin "$m" || insmod_ko "$MODS/usbfs/$m" || { mark usbfs "failed (insmod $m)"; return 1; }
+	done
+	mark usbfs loaded
+}
+
 if [ "${P2000_NAND_LIB:-0}" != 1 ]; then
 	case ${1:-} in
 	livi-late) livi_late ;;
 	revcam-stick) revcam_stick "${2:-}" ;;
+	usbfs) usbfs_load ;;
 	*) main "$@" ;;
 	esac
 fi

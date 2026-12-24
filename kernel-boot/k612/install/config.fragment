@@ -65,6 +65,14 @@ CONFIG_BOOTPARAM_SOFTLOCKUP_PANIC=y
 # until init copies them to the stick (128 KiB, as the spike).
 CONFIG_LOG_BUF_SHIFT=17
 
+# exFAT, as a module of the root image (group "usbfs"), loaded when the first
+# exFAT drive is plugged in (install/p2000-usbmedia.c). It converts names to
+# UTF-8 itself; so does FAT with the mount option utf8=1 (NLS_ISO8859_1, built
+# in, only folds the case). No NLS_UTF8: nothing here uses it, and FAT warns
+# against iocharset=utf8. The spike has GPT and MBR partitions built in.
+CONFIG_EXFAT_FS=m
+CONFIG_EXFAT_DEFAULT_IOCHARSET="utf8"
+
 # Reading registers from user space (busybox devmem) for the comparison of the
 # cold state with the stock dumps.
 CONFIG_DEVMEM=y

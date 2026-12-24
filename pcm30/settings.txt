@@ -191,7 +191,7 @@ SPLASH=/k612/branding/local/splash.oms
 === kernel-boot/k612/install/build.sh
 # fingerprint of our kernel: changes with every kernel or start script change
 --- upstream
-BASE=7bcdea905764351ff48fa589cc6c01f3799861b700e4f075813349855919feec
+BASE=f1d75836538316b501a57e64536cec7f392f6a67c62bdaa284ad788a131cbb38
 --- ours
 BASE=469b282928b841886a245135a8691c66d7c25a485ecdd9b1e04900b1b1215115
 --- end
@@ -489,7 +489,7 @@ static bool ahd = true;
 module_param(ahd, bool, 0444);
 MODULE_PARM_DESC(ahd, "size the buffers for 720p cameras (default 1: 7.4 MiB of frames instead of 3.3 MiB)");
 --- end
-# camera: read from the decoder's input 1, as the original kernel does while reversing
+# camera: whether the format the decoder sees wins over the setting
 --- upstream
 static bool pal_progressive = true;
 --- ours
@@ -497,21 +497,7 @@ static bool detect = true;
 module_param(detect, bool, 0444);
 MODULE_PARM_DESC(detect, "follow the format the decoder sees (default 1); 0 stays with cam_mode, 720p only between 25 and 30 pictures/s");
 
-static int input = 1;
-module_param(input, int, 0444);
-MODULE_PARM_DESC(input, "decoder video input, register 0xD3: 1 (default, what stock reads while reversing) or 0");
-
 static bool pal_progressive = true;
---- end
---- upstream
-	dec_write(rc, RN_CHANNEL, 0);
---- ours
-	/*
-	 * Stock's reset writes 0, but dvr_start (0x8030a90c) and dvr_enter_carback
-	 * select channel 0, and rn6752_select_channel (0x8030e55c) writes the
-	 * number inverted: the camera is read from input 1.
-	 */
-	dec_write(rc, RN_CHANNEL, !!input);
 --- end
 # screen: the camera picture fills it
 --- upstream

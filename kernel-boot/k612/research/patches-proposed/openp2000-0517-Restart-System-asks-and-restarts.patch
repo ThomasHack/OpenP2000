@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Thomas Hack <mail.thomas.hack+github@gmail.com>
 Date: Wed, 23 Dec 2026 12:31:00 +0100
-Subject: [PATCH 517/523] Restart System asks and restarts
+Subject: [PATCH 517/531] Restart System asks and restarts
 
 LIVI's page has no rows, it restarts when it is opened; the P2000 UI did not
 do that and showed an empty page. The row now asks "Restart OpenP2000?"
@@ -78,10 +78,10 @@ index d3a0942d..3832212f 100644
          match self.view.choices.get(i).map(|c| &c.act) {
              Some(Act::Send(action)) => Outcome::Forget(action.clone()),
 diff --git a/native/crates/livi-ui/examples/openp2000_simulator.rs b/native/crates/livi-ui/examples/openp2000_simulator.rs
-index 4aeba82e..24284311 100644
+index e0849546..cad77597 100644
 --- a/native/crates/livi-ui/examples/openp2000_simulator.rs
 +++ b/native/crates/livi-ui/examples/openp2000_simulator.rs
-@@ -1125,8 +1125,14 @@ impl Controller {
+@@ -1141,8 +1141,14 @@ impl Controller {
              phones::Outcome::Moved => self.show_forget(ui),
              phones::Outcome::Cancel => self.close_forget(ui, false),
              phones::Outcome::Forget(action) => {
@@ -98,7 +98,7 @@ index 4aeba82e..24284311 100644
                  self.phone_act(action);
                  self.close_forget(ui, true);
              }
-@@ -1195,16 +1201,29 @@ impl Controller {
+@@ -1211,16 +1217,29 @@ impl Controller {
              == Some(phones::ROUTE)
      }
  
@@ -134,7 +134,7 @@ index 4aeba82e..24284311 100644
              phones::Step::Show(id) => {
                  self.phone_act(Action::SelectDevice { id });
                  self.open_page(ui, Page::Projection);
-@@ -1743,6 +1762,8 @@ impl Controller {
+@@ -1774,6 +1793,8 @@ impl Controller {
                              } else if row.change.is_some() {
                                  // A button with its own change: in place too.
                                  return self.press(ui, index);
@@ -143,7 +143,7 @@ index 4aeba82e..24284311 100644
                              } else if self.settings().opens(&self.route, row.node) {
                                  self.route.push(row.node);
                              }
-@@ -7326,6 +7347,36 @@ mod phones_tests {
+@@ -7427,6 +7448,36 @@ mod phones_tests {
          Action::ForgetDevice { id: format!("aa:00:00:00:00:0{n}") }
      }
  

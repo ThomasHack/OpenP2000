@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Thomas Hack <mail.thomas.hack+github@gmail.com>
 Date: Mon, 21 Dec 2026 16:59:00 +0100
-Subject: [PATCH 504/523] Phones on the small panel: icon buttons and one wide
+Subject: [PATCH 504/531] Phones on the small panel: icon buttons and one wide
  Forget all
 
 Below 600x320 each phone has a bin and the CarPlay row an open icon in
@@ -29,10 +29,10 @@ Signed-off-by: Thomas Hack <mail.thomas.hack+github@gmail.com>
  create mode 100644 native/crates/livi-ui/ui/icons/DeleteOutlined.svg
 
 diff --git a/native/crates/livi-ui/examples/openp2000_simulator.md b/native/crates/livi-ui/examples/openp2000_simulator.md
-index 00e04305..cbc094af 100644
+index 51beefa7..c28c0b6e 100644
 --- a/native/crates/livi-ui/examples/openp2000_simulator.md
 +++ b/native/crates/livi-ui/examples/openp2000_simulator.md
-@@ -100,11 +100,16 @@ touched by them. Home (`ui/home_compact.slint`) shows five tiles in two rows of
+@@ -130,11 +130,16 @@ touched by them. Home (`ui/home_compact.slint`) shows five tiles in two rows of
  three: CarPlay, Android Auto, Media, Phones and Settings. Turning the knob walks through them, Up and Down change the row. Back
  on a page a tile opened leads Home. Android
  Auto opens the projection page under its own name; no phone support is implied.
@@ -51,10 +51,10 @@ index 00e04305..cbc094af 100644
  tile by knob and touch and uses the column's buttons (`compact-*.png`).
  
 diff --git a/native/crates/livi-ui/examples/openp2000_simulator.rs b/native/crates/livi-ui/examples/openp2000_simulator.rs
-index cae296a0..7d3f9f30 100644
+index 83b1ebf8..74959459 100644
 --- a/native/crates/livi-ui/examples/openp2000_simulator.rs
 +++ b/native/crates/livi-ui/examples/openp2000_simulator.rs
-@@ -1328,8 +1328,9 @@ impl Controller {
+@@ -1351,8 +1351,9 @@ impl Controller {
                      (title, rows)
                  };
                  // The small panel says it in a card, as CarPlay's page does.
@@ -65,7 +65,7 @@ index cae296a0..7d3f9f30 100644
                      && rows.first().is_some_and(|r| r.label == phones::EMPTY);
                  let (head, text) = phones::EMPTY.split_once(". ").filter(|_| empty).unwrap_or_default();
                  s.set_empty_title(head.into());
-@@ -1357,6 +1358,14 @@ impl Controller {
+@@ -1380,6 +1381,14 @@ impl Controller {
                              // (`phones_step` acts).
                              if on_phones && row.kind == ModelRowKind::Button {
                                  data.kind = RowKind::Button;
@@ -80,7 +80,7 @@ index cae296a0..7d3f9f30 100644
                              }
                              data
                          })
-@@ -4541,6 +4550,24 @@ fn phones_checks(
+@@ -4609,6 +4618,24 @@ fn phones_checks(
      let drawn = ui.global::<SettingsState>().get_rows();
      assert!((0..4).all(|i| drawn.row_data(i).unwrap().kind == RowKind::Button), "drawn as buttons");
      capture("phones-list")?;

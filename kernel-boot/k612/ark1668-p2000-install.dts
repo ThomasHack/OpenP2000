@@ -46,7 +46,7 @@
 	 */
 
 	/*
-	 * U-Boot's "disconfig" sets OSD1 to ARGB8888 1280x480 at 0x0B400000
+	 * U-Boot's "disconfig" sets OSD1 to ARGB8888, panel size, at 0x0B400000
 	 * (uboot.bin 0x688d0-0x68918) and clears it; the boot logo is on OSD2
 	 * at 0x0BE00000. /coldboot draws the OpenP2000 splash into 0x0B400000 and
 	 * points OSD1 there; the text console runs on the second half of the
@@ -112,10 +112,10 @@
 
 		/*
 		 * The OpenP2000 boot splash (research/boot-branding.md): drawn into
-		 * the buffer OSD1 shows (1280x480 ARGB8888, 5120 bytes a line)
+		 * the buffer OSD1 shows (400x240 ARGB8888, 1600 bytes a line)
 		 * before the blocks below switch the display from U-Boot's logo
 		 * to OSD1, so it replaces the logo directly. The picture is
-		 * branding/splash.oms (OMS1, copied here by install/inner.sh).
+		 * branding/local/splash.oms (OMS1, copied here by install/inner.sh).
 		 * The console (simplefb at 0x0B658000) draws as before but stays
 		 * hidden; OSD1's address register (lcdc +0x080) is pointed at it
 		 * on request (init: p2000-diag.on, no root, autostart off or
@@ -123,7 +123,7 @@
 		 * has taken the display over after 60 s. The LCD driver binding
 		 * releases the display for good.
 		 */
-		p2000,splash = <0x0b400000 1280 480 5120>;
+		p2000,splash = <0x0b400000 400 240 1600>;
 		p2000,splash-image = /incbin/("openp2000-splash.oms");
 		p2000,splash-console = <0x0b658000 0xe0500080>;
 		p2000,splash-timeout-ms = <60000>;
@@ -164,13 +164,9 @@
 				 */
 				<0x06c 0x0003ff00 0x00000000>,
 				/*
-				 * Panel clock, LCD fields only (source [10:7] = 1,
-				 * dividers [22:19] = 8 and [6:4] = 1, bits 23, 2, 0):
-				 * 0x54 = 58C10095 [stock]. U-Boot computes the same
-				 * fields from the same arkdata (uboot.bin 0x6e07c),
-				 * so this should find nothing to change.
+				 * The panel clock (0x54) stays as U-Boot computes it
+				 * from the unit's own arkdata (uboot.bin 0x6e07c).
 				 */
-				<0x054 0x00f807ff 0x00c00095>,
 				<0x060 0x0f000000 0x04000000>,
 				/* LCD pads (r, g, b, DE/CLK/VS/HS) [stock], as U-Boot sets them. */
 				<0x1c0 0xffffffff 0x11111111>,
@@ -258,7 +254,7 @@
 		 * LCD controller: only the layer the boot console draws on.
 		 * Timing, panel clock and pads are U-Boot's (it shows the logo
 		 * with them) until the ARK LCD driver starts and programs its
-		 * own. OSD1: buffer 0x0B400000, 1280x480, ARGB8888 with global
+		 * own. OSD1: buffer 0x0B400000, 400x240, ARGB8888 with global
 		 * alpha FF (0x74 = 000260FF), layer priorities and CONTROL as
 		 * read after stock [stock]: OSD1 on, OSD2 (U-Boot's logo),
 		 * OSD3 and video off. The console then covers the logo, which
@@ -271,8 +267,8 @@
 			p2000,dump = <0x000 0x1dc>;
 			p2000,rmw =
 				<0x080 0xffffffff 0x0b400000>,
-				<0x078 0xffffffff 0x001e0500>,
-				<0x170 0xffffffff 0x001e0500>,
+				<0x078 0xffffffff 0x000f0190>,
+				<0x170 0xffffffff 0x000f0190>,
 				<0x07c 0xffffffff 0x00000000>,
 				<0x160 0xffffffff 0x00000000>,
 				<0x074 0x007ff0ff 0x000260ff>,

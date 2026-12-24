@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Thomas Hack <mail.thomas.hack+github@gmail.com>
 Date: Tue, 22 Dec 2026 00:02:28 +0100
-Subject: [PATCH 512/523] Touches on the phone's picture go to the phone
+Subject: [PATCH 512/531] Touches on the phone's picture go to the phone
 
 The projection page reported them and nothing sent them on. Not under the
 reverse view and not while the calibration is open. A touch that only goes
@@ -17,7 +17,7 @@ Signed-off-by: Thomas Hack <mail.thomas.hack+github@gmail.com>
  1 file changed, 108 insertions(+), 3 deletions(-)
 
 diff --git a/native/crates/livi-ui/examples/openp2000_simulator.rs b/native/crates/livi-ui/examples/openp2000_simulator.rs
-index b3a14625..844dea0f 100644
+index ac80ae6c..7919431b 100644
 --- a/native/crates/livi-ui/examples/openp2000_simulator.rs
 +++ b/native/crates/livi-ui/examples/openp2000_simulator.rs
 @@ -15,7 +15,9 @@ use std::time::Duration;
@@ -30,25 +30,25 @@ index b3a14625..844dea0f 100644
  use livi_ui_model::settings::{
      dsp_eq, first_setup, raw_schema, schema, ssh_access, touch_panel, web_setting, wifi_country,
  };
-@@ -884,6 +886,9 @@ struct Controller {
-     forget: Option<phones::Confirm>,
-     forget_focus: i32,
+@@ -894,6 +896,9 @@ struct Controller {
      phone_actions: Vec<Action>,
+     /// The Media page's sources (`media`, `media_ui`).
+     media: media_ui::Shown,
 +    /// The latest touch on the phone's picture, until the `--core` loop (or
 +    /// a check) takes it.
 +    phone_touch: Option<Input>,
      /// The touch panel's calibration while it is open, what a button on
      /// Settings > System > Touch asked for, and a matrix the loop is to give
      /// its `Touch` (`Some(None)`: the default).
-@@ -926,6 +931,7 @@ impl Controller {
-             forget: None,
+@@ -937,6 +942,7 @@ impl Controller {
              forget_focus: 0,
              phone_actions: Vec::new(),
+             media: media_ui::Shown::default(),
 +            phone_touch: None,
              calibration: None,
              touch_ask: None,
              touch_matrix: None,
-@@ -1157,6 +1163,30 @@ impl Controller {
+@@ -1173,6 +1179,30 @@ impl Controller {
          }
      }
  
@@ -79,7 +79,7 @@ index b3a14625..844dea0f 100644
      /// Whether the open settings page is Settings > Phones.
      fn on_phones(&self) -> bool {
          self.settings()
-@@ -3068,6 +3098,75 @@ fn compact_checks(
+@@ -3135,6 +3165,75 @@ fn compact_checks(
      Ok(())
  }
  
@@ -155,7 +155,7 @@ index b3a14625..844dea0f 100644
  /// The calibration's file in the output directory, none yet.
  fn calibration_test_files(output: &Path) -> std::io::Result<()> {
      let dir = output.join("touch-test");
-@@ -4698,6 +4797,7 @@ fn check(
+@@ -4765,6 +4864,7 @@ fn check(
      if compact {
          compact_checks(ui, c, &mut capture)?;
          calibration_checks(ui, c, &mut capture)?;
@@ -163,7 +163,7 @@ index b3a14625..844dea0f 100644
      }
      artwork_checks(ui, c, &mut capture)?;
      pairing_checks(ui, c, &mut capture)?;
-@@ -5372,6 +5472,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+@@ -5440,6 +5540,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
      };
      ui.on_media_back(back(controller.clone(), ui.as_weak()));
      ui.on_projection_back(back(controller.clone(), ui.as_weak()));
@@ -172,7 +172,7 @@ index b3a14625..844dea0f 100644
      // Media buttons touched: the same commands as the knob's push on them.
      let media = |c: Rc<RefCell<Controller>>, control: MediaControl| move || c.borrow_mut().media(control);
      ui.on_prev(media(controller.clone(), MediaControl::Prev));
-@@ -5676,8 +5778,7 @@ fn run_with_core(
+@@ -5749,8 +5851,7 @@ fn run_with_core(
          exit_with_input,
      } = with;
      use core_link::{Msg, Route};
@@ -182,7 +182,7 @@ index b3a14625..844dea0f 100644
      use std::sync::mpsc::RecvTimeoutError;
  
      LEAN.with(|l| l.set(true));
-@@ -5850,6 +5951,7 @@ fn run_with_core(
+@@ -5926,6 +6027,7 @@ fn run_with_core(
                  );
              }
          };
@@ -190,7 +190,7 @@ index b3a14625..844dea0f 100644
          // OpenP2000: the host's picture first, before this message's own
          // work (a state change can take seconds on the car).
          picture_mark_flip(ui, controller, mark.as_deref(), &mut mark_wait, &mut phone, seen, &mut connecting);
-@@ -5912,6 +6014,7 @@ fn run_with_core(
+@@ -5997,6 +6099,7 @@ fn run_with_core(
                      if !hear_touch(ui, controller, &mut touch, signal, reversing.on(), std::time::Instant::now()) {
                          continue;
                      }
@@ -198,8 +198,8 @@ index b3a14625..844dea0f 100644
                  } else if let Some(signal) = reverse::signal(&event) {
                      // Reversing: a frame only when the view changes (never
                      // while reverse is off).
-@@ -6034,7 +6137,9 @@ fn run_with_core(
-             on_projection
+@@ -6135,7 +6238,9 @@ fn run_with_core(
+             on_projection || controller.borrow().media_through(ui)
          });
          emit_pass(core_time);
 -        owed = true;

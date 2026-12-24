@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Thomas Hack <mail.thomas.hack+github@gmail.com>
-Date: Wed, 23 Dec 2026 20:25:48 +0100
-Subject: [PATCH 530/530] Settings: Audio > Overall volume, Car > Camera format
+Date: Wed, 23 Dec 2026 20:36:00 +0100
+Subject: [PATCH 530/531] Settings: Audio > Overall volume, Car > Camera format
 
 Overall volume: the level the MCU sets in the sound chip (11/58, 0 to 32, 1 dB a step), by knob
 and by touch, sent by openp2000-dsp only when it is moved. The MCU keeps it and cannot be asked,
@@ -803,7 +803,7 @@ index b63a740c..099bfe4b 100644
              &shown
          } else if dsp_eq::is_page(node) {
 diff --git a/native/crates/livi-ui/examples/openp2000_simulator.rs b/native/crates/livi-ui/examples/openp2000_simulator.rs
-index 70122003..23cd83f2 100644
+index 9c82f8e4..715f75e5 100644
 --- a/native/crates/livi-ui/examples/openp2000_simulator.rs
 +++ b/native/crates/livi-ui/examples/openp2000_simulator.rs
 @@ -19,7 +19,7 @@ use livi_core_proto::input::{Input, Phase, Point};
@@ -815,7 +815,7 @@ index 70122003..23cd83f2 100644
  };
  use livi_ui_model::settings::view::{
      Change, Local, Presence, Row, RowKind as ModelRowKind, Screen, Settings,
-@@ -1043,6 +1043,14 @@ impl Controller {
+@@ -1052,6 +1052,14 @@ impl Controller {
                  let _ = tx.send(core_link::Msg::Redraw);
              }
          });
@@ -830,7 +830,7 @@ index 70122003..23cd83f2 100644
          // The Web interface switch (the unit's own file and service), likewise.
          let changes = livi_ui_model::settings::web_setting::take(changes, || {
              if let Some(tx) = WAKE.lock().ok().and_then(|w| w.clone()) {
-@@ -1458,7 +1466,7 @@ impl Controller {
+@@ -1464,7 +1472,7 @@ impl Controller {
              self.show_setup(ui);
          }
          let kind = ui.global::<SettingsState>().get_kind();
@@ -839,7 +839,7 @@ index 70122003..23cd83f2 100644
              self.settings_screen(ui);
              let f = ui.global::<Focus>();
              let last = (self.target_count(ui) - 1).max(0);
-@@ -1701,6 +1709,14 @@ impl Controller {
+@@ -1711,6 +1719,14 @@ impl Controller {
          }
      }
  
@@ -854,7 +854,7 @@ index 70122003..23cd83f2 100644
      /// Opens a child page of the open page (the Equalizer's Preset and Reset).
      fn open_child(&mut self, ui: &AppWindow, child: usize) {
          if self.settings().opens(&self.route, child) {
-@@ -2014,7 +2030,8 @@ impl Controller {
+@@ -2021,7 +2037,8 @@ impl Controller {
                  self.change(self.settings().number(&self.route, value as f64, &self.state));
              }
              ScreenKind::Slider => {
@@ -864,7 +864,7 @@ index 70122003..23cd83f2 100644
                  self.change(self.settings().level(&self.route, None, value));
              }
              _ => {}
-@@ -3505,6 +3522,7 @@ fn profile_checks(
+@@ -3536,6 +3553,7 @@ fn profile_checks(
      assert_eq!(system.last().map(String::as_str), Some("Restart System"), "Restart is last: {system:?}");
      assert!(p2000.find(&["audio", "callAudio"]).is_none() && p2000.find(&["callAudio"]).is_none(), "no Call quality page");
      assert_eq!(p2000.find(&["audio", dsp_eq::ROUTE]).map(|_| ()), Some(()), "Audio holds the Equalizer");
@@ -872,7 +872,7 @@ index 70122003..23cd83f2 100644
      assert!(p2000.find(&[profile::DEVELOPER_ROUTE]).is_none());
      assert_eq!(root_labels(&developer), [&sections[..], &["Developer"][..]].concat());
      assert!(developer.find(&[profile::DEVELOPER_ROUTE, "general", "keyBindings"]).is_some());
-@@ -4025,6 +4043,7 @@ fn car_setting_test_files(output: &Path) -> std::io::Result<()> {
+@@ -4056,6 +4074,7 @@ fn car_setting_test_files(output: &Path) -> std::io::Result<()> {
          std::env::set_var("OPENP2000_CAR_SETTINGS_FILE", dir.join("state/car-settings.conf"));
          std::env::set_var("OPENP2000_CAR_SETTINGS_DEFAULT", dir.join("etc-car-settings.conf"));
          std::env::set_var(tyres::FILE_ENV, dir.join("state/tyres.conf"));
@@ -880,7 +880,7 @@ index 70122003..23cd83f2 100644
      }
      Ok(())
  }
-@@ -4182,7 +4201,7 @@ fn car_rows_checks(
+@@ -4213,7 +4232,7 @@ fn car_rows_checks(
              tap(ui, "Up")?;
          }
          tap(ui, "Enter")?;
@@ -889,7 +889,7 @@ index 70122003..23cd83f2 100644
          for _ in 0..=at {
              tap(ui, "Down")?; // choice 0 is the first stop after Back
          }
-@@ -4197,6 +4216,8 @@ fn car_rows_checks(
+@@ -4228,6 +4247,8 @@ fn car_rows_checks(
          assert_eq!(labels.pop().as_deref(), Some("Tyres"));
          assert_eq!(value_of("Tyres").as_deref(), Some("Winter"), "the choice without a file");
      }
@@ -898,7 +898,7 @@ index 70122003..23cd83f2 100644
      assert_eq!(
          labels,
          ["Automatic on reverse gear", "Reverse camera", "Reverse condition", "Front camera time out", "Dedicated right view", "Reverse Guidelines", "Reverse radar"]
-@@ -4228,6 +4249,20 @@ fn car_rows_checks(
+@@ -4259,6 +4280,20 @@ fn car_rows_checks(
          assert_eq!(home(), winter);
          assert!(!file.exists() && calls().is_empty(), "the tyres are not the car's");
      }
@@ -919,7 +919,7 @@ index 70122003..23cd83f2 100644
      choose("Reverse condition", 1)?;
      assert_eq!(value_of("Reverse condition").as_deref(), Some("Reverse State"));
      assert_eq!(std::fs::read_to_string(&file)?.lines().filter(|l| l.starts_with("0x")).collect::<Vec<_>>(),
-@@ -4326,7 +4361,7 @@ fn dsp_eq_test_files(output: &Path) -> std::io::Result<()> {
+@@ -4357,7 +4392,7 @@ fn dsp_eq_test_files(output: &Path) -> std::io::Result<()> {
      let tool = dir.join("openp2000-dsp");
      std::fs::write(
          &tool,
@@ -928,7 +928,7 @@ index 70122003..23cd83f2 100644
      )?;
      std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755))?;
      // SAFETY: before any other thread exists (called from main, before the UI is built).
-@@ -4334,11 +4369,76 @@ fn dsp_eq_test_files(output: &Path) -> std::io::Result<()> {
+@@ -4365,11 +4400,76 @@ fn dsp_eq_test_files(output: &Path) -> std::io::Result<()> {
          std::env::set_var("OPENP2000_DSP_TOOL", &tool);
          std::env::set_var("OPENP2000_DSP_FILE", dir.join("state/dsp-eq.conf"));
          std::env::set_var("OPENP2000_DSP_ENABLE", dir.join("dsp-eq.enable"));
@@ -1005,7 +1005,7 @@ index 70122003..23cd83f2 100644
  /// Settings > Audio > Equalizer, the graph: flat; a preset (Bass) with sending
  /// off (saved, nothing sent, the title says so); a band adjusted with the knob
  /// (push, turn, push) and clamped at +12 dB; a band set by touch; then with
-@@ -4377,6 +4477,7 @@ fn dsp_eq_checks(
+@@ -4408,6 +4508,7 @@ fn dsp_eq_checks(
      capture("settings-audio-preview")?;
      tap(ui, "Enter")?;
      assert_eq!(title(), "Audio");
@@ -1013,7 +1013,7 @@ index 70122003..23cd83f2 100644
      down_enter(ui, 1 + index_of("Equalizer").ok_or("no Equalizer row (the tool is there)")?)?;
      assert_eq!(title(), "Equalizer");
      assert_eq!(s.get_kind(), ScreenKind::Equalizer, "drawn as the graph");
-@@ -5669,6 +5770,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+@@ -5701,6 +5802,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
              c.borrow_mut().press(&ui, i.max(0) as usize);
          }
      });
@@ -1062,6 +1062,3 @@ index eb502bb0..4a3bf085 100644
      // The Web interface switch is the unit's own file and service, not core's either.
      let changes = livi_ui_model::settings::web_setting::take(changes, redraw_later(weak, client));
      send(client, changes);
--- 
-2.54.0 (Apple Git-157)
-

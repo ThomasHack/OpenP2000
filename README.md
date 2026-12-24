@@ -7,7 +7,7 @@ P2000 units are aftermarket CarPlay and Android Auto boxes that plug into a car'
 and controls. OpenP2000 by Yoni Gozman replaces the unit's Linux system with a Linux 6.12 kernel, a
 small Debian-based root file system and a new user interface. It is made for the BMW CIC: a wide
 1280x480 screen and the iDrive knob. The PCM 3.0 has a 400x240 touchscreen, so this fork changes the
-screen, the input and the interface. It is based on OpenP2000 0.7.3-alpha.
+screen, the input and the interface. It is based on OpenP2000 0.8.0-alpha.
 
 > [!IMPORTANT]
 > **This fork runs on one unit since 2026-12-23.** Picture, touch, the reverse camera, wireless CarPlay
@@ -55,7 +55,7 @@ simulates it for tests.
 | Reverse view and camera picture | Work on the unit with an NTSC camera; 720p cameras not tried |
 | Wireless CarPlay | Works on the unit, with sound; calls and Siri not checked yet |
 | Android Auto, wireless and by cable | Works on the unit, with sound and navigation voice; wireless dropped and came back by itself on one drive; calls not checked yet |
-| Music from a USB stick | AAC works on the unit; MP3 and Apple Lossless tested on a computer |
+| Music and video from a USB stick, DAB+ radio, AirPlay (new in OpenP2000 0.8.0) | Tested on a computer, not on the unit. With an earlier version AAC songs from a stick played there |
 | Restart from the settings | Works on the unit |
 | Installing from a USB stick | Works on the unit with a USB 2.0 stick; a USB 3.2 stick was not picked up |
 | Keeping settings across power cuts | Tested with simulated flash |

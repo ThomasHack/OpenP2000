@@ -16,6 +16,39 @@
 > new `branding/bootlogo.jpg` is 10,611 bytes (`3b721bee…`); the next NAND root moves a flash
 > state's `var/lib/openmmi/*.conf` to `var/lib/openp2000/` once (`install/nand-root.sh` state_migrate).
 
+## OpenP2000 0.7.3-alpha.media1 local test build: USB media, DAB+, AirPlay on 0.7.3 (built 2026-12-23; on the car 2026-12-24)
+
+**Local test build, not a release.** On the car 2026-12-24: "worked well" by the owner's report; no dump was looked at,
+and which media sources were tried is not recorded. The first flash that day wrote only the kernel (stick record:
+this kernel id with the 0.7.2-alpha.calltest2 root; no modules, no access point); why the root was skipped is not
+known. Flashed again with the same files. Released as 0.8.0. Replaces 0.7.2-alpha.media1 below. **Built from**
+`d9b8a9e` (branch `claude/airplay-dab-usb-playback-51269f`) by `release/build-release.sh`,
+VERSION 0.7.3, `release/STAGE` `alpha.media1`, 1,392 s. On top of 0.7.3: fork patches 0126 to 0133 (the ones
+0.7.2-alpha.media1 had as 0118 to 0125), the USB mounter, exFAT and the audio decoders; spike pin `BASE`
+`f1d75836`. Release gates: kernel 3,681,109 bytes (382,123 to spare), kernel id `2947eb24...`, `check-ubi.py`
+50 ok, root 419 of 688 PEBs, update tokens ok; NAND root check-inside 0 failed. Local copy:
+`.local/releases/0.7.3-alpha.media1-d9b8a9e/`.
+
+- zImage `4c478a52d9104461723740038deacedb077cc0ab119edf93301a9422f5fad867`
+- rootfs.img `bb84ddf41eaf31ffcb0ef0e4179262b38db6d369b5e61d29eb392034298f203a`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`
+- BUILDINFO `5e0b8607c77c6d47bb4fb65ac6fcd371a43332b29ff50faa3103a83478e6f972`
+
+## OpenP2000 0.7.2-alpha.media1 local test build: USB media, DAB+, AirPlay (built 2026-12-23; not on the car)
+
+**Local test build, not a release; not confirmed on the car.** **Built from** `d44a2de` (local branch
+`claude/airplay-dab-usb-playback-51269f`, not pushed) by `release/build-release.sh`, VERSION 0.7.2,
+`release/STAGE` `alpha.media1`, 1,699 s. On top of 0.7.2: fork patches 0118 to 0125, the USB mounter, exFAT and
+the audio decoders (`../research/media-sources-20261223.md`, `../research/usb-media-20261223.md`); spike pin
+`BASE` `f1d75836`. Release gates: kernel 3,681,165 bytes (382,067 to spare), kernel id `2947eb24...`,
+`check-ubi.py` 50 ok, root 418 of 688 PEBs, update tokens ok. Local copy:
+`.local/releases/0.7.2-alpha.media1-d44a2de/`.
+
+- zImage `6c2f0ae8e6a4e79ee9166a67e2e34ed5739d5e778f3ac1763e7481de8982a854`
+- rootfs.img `07d2c78f6857f33d68633fd1c0b7fd6190053f25313ea208a54aa68c9a871b5e`
+- update `fd4c7328b55789ea720829f7983ba47ca6342096da4bf9ce2f06136ad667679e`
+- BUILDINFO `7b01584ae861f69b87ebc05d75f6e57baa7603bfc493bf603d7568ae32b29c89`
+
 ## OpenP2000 0.7.2-alpha.calltest2 local test build: music and video on a busy core (built 2026-12-23; on the car 2026-12-23)
 
 **Local test build, not a release.** On the car 2026-12-23: "works perfectly" by the owner's report; no dump was

@@ -55,6 +55,27 @@ no MCU to send to. On the unit the same page drives the DSP.
 | --- |
 | <img src="../kernel-boot/k612/research/screens-openp2000/8-amber/reverse-right-20-front-rear.png" width="420" alt="Reverse view turning right with front and rear parking sensors"> |
 
+### Media sources (0.8.0)
+
+Under Media, next to the phone's own player. The drive, song and station names
+are samples.
+
+| Media sources | USB drive, folders |
+| --- | --- |
+| <img src="../kernel-boot/k612/research/screens-openp2000/9-media/media-menu-sources-usb.png" width="420" alt="Media menu with the phone, DAB+ radio, two USB drives and AirPlay"> | <img src="../kernel-boot/k612/research/screens-openp2000/9-media/media-usb-browser-now.png" width="420" alt="Folders and files of a USB drive, with the playing song at the top"> |
+
+| USB drive, playing | Before the first video |
+| --- | --- |
+| <img src="../kernel-boot/k612/research/screens-openp2000/9-media/media-usb-playing-plain.png" width="420" alt="A song playing, with shuffle, previous, pause, next, repeat and a seek bar"> | <img src="../kernel-boot/k612/research/screens-openp2000/9-media/media-video-question.png" width="420" alt="Question before the first video after a start: Cancel or Parked"> |
+
+| DAB+ radio | AirPlay |
+| --- | --- |
+| <img src="../kernel-boot/k612/research/screens-openp2000/9-media/media-radio-stations.png" width="420" alt="DAB+ radio page with a scan button, stations and favourite stars"> | <img src="../kernel-boot/k612/research/screens-openp2000/9-media/media-airplay-how.png" width="420" alt="AirPlay page with the three steps to connect a phone"> |
+
+| Media settings |
+| --- |
+| <img src="../kernel-boot/k612/research/screens-openp2000/9-media/settings-media.png" width="420" alt="Media settings: the AirPlay switch, the Wi-Fi name and the AirPlay name"> |
+
 ## Web interface
 
 Switched on from Settings on the unit, then opened on the phone at

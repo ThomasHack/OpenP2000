@@ -26,14 +26,19 @@ what carries over, what is specific to the P2000, and how to start safely.
 | --- | --- | --- |
 | <img src="kernel-boot/k612/research/screens-openp2000/8-amber/settings.png" width="270" alt="Settings menu with a preview picture on the right"> | <img src="kernel-boot/k612/research/screens-openp2000/8-amber/dsp-eq-touch.png" width="270" alt="16-band graphic equalizer, 600 Hz band selected"> | <img src="kernel-boot/k612/research/screens-openp2000/8-amber/reverse-right-20-front-rear.png" width="270" alt="Reverse view turning right, with guide lines and front and rear parking sensors"> |
 
+| Media sources | USB drive | DAB+ radio |
+| --- | --- | --- |
+| <img src="kernel-boot/k612/research/screens-openp2000/9-media/media-menu-sources-usb.png" width="270" alt="Media menu with the phone, DAB+ radio, two USB drives and AirPlay"> | <img src="kernel-boot/k612/research/screens-openp2000/9-media/media-usb-playing-plain.png" width="270" alt="A song from a USB drive playing, with shuffle, previous, pause, next, repeat and a seek bar"> | <img src="kernel-boot/k612/research/screens-openp2000/9-media/media-radio-stations.png" width="270" alt="DAB+ radio page with a scan button, a station list and favourite stars"> |
+
 | Web interface: overview | Web interface: equalizer |
 | --- | --- |
 | <img src="docs/images/web-overview.png" width="250" alt="Web interface overview page on a phone: kernel, root, memory"> | <img src="docs/images/web-equalizer.png" width="250" alt="Web interface equalizer page on a phone, with the curve and band table"> |
 
-The screen shots show the Amber interface of release 0.4.0-alpha. They come
+The screen shots show the Amber interface of release 0.4.0-alpha and the media
+sources added in 0.8.0-alpha. They come
 from the UI simulator at the unit's 1280x480, and the web shots from the web
 interface running against a mock unit on my Mac, not from the car. The album
-art is a test image. More in [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md).
+art is a test image; the drive, song and station names are samples. More in [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md).
 
 > [!WARNING]
 > **UNOFFICIAL EXPERIMENTAL SOFTWARE. INSTALL AND USE AT YOUR OWN RISK.**
@@ -118,7 +123,7 @@ never run on a unit.
 | 16-band graphic equalizer, on the screen and in the web interface | Confirmed on the car |
 | Settings and phone pairing kept across power-offs | Confirmed on the car |
 | SSH, off by default, switched on from the screen | Confirmed on the car |
-| USB songs and videos, DAB+ with a USB stick, AirPlay | Offline: built and tested off the unit only |
+| USB songs and videos, DAB+ with a USB stick, AirPlay (0.8.0) | Built: the build that has them works well on the car, but no source is confirmed there on its own |
 | Web interface at `http://openp2000.local` (plain http) | Confirmed on the car |
 | 5 GHz Wi-Fi access point on the mainline `rtw88` driver | Confirmed on the car (20 MHz; 80 MHz not yet) |
 | UI and CarPlay on upstream LIVI 10.7.0 | Confirmed on the car |

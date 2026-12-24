@@ -19,8 +19,9 @@ No dates and no promises. Roughly in order:
 - A wider Wi-Fi channel (802.11ac, 80 MHz) and a Wi-Fi country setting that
   is not fixed at build time.
 - Run the full recovery of the original system on a unit.
-- Try the new media sources on the unit: USB songs and videos, DAB+ with a
-  Raontech stick, AirPlay. Built and tested offline only
+- Confirm each new media source of 0.8.0 on the car: USB songs and videos,
+  DAB+ with a Raontech stick, AirPlay. The build runs well there; the sources
+  are tested offline only
   ([design](../kernel-boot/k612/research/media-sources-20261223.md)).
 - Slim the root image: first round done in 0.7.0 (on the car). The image
   build leaves out what nothing uses, 79.8 to 52.0 MB, so 254 of the volume's

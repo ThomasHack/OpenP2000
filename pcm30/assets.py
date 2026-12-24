@@ -27,9 +27,8 @@ PICTURES = {
     "carplay-icon-256.png": ((256, 256), "livi", UI + "/carplay-icon-256.png"),
     "home-summer.png": ((400, 186), "livi", UI + "/home-summer.png"),
     "home-winter.png": ((400, 186), "livi", UI + "/home-winter.png"),
-    "porsche-next-400.ttf": ("font", "livi", UI + "/porsche-next-400.ttf"),
-    "porsche-next-600.ttf": ("font", "livi", UI + "/porsche-next-600.ttf"),
-    "porsche-next-700.ttf": ("font", "livi", UI + "/porsche-next-700.ttf"),
+    # The font's weights; the lines are checked by livi-ui/build.rs
+    "theme.conf": ("theme", "livi", UI + "/theme.conf"),
 }
 # The icons livi-ui/build.rs puts in place of LIVI's (LOCAL_ICONS, BAR_ICONS)
 ICONS = """adjust android arrow-head-down arrow-head-left arrow-head-right arrow-head-up bluetooth camera check configurate coupe
@@ -39,11 +38,19 @@ tire trigger-finger usb view volume-up wifi""".split()
 PICTURES.update({"icons/%s.svg" % n: ("icon", "livi", UI + "/icons/%s.svg" % n) for n in ICONS})
 
 
+def with_fonts(src):
+    """PICTURES and the font: every .ttf in src, one family with a file for each weight."""
+    names = sorted(n for n in os.listdir(src) if n.endswith(".ttf")) if os.path.isdir(src) else []
+    return {**PICTURES, **{n: ("font", "livi", UI + "/" + n) for n in names or ["*.ttf"]}}
+
+
 def problem(path, size):
     try:
         head = open(path, "rb").read(24)
     except OSError:
         return "is missing"
+    if size == "theme":
+        return None if b"font-weight-" in open(path, "rb").read() else "has no font-weight- line"
     if size == "font":
         return None if head[:4] == b"\0\1\0\0" else "is not a TrueType font"
     if size == "icon":
@@ -59,12 +66,13 @@ def main(argv):
         print(__doc__.strip())
         return 2
     src = argv[2]
-    bad = ["%s %s" % (os.path.join(src, n), p) for n, (size, _, _) in PICTURES.items()
+    files = with_fonts(src)
+    bad = ["%s %s" % (os.path.join(src, n), p) for n, (size, _, _) in files.items()
            if (p := problem(os.path.join(src, n), size))]
     if bad:
         print("\n".join(bad) + "\n(pcm30/README.md lists the files)", file=sys.stderr)
         return 1
-    for name, (_, repo, target) in PICTURES.items():
+    for name, (_, repo, target) in files.items():
         path = os.path.join(src, name)
         if argv[1] == "install":
             out = os.path.join(argv[3] if repo == "openp2000" else argv[4], target)

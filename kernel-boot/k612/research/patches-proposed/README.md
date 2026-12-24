@@ -182,8 +182,10 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0530 | Settings > Audio > Overall volume (11/58 through `openp2000-dsp --volume`) and Settings > Car > Camera format (`revcam.conf`, from the next start); touches on a slider's page work |
 | 0531 | The Media page's sources, player and video controls at 400x240 |
 | 0532 | "Now Playing" on the small panel is called "Media" again |
+| 0533 | The small panel's font weights come from `ui/assets/theme.conf`, overridden by a build's own `ui/assets/local/theme.conf`; a font of one's own is every `.ttf` there; Home's bar has white icons where there are no logos |
+| 0534 | Thinner row arrows on the small panel, and a link as the icon of Settings > Connections |
 
-0501 to 0523 ran on a unit on top of 0125 (2026-12-23). On top of 0133 nothing ran on a unit yet, nor did 0524 to 0532; the tests on the Mac pass (2026-12-24).
+0501 to 0523 ran on a unit on top of 0125 (2026-12-23). On top of 0133 nothing ran on a unit yet, nor did 0524 to 0534; the tests on the Mac pass (2026-12-24).
 
 Patches 0001 through 0016 correspond to the fork branch `openp2000/main-pr` (2026-12-16): the branches named above with the author address of 0009 and 0010 set to the GitHub noreply address; same tree (`c5396452`).
 

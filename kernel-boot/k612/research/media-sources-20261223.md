@@ -1,6 +1,8 @@
 # Media sources beyond CarPlay: USB drive, DAB+, AirPlay
 
-Date: 2026-12-23. Design and offline work. **Nothing here has run on the unit.**
+Date: 2026-12-23. Design and offline work. The test build 0.7.3-alpha.media1 ran on the car on 2026-12-24 and
+works well by the owner's report; which of these parts were tried there is not recorded, and nothing
+was measured. Released as 0.8.0.
 
 ## What LIVI has, and why the P2000 does not show it
 

@@ -13,7 +13,7 @@ To release, add bullets under "Unreleased" and run
 
 ## Unreleased
 
-- Reverse camera: the decoder reads video input 1, as the original firmware does while reversing. Before, it read the other input and reported "no video". The live picture was seen on a P2000 in a Porsche with PCM 3.0 (a fork's image with this change, 23 December 2026). *Offline* for the BMW with CIC.
+Nothing yet.
 
 ## 0.8.0 (2026-12-24)
 
@@ -22,6 +22,7 @@ To release, add bullets under "Unreleased" and run
   - DAB+ radio with a USB stick that decodes by itself (Raontech, USB ID 16c0:05dc, sold as DTR-100 or C100). RTL-SDR sticks are not offered: they need more than this processor has.
   - AirPlay sound and screen mirroring from a phone on the unit's Wi-Fi. Off by default, Settings > Media.
 - The unit no longer writes a diagnostic record to a USB drive that holds only files of your own, unless the root in flash fails to start. An empty stick, or one with OpenP2000 or update files, works as before. *Offline.*
+- Reverse camera: the decoder reads video input 1, as the original firmware does while reversing. Before, it read the other input and reported "no video". The live picture was seen on a P2000 in a Porsche with PCM 3.0 (a fork's image with this change, 23 December 2026). *Offline* for the BMW with CIC. It was not in the build tested on my car.
 
 Known issues:
 

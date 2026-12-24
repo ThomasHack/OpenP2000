@@ -11,24 +11,28 @@ screen, the input and the interface. It is based on OpenP2000 0.8.0-alpha.
 
 > [!IMPORTANT]
 > **This fork runs on one unit since 2026-12-23.** Picture, touch, the reverse camera, wireless CarPlay
-> and Android Auto work there, both with sound. The interface in the pictures below is newer: it is
-> built and tested on a computer, but not tried on the unit yet.
+> and Android Auto work there, both with sound. The interface in the pictures below and everything new
+> in OpenP2000 0.8.0 are tested on a computer, but not tried on the unit yet.
 
 | Home | Connections | CarPlay |
 | --- | --- | --- |
-| <img src="pcm30/images/home.png" width="270" alt="Home screen with a bar at the bottom: Android Auto, CarPlay, Now Playing and Settings"> | <img src="pcm30/images/phones.png" width="270" alt="List of paired phones with buttons to forget or open each one"> | <img src="pcm30/images/carplay.png" width="270" alt="CarPlay page, no phone connected"> |
+| <img src="pcm30/images/home.png" width="270" alt="Home screen with a bar at the bottom: Android Auto, CarPlay, Media and Settings"> | <img src="pcm30/images/phones.png" width="270" alt="List of paired phones with buttons to forget or open each one"> | <img src="pcm30/images/carplay.png" width="270" alt="CarPlay page, no phone connected"> |
 
-| Now Playing | Settings | Equalizer |
+| Media | Settings | Equalizer |
 | --- | --- | --- |
-| <img src="pcm30/images/media.png" width="270" alt="Media player with album art, title, artist and controls"> | <img src="pcm30/images/settings.png" width="270" alt="Settings list: Connections, Android Auto and Apple CarPlay, Car, Audio, System"> | <img src="pcm30/images/equalizer.png" width="270" alt="16-band equalizer"> |
+| <img src="pcm30/images/media.png" width="270" alt="Media player with album art, title, artist and controls"> | <img src="pcm30/images/settings.png" width="270" alt="Settings list: Connections, Android Auto and Apple CarPlay, Car, Media, Audio"> | <img src="pcm30/images/equalizer.png" width="270" alt="16-band equalizer"> |
+
+| Media sources | USB drive | Phone settings |
+| --- | --- | --- |
+| <img src="pcm30/images/sources.png" width="270" alt="Media sources: phone, DAB+ radio, USB drives, AirPlay"> | <img src="pcm30/images/usb.png" width="270" alt="Folders and songs of a USB drive"> | <img src="pcm30/images/phone-settings.png" width="270" alt="Settings for Android Auto and CarPlay: wireless on or off, auto connect, appearance, volume"> |
 
 | Reverse view | Touch calibration | First start |
 | --- | --- | --- |
 | <img src="pcm30/images/reverse.png" width="270" alt="Reverse view with guide lines that follow the steering wheel"> | <img src="pcm30/images/touch-calibration.png" width="270" alt="Touch calibration, first of four crosses"> | <img src="pcm30/images/first-start.png" width="270" alt="Welcome page of the first start"> |
 
-The pictures come from the interface's own test at 400x240, not from a car. Phone names and album art
-are test data. They show the interface with its built-in icons and font; the emblem on Home makes way
-for a picture of your own (see [Build](#build)).
+The pictures come from the interface's own test at 400x240, not from a car. Phone names, songs and
+album art are test data. They show the interface as it is built from this repository. The picture on
+Home, the icons and the font can be yours: see [Your own look](#your-own-look).
 
 ## What this fork changes
 
@@ -90,17 +94,26 @@ sh release/build-release.sh
 ```
 
 It needs Docker; the result is in `release/out/`. [docs/BUILDING.md](docs/BUILDING.md) has the details.
-As it is, the image has OpenP2000's start picture, Material icons and Roboto. Put files of your own in
-`pcm30/assets/` to replace them: the start picture, the phone logos, the picture of CarPlay's button back
-to the car, two pictures of the car, icons and a font.
-[pcm30/README.md](pcm30/README.md) lists names and sizes. Do not publish an image that contains
-trademarks you have no right to use.
+
+## Your own look
+
+The start picture, the picture on Home, the icons, the font and its weights, the phone logos and the
+picture of CarPlay's button back to the car can be replaced without changing any code:
+
+1. Make the folder `pcm30/assets/`. Git ignores it, so your files stay on your computer.
+2. Put in only what you want to change, under the names in
+   [pcm30/README.md](pcm30/README.md#your-own-pictures-icons-and-font). For example `splash.png`
+   (400x240) for the start picture, or the `.ttf` files of another font.
+3. Build. Everything you did not replace stays as it is. The build stops if a file has a wrong name or
+   size, and says which.
+
+Do not publish an image that contains logos, fonts or pictures you have no right to pass on.
 
 ## This repository
 
 | Page | What it covers |
 | --- | --- |
-| [pcm30/README.md](pcm30/README.md) | The PCM 3.0's values, own pictures, taking over upstream's changes |
+| [pcm30/README.md](pcm30/README.md) | The PCM 3.0's values; your own pictures, icons and font; taking over upstream's changes |
 | [patches-proposed/README.md](kernel-boot/k612/research/patches-proposed/README.md) | The changes to LIVI as patches; ours are 0501 and up |
 | [docs/README.md](docs/README.md) | Index of all documentation |
 | [docs/INSTALL.md](docs/INSTALL.md), [docs/RECOVERY.md](docs/RECOVERY.md) | Installing, and what to do when the unit does not start |

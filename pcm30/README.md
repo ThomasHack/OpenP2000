@@ -10,31 +10,58 @@ The name phones are shown is one of these values: `carName` in `carplay-config.s
 
 `python3 -I pcm30/settings.py check` tells whether all of them are in place.
 
-## Our own pictures, icons and font
+## Your own pictures, icons and font
 
-They lie in `pcm30/assets/`, which Git ignores: they are other companies' trademarks. Never push them,
-and never publish an image built with them. The folder is a Git repository of its own, for the
-history; a normal `git clean -fdx` leaves it alone.
+Put them in `pcm30/assets/` and build. Git ignores that folder. What is not in it is the public
+version's, so one file alone is enough; without the folder everything is.
 
-| File | Size | Where it shows |
+| File | Size | What it replaces |
 | --- | --- | --- |
-| `splash.png` | 400x240 | while our system starts (reduced to 256 colours) |
-| `carplay.png`, `android-auto.png` | 60x60 | the bar on Home, the pages without a phone |
-| `carplay-icon-120.png`, `-180`, `-256` | 120x120, 180x180, 256x256 | in CarPlay on the phone's home screen: the button back to the car, "Porsche PCM". The icon of the My Porsche app (App Store, 2026-12-23), made smaller. CarPlay wants 8-bit RGBA, every pixel opaque, under 24 KB; for that the 256 has slightly fewer shades |
-| `home-summer.png`, `home-winter.png` | 400x186 | Home, over the bar, chosen in Settings > Car > Tyres (winter until then): the picture of the car, exactly a quarter of the original's size (1216x608), the car in the middle between top row and bar |
-| `*.ttf` (`porsche-next-400`, `-600`, `-700`) | – | the interface's font: one family, a file for each weight, under any names |
-| `theme.conf` | – | the font's weights for text, headings and titles; what each line does: LIVI's `livi-ui/ui/assets/theme.conf`, the public values |
-| `icons/*.svg` | 24x24 | the icons of the pages and settings; which one stands for which: `LOCAL_ICONS` and `BAR_ICONS` in LIVI's `livi-ui/build.rs`. `android`, `bluetooth`, `logo-android-auto`, `mobile-status` (top row), `music-note` and `usb` are drawn by us in the same style |
+| `splash.png` | 400x240 | the start picture, OpenP2000's ring and name. It is reduced to 256 colours |
+| `home-summer.png` and `home-winter.png` | 400x186 | the picture on Home. Settings > Car > Tyres chooses between the two, winter until then; the row is there only with both. Leave the top 36 pixels dark: the clock and the connection symbols lie on them |
+| `*.ttf` | – | Roboto. One family, a file for each weight, under any names |
+| `theme.conf` | – | the font's weights, see below |
+| `icons/NAME.svg` | 24x24 | single icons, see below |
+| `carplay.png` and `android-auto.png` | 60x60 | the plain symbols on Home's bar and on the pages without a phone |
+| `carplay-icon-120.png`, `-180` and `-256` | 120x120, 180x180, 256x256 | the ring on CarPlay's button back to the car. CarPlay wants 8-bit RGBA, every pixel opaque, under 24 KB each |
 
-The font comes from Porsche's design system (cdn.ui.porsche.com), converted from WOFF2, named
-"Porsche Next" and given Roboto-like line spacing. The other icons are from Porsche's set too. The licence covers only software made for Porsche:
-private use on the owner's unit, never publish it.
+Files joined by "and" go together: the build stops if one of them is missing. It also stops at a wrong
+size and at a name that is not in this list, and says which file it is. The build information lists what
+came from the public version.
 
-Without the folder the build makes the public version: `branding/bootlogo.png` as the start picture, a
-road through mountains on Home, Material icons and Roboto. With it, all files must be there.
+**Font weights.** `theme.conf` needs only the lines that differ from these:
 
-Replace a file, commit it in `pcm30/assets/`, build. The build stops if one is missing or has another
-size. A new picture needs one line in `pcm30/assets.py`.
+```ini
+# running text, the rows of a list
+font-weight-text=400
+# the top row, buttons, the bar on Home
+font-weight-strong=500
+# titles, the selected row
+font-weight-bold=700
+```
+
+Values go from 100 (thin) to 900 (black). A weight the font does not have becomes its nearest.
+
+**Icons.** SVGs with `viewBox="0 0 24 24"` in one colour; the interface gives them its own.
+
+| Where | Names |
+| --- | --- |
+| Home's bar | `logo-android-auto` and `logo-apple-carplay` (both, or neither is used there), `music-note`, `configurate` |
+| Top row | `home`, `arrow-head-left`, `arrow-head-up`, `arrow-head-down`, `mobile-status` (a phone, drawn for 18 pixels), `bluetooth`, `usb` |
+| Lists | `arrow-head-right`, `check`, `delete`, `external` |
+| Player | `skip-backward`, `play`, `pause`, `skip-forward` |
+| Phone settings | `mobile`, `android`, `logo-apple-carplay`, `refresh`, `theme`, `volume-up`, `north-arrow`, `microphone`, `phone`, `steering-wheel` |
+| Car | `coupe`, `return`, `camera`, `switch`, `stopwatch`, `view`, `road`, `radar`, `tire` |
+| Audio, System | `adjust`, `information`, `wifi`, `lock`, `globe`, `trigger-finger`, `reset` |
+
+One icon can appear in more places than its row says. `LOCAL_ICONS` and `BAR_ICONS` in LIVI's
+`livi-ui/build.rs` say exactly which one stands for which. Media sources, folders, films, shuffle, repeat
+and favourites have no name here yet.
+
+**A new kind of file** needs a line in `pcm30/assets.py` and a place in LIVI's `livi-ui/build.rs`.
+
+**Rights.** Logos, car makers' fonts and icons, and pictures made from other people's work usually belong
+to someone. Never push them, and never publish an image built with them.
 
 ## The pictures in the README
 
@@ -43,7 +70,8 @@ them with a clone of `livi/` that has no `ui/assets/local/`:
 `openp2000_simulator --width 400 --height 240 --output DIR --check`. In use, from the test's names:
 `home`, `phones-list` (phones), `compact-tile-1` (carplay), `artwork-media` (media), `settings`,
 `dsp-eq-sent` (equalizer), `reverse-no-sensors-left` (reverse), `touch-cross-1` (touch-calibration),
-`setup-welcome` (first-start).
+`setup-welcome` (first-start), `media-menu-sources` (sources), `media-usb-browser` (usb),
+`settings-carplay` (phone-settings).
 
 ## Taking over upstream's changes
 

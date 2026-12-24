@@ -3,11 +3,11 @@
 # Copyright (C) 2026 Thomas Hack
 """The owner's own pictures, icons and font from pcm30/assets/ (never in this repository).
 
-  assets.py check ASSETS                 every file is there, the pictures PNGs of the right size
+  assets.py check ASSETS                 the files there have the right names, kinds and sizes
   assets.py install ASSETS OPENP2000 LIVI   check, then put them where the build reads them
 
-Without the folder ASSETS the build is the public version: OpenP2000's start picture, and in the
-interface its own icons and pictures and Roboto.
+What is not in ASSETS is the public version's: OpenP2000's start picture, and in the interface
+its own icons and pictures and Roboto. Without the folder everything is.
 The build calls `install` on its own copies of the two repositories.
 """
 import hashlib
@@ -41,10 +41,25 @@ tire trigger-finger usb view volume-up wifi""".split()
 PICTURES.update({"icons/%s.svg" % n: ("icon", "livi", UI + "/icons/%s.svg" % n) for n in ICONS})
 
 
-def with_fonts(src):
-    """PICTURES and the font: every .ttf in src, one family with a file for each weight."""
-    names = sorted(n for n in os.listdir(src) if n.endswith(".ttf")) if os.path.isdir(src) else []
-    return {**PICTURES, **{n: ("font", "livi", UI + "/" + n) for n in names or ["*.ttf"]}}
+# Each of these is used only if all of its files are there.
+TOGETHER = [("home-summer.png", "home-winter.png"), ("carplay.png", "android-auto.png"),
+            ("carplay-icon-120.png", "carplay-icon-180.png", "carplay-icon-256.png")]
+
+
+def own_files(src):
+    """What is in src, and what is wrong with it: a name nothing reads, half a set."""
+    names = [n for n in os.listdir(src) if not n.startswith(".") and n != "icons"]
+    if os.path.isdir(os.path.join(src, "icons")):
+        names += ["icons/" + n for n in os.listdir(os.path.join(src, "icons")) if not n.startswith(".")]
+    known = {**PICTURES, **{n: ("font", "livi", UI + "/" + n) for n in names if n.endswith(".ttf") and "/" not in n}}
+    bad = ["%s is not one of the names" % os.path.join(src, n) for n in sorted(names)
+           if n not in known and not n.endswith((".md", ".txt"))]
+    for group in TOGETHER:
+        missing = [n for n in group if n not in names]
+        if missing and len(missing) < len(group):
+            bad.append("%s is missing, it goes with %s" % (" and ".join(os.path.join(src, n) for n in missing),
+                                                          " and ".join(n for n in group if n in names)))
+    return {n: known[n] for n in known if n in names}, bad
 
 
 def problem(path, size):
@@ -71,6 +86,13 @@ def install_splash(path, openp2000):
     subprocess.run([sys.executable, "-I", tool, "png-to-oms", path, out], check=True, stdout=subprocess.DEVNULL)
 
 
+def install_public_splash(openp2000):
+    path = os.path.join(openp2000, PUBLIC_SPLASH)
+    if p := problem(path, (400, 240)):
+        sys.exit("%s %s" % (path, p))
+    install_splash(path, openp2000)
+
+
 def main(argv):
     if len(argv) not in (3, 5) or argv[1] != {3: "check", 5: "install"}[len(argv)]:
         print(__doc__.strip())
@@ -78,15 +100,11 @@ def main(argv):
     src = argv[2]
     if not os.path.lexists(src):
         if argv[1] == "install":
-            path = os.path.join(argv[3], PUBLIC_SPLASH)
-            if p := problem(path, (400, 240)):
-                print("%s %s" % (path, p), file=sys.stderr)
-                return 1
-            install_splash(path, argv[3])
+            install_public_splash(argv[3])
         print("none, the public version")
         return 0
-    files = with_fonts(src)
-    bad = ["%s %s" % (os.path.join(src, n), p) for n, (size, _, _) in files.items()
+    files, bad = own_files(src)
+    bad += ["%s %s" % (os.path.join(src, n), p) for n, (size, _, _) in files.items()
            if (p := problem(os.path.join(src, n), size))]
     if bad:
         print("\n".join(bad) + "\n(pcm30/README.md lists the files)", file=sys.stderr)
@@ -101,6 +119,12 @@ def main(argv):
                 os.makedirs(os.path.dirname(out), exist_ok=True)
                 shutil.copyfile(path, out)
         print("%s %s" % (hashlib.sha256(open(path, "rb").read()).hexdigest()[:16], name))
+    if argv[1] == "install" and "splash.png" not in files:
+        install_public_splash(argv[3])
+    public = [n for n in PICTURES if n not in files] + ["*.ttf"] * (not any(n.endswith(".ttf") for n in files))
+    if public:
+        print("the public version's: " + " ".join(public))
+        print("not in %s, the public version's instead: %s" % (src, " ".join(public)), file=sys.stderr)
     return 0
 
 

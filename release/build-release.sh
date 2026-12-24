@@ -151,10 +151,10 @@ for d in "$WORK" "$OUT"; do
 done
 mkdir -p "$WORK/logs" "$OUT" "$CACHE/dl" "$CACHE/livi-build/cargo" "$CACHE/livi-build/rustup"
 : > "$WORK/times.txt"
-cleanup_volumes() { for v in k419-src k612-src k612-install-scratch; do docker volume rm -f "$VOLP-$v" >/dev/null 2>&1 || true; done; }
+cleanup_volumes() { for v in k612-src k612-install-scratch; do docker volume rm -f "$VOLP-$v" >/dev/null 2>&1 || true; done; }
 cleanup_volumes
 trap 'cleanup_volumes' EXIT
-export K419_SRC_VOLUME=$VOLP-k419-src K612_SRC_VOLUME=$VOLP-k612-src K612_INSTALL_SCRATCH=$VOLP-k612-install-scratch
+export K612_SRC_VOLUME=$VOLP-k612-src K612_INSTALL_SCRATCH=$VOLP-k612-install-scratch
 
 # ---------------------------------------------------------------------------- sources
 step sources "clone $SHORT, LIVI $LIVI_COMMIT + patches"
@@ -243,11 +243,7 @@ sed 's/^/   /' "$WORK/images.txt"
 # ---------------------------------------------------------------------------- kernel
 step kernel "Linux $(pin "$K/build.sh" VERSION) (spike, install, NAND install)"
 KV=$(pin "$K/build.sh" VERSION)
-docker volume create "$K419_SRC_VOLUME" >/dev/null
 docker volume create "$K612_SRC_VOLUME" >/dev/null
-run k419-src docker run --rm -v "$K419_SRC_VOLUME":/src -v "$S/kernel-boot/k419":/k419:ro \
-	-e REPO="$(pin "$S/kernel-boot/k419/build.sh" REPO)" -e COMMIT="$(pin "$S/kernel-boot/k419/build.sh" COMMIT)" -e FETCH_ONLY=1 \
-	p2000-k419:0.3 sh /k419/inner.sh
 [ ! -f "$CACHE/linux-$KV.tar.xz" ] || docker run --rm -v "$K612_SRC_VOLUME":/src -v "$CACHE":/c:ro p2000-k419:0.3 cp "/c/linux-$KV.tar.xz" /src/
 run kernel-spike sh "$K/build.sh"
 grep -qx VERIFIED "$B/verify.txt" || die "kernel-boot/k612/build.sh: verify.txt is not VERIFIED (logs/kernel-spike.log)"
@@ -422,6 +418,7 @@ fw() { echo "$(sha "$B/dl/$1")  $1"; }
 	echo "[pinned inputs]"
 	echo "linux               linux-$KV.tar.xz sha256 $(pin "$K/build.sh" SHA256)"
 	echo "linux-arkmicro      $(pin "$S/kernel-boot/k419/build.sh" REPO) $(pin "$S/kernel-boot/k419/build.sh" COMMIT)"
+	echo "                    (five LCD driver files, kept in kernel-boot/k612/src/lcd-arkmicro)"
 	echo "linux-firmware      tag 20261019, wireless-regdb 2026.09.03:"
 	for f in rtw8821c_fw-20261019.bin rtl8761b_fw-20261019.bin rtl8761b_config-20261019.bin wireless-regdb-2026.09.03.tar.xz; do echo "  $(fw "$f")"; done
 	echo "dropbear, musl      $(pin "$S/ssh/build-dropbear.sh" dropbear_sha)  dropbear-2026.94.tar.bz2"

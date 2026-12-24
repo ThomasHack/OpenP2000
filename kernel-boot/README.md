@@ -246,7 +246,8 @@ Each on-unit step needs the user's approval first. Open risks:
 `k419/build.sh` builds a small Linux 4.19.192 image from the ArkMicro 4.19 tree (P305 project copy)
 (`github.com/yogihybo/linux-arkmicro`, pinned to commit `fee2b89e…`), for kboot
 to boot. It produces `build/k419/zImage-diag`: zImage, built-in initramfs and
-appended DTB, about 2.8 MB. Its job is to report how a fresh kernel finds the
+appended DTB, about 2.8 MB. (That repository was no longer on GitHub on 24 December 2026; the 6.12
+build does not need it.) Its job is to report how a fresh kernel finds the
 hardware after the jump. It is not a usable system.
 
 What it contains:

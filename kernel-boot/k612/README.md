@@ -51,7 +51,7 @@ is in [docs/KERNEL_419.md](../../docs/KERNEL_419.md#kernel-choice).
 - **Reproducible:** build time, user, host and build number are pinned.
 
 Build: `rtk proxy sh kernel-boot/k612/build.sh` (needs the `p2000-k419:0.3`
-image from `k419/build.sh`). Output: `kernel-boot/build/k612/zImage-spike` with
+image, `docker build -t p2000-k419:0.3 kernel-boot/k419`). Output: `kernel-boot/build/k612/zImage-spike` with
 `verify.txt`, which checks the config, the expected symbols, the zImage layout
 and that the device tree contains nothing beyond the listed compatibles.
 `kernel-boot/build.sh` (kboot) clears `kernel-boot/build/`, so build kboot first.

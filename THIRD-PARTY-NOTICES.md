@@ -19,7 +19,7 @@ given build.
 | Component | Version | Licence |
 | --- | --- | --- |
 | [Linux kernel](https://kernel.org/) | 6.12.118, with the patches in `kernel-boot/k612/patches/` and the drivers in `kernel-boot/k612/src/`, `modules/` and `nand/` | GPL-2.0-only with the Linux syscall note; parts under compatible licences, as each file says (`COPYING` and `LICENSES/` in the source) |
-| ArkMicro ARK1668 drivers (timer, GPIO, MUSB glue, machine code, restart, I2S and codecs, NAND controller, Hantro decoder access, LCD controller), ported from ArkMicro's Linux 4.19.192 SDK. The SDK was published by Wh1terat (<https://github.com/Wh1terat/linux-arkmicro>); the build reads the copy kept by yogihybo's P305 project (<https://github.com/yogihybo/linux-arkmicro>), which has the same ArkMicro history plus that project's own changes | the P305 project copy at commit `fee2b89efd2a` | GPL-2.0, as the kernel's `COPYING` in both trees and each file's notice or `MODULE_LICENSE` say; some originals say "or later", and the ports narrow that to GPL-2.0-only. Copyright Arkmicro, Inc.; Texas Instruments; Hantro Products Oy; Jack Tang; author "Sim"; and, for changes made in the P305 project copy, their authors. The notices are in the files; the full list is in [PROVENANCE.md](kernel-boot/PROVENANCE.md) |
+| ArkMicro ARK1668 drivers (timer, GPIO, MUSB glue, machine code, restart, I2S and codecs, NAND controller, Hantro decoder access, LCD controller), ported from ArkMicro's Linux 4.19.192 SDK. The SDK was published by Wh1terat (<https://github.com/Wh1terat/linux-arkmicro>); the files come from the copy kept by yogihybo's P305 project (<https://github.com/yogihybo/linux-arkmicro>, no longer on GitHub on 24 December 2026), which has the same ArkMicro history plus that project's own changes | the P305 project copy at commit `fee2b89efd2a` | GPL-2.0, as the kernel's `COPYING` in both trees and each file's notice or `MODULE_LICENSE` say; some originals say "or later", and the ports narrow that to GPL-2.0-only. Copyright Arkmicro, Inc.; Texas Instruments; Hantro Products Oy; Jack Tang; author "Sim"; and, for changes made in the P305 project copy, their authors. The notices are in the files; the full list is in [PROVENANCE.md](kernel-boot/PROVENANCE.md) |
 | [BusyBox](https://busybox.net/) (static, in the initramfs) | Debian bookworm `busybox-static`, armel; not pinned by the build (1.35.0-4+deb12u1+b1 in the build image used so far) | GPL-2.0-only |
 | [hostapd](https://w1.fi/hostapd/) (static; in the initramfs or the module image) | Debian bookworm source package `wpa`; not pinned (2.10-12+deb12u3 so far), configuration `kernel-boot/k419/hostapd/hostapd.config` | BSD-3-Clause; [text below](#hostapd) |
 | libnl (linked statically into hostapd) | Debian bookworm `libnl-3`, `libnl-genl-3` (3.7.0-0.2 so far) | LGPL-2.1-only |
@@ -966,8 +966,9 @@ These public repositories informed the work. Thank you to their authors.
   it as a reference for the NAND driver and the U-Boot updater.
 - <https://github.com/yogihybo/linux-arkmicro>: yogihybo's P305 project's copy
   of the same SDK, with the same ArkMicro history and that project's own
-  changes. The 4.19 stage builds from it and the 6.12 ports read their
-  originals from it, at a pinned commit. See
+  changes. The 4.19 stage was built from it, and the originals of the
+  6.12 ports come from it, at a pinned commit. It was no longer on GitHub on
+  24 December 2026. See
   [kernel-boot/PROVENANCE.md](kernel-boot/PROVENANCE.md).
 - <https://github.com/yogihybo/Limcet-P305-Box-Android-Auto-Carplay>: research
   notes from the same project (an independent open source project for the Limcet P305 unit, not affiliated with Limcet) on a P305 unit with the same SoC and boot chain. Read for

@@ -2,6 +2,7 @@
 # Copyright (C) 2026 Yoni Gozman
 """The licence files say what the build scripts really use, and stay that way."""
 import fnmatch
+import hashlib
 import json
 import re
 import subprocess
@@ -14,7 +15,7 @@ K612 = REPO / "kernel-boot/k612"
 SOURCE_SUFFIXES = {".c", ".h", ".cc", ".S", ".py", ".sh", ".dts", ".dtsi", ".js", ".mjs", ".html", ".css", ".rs", ".java"}
 SOURCE_NAMES = {"Makefile", "Kbuild", "Kconfig"}
 # Not the project's files, or generated data: no project header.
-NO_HEADER = ("kernel-boot/k612/ota/monocypher/",)
+NO_HEADER = ("kernel-boot/k612/ota/monocypher/", "kernel-boot/k612/src/lcd-arkmicro/")
 NO_COPYRIGHT = {"kernel-boot/k612/src/revcam/rn6752-tables.h"}
 
 
@@ -151,6 +152,22 @@ class LicenceHeaderTests(unittest.TestCase):
             self.assertIn(notice, head, path)
             self.assertIn("by Yoni Gozman, 2026", head, path)
             self.assertIn(path, provenance)
+
+    def test_the_lcd_driver_files_are_unchanged_and_named(self):
+        folder = K612 / "src/lcd-arkmicro"
+        sums = dict(reversed(line.split()) for line in (folder / "SHA256SUMS").read_text().splitlines())
+        files = sorted(f.name for f in folder.iterdir() if f.suffix in {".c", ".h"})
+        self.assertEqual(files, sorted(sums))
+        self.assertEqual(len(files), 5)
+        provenance = read("kernel-boot/PROVENANCE.md")
+        self.assertIn("src/lcd-arkmicro/", provenance)
+        for name in files:
+            self.assertEqual(hashlib.sha256((folder / name).read_bytes()).hexdigest(), sums[name], name)
+            self.assertIn(name, provenance)
+        for name in ("ark1668_lcdfb.c", "ark1668_lcdc_funcs.c"):
+            self.assertIn("Licensed under GPLv2 or later.", (folder / name).read_text(encoding="utf-8")[:2000], name)
+        commit = re.search(r"^COMMIT=([0-9a-f]{40})", read("kernel-boot/k419/build.sh"), re.M).group(1)
+        self.assertIn(commit, (folder / "README.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

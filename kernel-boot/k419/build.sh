@@ -4,6 +4,8 @@
 # Build the P2000 diagnostic Linux 4.19 image (zImage + appended DTB + built-in
 # initramfs) from the ArkMicro 4.19 tree (P305 project copy), pinned to one commit, for kboot.
 # Output: kernel-boot/build/k419/zImage-diag (and config, dtb, verify.txt).
+# REPO was no longer on GitHub on 24 December 2026, so this earlier-stage build only works with a
+# source volume filled before. The 6.12 build does not need it (k612/src/lcd-arkmicro).
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT="$HERE/../build/k419"

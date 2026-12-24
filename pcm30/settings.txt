@@ -368,7 +368,7 @@ step nand-root "NAND root (trim, modules, carry files, MCU_READY=1 CAR_SETTINGS=
 --- ours
 	echo "unit                P2000 in a Porsche PCM 3.0, 400x240"
 	echo "local pictures      $(tr '\n' ' ' < "$WORK/assets.txt")"
-	echo "                    third-party trademarks: DO NOT PUBLISH THIS IMAGE"
+	[ ! -e "$ASSETS" ] || echo "                    third-party trademarks: DO NOT PUBLISH THIS IMAGE"
 	echo "image flags         MCU_READY=1 CAR_SETTINGS=1 DSP_EQ=1 STATE_FLASH=1; no access point passphrase (made on each unit);"
 --- end
 

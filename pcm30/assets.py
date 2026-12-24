@@ -6,6 +6,8 @@
   assets.py check ASSETS                 every file is there, the pictures PNGs of the right size
   assets.py install ASSETS OPENP2000 LIVI   check, then put them where the build reads them
 
+Without the folder ASSETS the build is the public version: OpenP2000's start picture, and in the
+interface its own icons, Roboto and the ring.
 The build calls `install` on its own copies of the two repositories.
 """
 import hashlib
@@ -16,6 +18,7 @@ import subprocess
 import sys
 
 KERNEL = "kernel-boot/k612/branding/local"
+PUBLIC_SPLASH = "kernel-boot/k612/branding/bootlogo.png"
 UI = "native/crates/livi-ui/ui/assets/local"
 # name: (width, height), or the kind of another file; which repository, target
 PICTURES = {
@@ -61,11 +64,27 @@ def problem(path, size):
     return None if got == size else "is %dx%d, not %dx%d" % (got + size)
 
 
+def install_splash(path, openp2000):
+    out = os.path.join(openp2000, KERNEL, "splash.oms")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    tool = os.path.join(openp2000, "kernel-boot/k612/branding/make-brand.py")
+    subprocess.run([sys.executable, "-I", tool, "png-to-oms", path, out], check=True, stdout=subprocess.DEVNULL)
+
+
 def main(argv):
     if len(argv) not in (3, 5) or argv[1] != {3: "check", 5: "install"}[len(argv)]:
         print(__doc__.strip())
         return 2
     src = argv[2]
+    if not os.path.lexists(src):
+        if argv[1] == "install":
+            path = os.path.join(argv[3], PUBLIC_SPLASH)
+            if p := problem(path, (400, 240)):
+                print("%s %s" % (path, p), file=sys.stderr)
+                return 1
+            install_splash(path, argv[3])
+        print("none, the public version")
+        return 0
     files = with_fonts(src)
     bad = ["%s %s" % (os.path.join(src, n), p) for n, (size, _, _) in files.items()
            if (p := problem(os.path.join(src, n), size))]
@@ -76,11 +95,10 @@ def main(argv):
         path = os.path.join(src, name)
         if argv[1] == "install":
             out = os.path.join(argv[3] if repo == "openp2000" else argv[4], target)
-            os.makedirs(os.path.dirname(out), exist_ok=True)
             if out.endswith(".oms"):
-                tool = os.path.join(argv[3], "kernel-boot/k612/branding/make-brand.py")
-                subprocess.run([sys.executable, "-I", tool, "png-to-oms", path, out], check=True, stdout=subprocess.DEVNULL)
+                install_splash(path, argv[3])
             else:
+                os.makedirs(os.path.dirname(out), exist_ok=True)
                 shutil.copyfile(path, out)
         print("%s %s" % (hashlib.sha256(open(path, "rb").read()).hexdigest()[:16], name))
     return 0

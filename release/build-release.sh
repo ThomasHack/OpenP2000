@@ -32,8 +32,8 @@
 # This fork builds for one unit only, the P2000 in a Porsche PCM 3.0. The image sends the MCU
 # its ready command at the start and the equalizer when it is changed on the screen or in the
 # web interface, nothing else (MCU_READY=1 CAR_SETTINGS=1 DSP_EQ=1). The pictures in
-# pcm30/assets/ (ignored by Git) go into it: splash.png, carplay.png and
-# android-auto.png. They are other companies' trademarks: NEVER PUBLISH AN IMAGE.
+# pcm30/assets/ (ignored by Git) go into it, if that folder is there. They are other
+# companies' trademarks: NEVER PUBLISH AN IMAGE BUILT WITH THEM.
 # release/out/listen-only/ is for a start from RAM: its kernel cannot send to the MCU.
 #
 # Images always have STATE_FLASH=1, no
@@ -403,7 +403,7 @@ fw() { echo "$(sha "$B/dl/$1")  $1"; }
 	echo "built by            release/build-release.sh"
 	echo "unit                P2000 in a Porsche PCM 3.0, 400x240"
 	echo "local pictures      $(tr '\n' ' ' < "$WORK/assets.txt")"
-	echo "                    third-party trademarks: DO NOT PUBLISH THIS IMAGE"
+	[ ! -e "$ASSETS" ] || echo "                    third-party trademarks: DO NOT PUBLISH THIS IMAGE"
 	echo "image flags         MCU_READY=1 CAR_SETTINGS=1 DSP_EQ=1 STATE_FLASH=1; no access point passphrase (made on each unit);"
 	echo "                    GStreamer registry (GST_REGISTRY=$GSTREG): $(sed -n 's/^gst registry  *//p' "$NO/build-info.txt" | head -n 1)"
 	echo "                    wired CarPlay on (LIVI_CP_WIRED=1, release/check-wired.sh)"

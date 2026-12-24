@@ -90,9 +90,9 @@ sh release/build-release.sh
 ```
 
 It needs Docker; the result is in `release/out/`. [docs/BUILDING.md](docs/BUILDING.md) has the details.
-The build expects files of your own in `pcm30/assets/`: the start picture, the phone logos, the picture
-of CarPlay's button back to the car, two pictures of the car, icons and a font. They are not in this
-repository, because the usual ones belong to other companies.
+As it is, the image has OpenP2000's start picture, Material icons and Roboto. Put files of your own in
+`pcm30/assets/` to replace them: the start picture, the phone logos, the picture of CarPlay's button back
+to the car, two pictures of the car, icons and a font.
 [pcm30/README.md](pcm30/README.md) lists names and sizes. Do not publish an image that contains
 trademarks you have no right to use.
 

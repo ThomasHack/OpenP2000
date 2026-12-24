@@ -36,8 +36,8 @@ The ring is our own shape; nothing imitates BMW's, Apple's or any other brand's 
 
 ## Local pictures (this fork)
 
-The build for the PCM 3.0 shows the owner's own picture instead of the splash above. It comes from
-`pcm30/assets/` (`pcm30/README.md`); the build writes it to `local/splash.oms` in its own copy.
+The build for the PCM 3.0 shows a 400x240 picture instead of the splash above: `bootlogo.png`, or the
+owner's own from `pcm30/assets/` (`pcm30/README.md`). It writes it to `local/splash.oms` in its own copy.
 
 ## Files
 

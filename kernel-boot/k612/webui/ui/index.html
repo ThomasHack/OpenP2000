@@ -113,8 +113,8 @@ ul.pos{margin:6px 0;padding-left:20px}ul.pos li{margin:3px 0}
     </div>
     <div class="card">
       <h2>CarPlay button</h2>
-      <p class="muted">The name and picture of the button in CarPlay that leads back to the unit's own screens. Without your own, they are "Porsche PCM" and the picture this image was built with.</p>
-      <div class="row"><label class="muted">Name <input id="cbname" maxlength="20" size="22" placeholder="Porsche PCM" autocomplete="off"></label></div>
+      <p class="muted">The name and picture of the button in CarPlay that leads back to the unit's own screens. Without your own, they are "OpenP2000" and the OpenP2000 ring.</p>
+      <div class="row"><label class="muted">Name <input id="cbname" maxlength="20" size="22" placeholder="OpenP2000" autocomplete="off"></label></div>
       <div class="row"><label class="muted">Picture <input id="cbfile" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"></label></div>
       <div class="row icons" id="cbicons"></div>
       <div class="row"><button class="b" id="cbsave" disabled>Save</button><button class="b sec" id="cbreset">Back to the defaults</button><span class="muted" id="cbstat"></span></div>
@@ -571,7 +571,7 @@ function cbNameOk(v){return v===''||(/^[A-Za-z0-9 .,:'&+()\/!?_-]{1,20}$/.test(v
 function cbShowIcons(list){$('cbicons').innerHTML=list.map(function(p){return'<figure><img alt="" src="data:image/png;base64,'+p[1]+'"><figcaption>'+esc(p[0])+'</figcaption></figure>';}).join('');}
 function cbRender(j){
   cb=j;cbPics=null;$('cbfile').value='';$('cbname').value=j.label||'';
-  $('cbnow').textContent='Saved: name '+(j.label?'"'+j.label+'"':'"'+j.default_label+'" (the default)')+', picture '+(j.icons?'your own':'the one of this image (the default)')+'.';
+  $('cbnow').textContent='Saved: name '+(j.label?'"'+j.label+'"':'"'+j.default_label+'" (the default)')+', picture '+(j.icons?'your own':'the OpenP2000 ring (the default)')+'.';
   cbShowIcons(j.icon120?[['now',j.icon120]]:[]);cbCheck();
 }
 function cbCheck(){

@@ -393,17 +393,17 @@ ib=$(steps_in "$K/install/p2000-autostart" '/^bt_bg_start() {/,/^}/p; /^bt_join(
 	bad "install main() and the shared main differ in their steps: $(printf '%s\n' "$sb" > "$T/sb"; printf '%s\n' "$ib" > "$T/ib"; diff "$T/sb" "$T/ib" | grep '^[<>]' | tr '\n' ' ')"
 
 # ---- reverse camera (revcam group, revcam.conf, the UI's flag) ---------------------------
-D="mode=2 layer=3 prio=1 hide_video2=1 frame_timeout_ms=250 status_ms=200 out_w=400 out_h=240 out_x=0 out_y=0 cam_mode=ntsc ahd=1 detect=1"
+D="mode=2 layer=3 prio=1 hide_video2=1 frame_timeout_ms=250 status_ms=200 out_w=848 out_h=480 out_x=0 out_y=0 cam_mode=ntsc"
 fresh; run ""
 grep -q "^REVCAM kmod/revcam/ark-revcam.ko $D\$" "$U/trace" && grep -q "^INSMOD kmod/revcam/i2c-algo-bit.ko\$" "$U/trace" &&
 	grep -q "^INSMOD kmod/revcam/i2c-gpio.ko\$" "$U/trace" && [ "$(st revcam)" = "loaded ($D; settings: defaults)" ] &&
 	[ "$(sed -n '/LCD_START/=' "$U/trace")" -lt "$(sed -n '/^REVCAM /=' "$U/trace")" ] && [ "$(last_status)" = "done 0" ] &&
 	ok "revcam: no revcam.conf: the I2C pair, then ark-revcam with the defaults, after the LCD; done 0" ||
 	bad "revcam defaults: $(st revcam) / $(grep -i revcam "$U/trace" | tr '\n' '|')"
-fresh; printf '# test\r\nREVCAM_PRIO=0\r\nREVCAM_LAYER=5\nREVCAM_OUT=320,200,40,20\nREVCAM_TIMEOUT_MS=abc\nREVCAM_FOO=1\nREVCAM_CAMERA=pal\nnot a pair\nREVCAM_OUT=400,240,10,0\n' > "$U/mnt/p2000-revcam.conf"
+fresh; printf '# test\r\nREVCAM_PRIO=0\r\nREVCAM_LAYER=5\nREVCAM_OUT=1280,480,0,0\nREVCAM_TIMEOUT_MS=abc\nREVCAM_FOO=1\nREVCAM_CAMERA=pal\nnot a pair\nREVCAM_OUT=1280,480,10,0\n' > "$U/mnt/p2000-revcam.conf"
 mkdir -p "$U/root/etc/openp2000"; echo REVCAM=0 > "$U/root/etc/openp2000/revcam.conf"
 run ""
-E="mode=2 layer=3 prio=0 hide_video2=1 frame_timeout_ms=250 status_ms=200 out_w=320 out_h=200 out_x=40 out_y=20 cam_mode=pal ahd=1 detect=1"
+E="mode=2 layer=3 prio=0 hide_video2=1 frame_timeout_ms=250 status_ms=200 out_w=1280 out_h=480 out_x=0 out_y=0 cam_mode=pal"
 grep -q "^REVCAM kmod/revcam/ark-revcam.ko $E\$" "$U/trace" && [ "$(st revcam)" = "loaded ($E; settings: $U/mnt/p2000-revcam.conf)" ] &&
 	grep -q "line 3: bad value for REVCAM_LAYER" "$U/out" && grep -q "line 5: bad value for REVCAM_TIMEOUT_MS" "$U/out" &&
 	grep -q "line 6: unknown key REVCAM_FOO" "$U/out" && grep -q "line 8: not KEY=value" "$U/out" && grep -q "line 9: bad value for REVCAM_OUT" "$U/out" &&
@@ -414,7 +414,7 @@ cmp -s "$U/mnt/p2000-revcam.conf" "$U/root/var/lib/openp2000/revcam.conf" && [ "
 	bad "revcam keep at start: $(ls "$U/root/var/lib/openp2000" 2>&1) / $(cat "$U/run/revcam.args" 2>&1)"
 fresh; mkdir -p "$U/root/var/lib/openp2000" "$U/root/etc/openp2000"; echo REVCAM_CAMERA=pal > "$U/root/var/lib/openp2000/revcam.conf"
 echo REVCAM=0 > "$U/root/etc/openp2000/revcam.conf"; run ""
-P="mode=2 layer=3 prio=1 hide_video2=1 frame_timeout_ms=250 status_ms=200 out_w=400 out_h=240 out_x=0 out_y=0 cam_mode=pal ahd=1 detect=1"
+P="mode=2 layer=3 prio=1 hide_video2=1 frame_timeout_ms=250 status_ms=200 out_w=848 out_h=480 out_x=0 out_y=0 cam_mode=pal"
 grep -q "^REVCAM kmod/revcam/ark-revcam.ko $P\$" "$U/trace" && [ "$(st revcam)" = "loaded ($P; settings: $U/root/var/lib/openp2000/revcam.conf)" ] &&
 	ok "revcam: no stick at the start: the copy kept from an earlier stick wins over the root's" || bad "revcam kept copy: $(st revcam)"
 # Settings > Car > Camera format: the UI's four keys in the kept copy, a stick's others beside them

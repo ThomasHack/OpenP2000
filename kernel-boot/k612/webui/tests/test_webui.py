@@ -845,7 +845,7 @@ class CarPlaySettings(unittest.TestCase):
         st, _, j, _ = self.u.req("GET", "/api/carplay-brand")
         self.assertEqual(st, 200)
         self.assertEqual((j["label"], j["icons"], j["default_label"], j["label_max"], j["icon_max_bytes"], j["sizes"]),
-                         (None, False, "Porsche PCM", 20, 24576, [120, 180, 256]))
+                         (None, False, "OpenP2000", 20, 24576, [120, 180, 256]))
         self.assertNotIn("icon120", j)
         st, _, j, _ = self.u.req("POST", "/api/carplay-brand", {"label": "My car"})
         self.assertEqual((st, j["label"], j["icons"]), (200, "My car", False), j)

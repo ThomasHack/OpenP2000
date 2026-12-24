@@ -265,7 +265,7 @@ say(rd(os.path.join(out, "ark1668-p2000-spike.dtb")) == rd(os.path.join(k612, ".
 # Values read on the unit after stock Linux (research/cold-boot-contract.md
 # section 2): every fixup must be a no-op on them, except OSD1's address.
 STOCK = {"sys": {0x044: 0xffffffff, 0x048: 0xffffffff, 0x04c: 0xffffffff, 0x050: 0xffffffff, 0x074: 0xffffffff,
-                 0x078: 0xfffffffb, 0x064: 0x002101de, 0x06c: 0x00080000, 0x060: 0x04100001,
+                 0x078: 0xfffffffb, 0x064: 0x002101de, 0x06c: 0x00080000, 0x054: 0x58c10095, 0x060: 0x04100001,
                  0x1c0: 0x11111111, 0x1c4: 0x11111111, 0x1c8: 0x11111111, 0x1cc: 0x00001111, 0x1e0: 0x000a5555,
                  0x1e4: 0x3f140000, 0x1ec: 0x00000bbf, 0x1f0: 0x555547ec},
          "lcdc": {0x074: 0x000260ff, 0x060: 0x03000204, 0x064: 0x00033001, 0x068: 0x03020100, 0x06c: 0x00033004,
@@ -308,16 +308,16 @@ for img in imgs.split():
     fbs = re.findall(r"framebuffer@([0-9a-f]+) \{(.*?)\n\t\};", t, re.S)
     say(len(re.findall(r'"simple-framebuffer"', t)) == 1 and len(fbs) == 1 and fbs[0][0] == "b658000" and "reg = <0xb658000 0x258000>;" in fbs[0][1],
         "%s: exactly one simple-framebuffer (the hidden console), at 0x0B658000 (0x258000 bytes)" % img)
-    # The boot splash (research/boot-branding.md): branding/local/splash.oms, drawn into the
+    # The boot splash (research/boot-branding.md): branding/splash.oms, drawn into the
     # first half (where OSD1 points), the console flip to the second half on OSD1's
     # address register, a 60 s deadline; the old stripe is gone.
-    oms = rd(os.path.join(k612, "branding", "local", "splash.oms"))
+    oms = rd(os.path.join(k612, "branding", "splash.oms"))
     pimg = subprocess.run(["fdtget", "-t", "bx", dtbp, "/coldboot", "p2000,splash-image"], capture_output=True, text=True).stdout.split()
-    say(bytes(int(b, 16) for b in pimg) == oms and oms[:4] == b"OMS1" and struct.unpack_from("<HH", oms, 4) == (400, 240) and len(oms) <= 32768,
-        "%s: /coldboot p2000,splash-image = branding/local/splash.oms (OMS1 400x240, %d bytes, sha256 %s)" % (img, len(oms), hashlib.sha256(oms).hexdigest()[:16]))
-    say(fdt(dtbp, "/coldboot", "p2000,splash", "x") == "b400000 190 f0 640" and fdt(dtbp, "/coldboot", "p2000,splash-console", "x") == "b658000 e0500080" and
+    say(bytes(int(b, 16) for b in pimg) == oms and oms[:4] == b"OMS1" and struct.unpack_from("<HH", oms, 4) == (1280, 480) and len(oms) <= 32768,
+        "%s: /coldboot p2000,splash-image = branding/splash.oms (OMS1 1280x480, %d bytes, sha256 %s)" % (img, len(oms), hashlib.sha256(oms).hexdigest()[:16]))
+    say(fdt(dtbp, "/coldboot", "p2000,splash", "x") == "b400000 500 1e0 1400" and fdt(dtbp, "/coldboot", "p2000,splash-console", "x") == "b658000 e0500080" and
         fdt(dtbp, "/coldboot", "p2000,splash-timeout-ms", "u") == "60000" and fdt(dtbp, "/coldboot", "p2000,stripe") is None,
-        "%s: splash at 0x0B400000 400x240/1600, console 0x0B658000 via OSD1 address 0xE0500080, 60 s deadline, no stripe" % img)
+        "%s: splash at 0x0B400000 1280x480/5120, console 0x0B658000 via OSD1 address 0xE0500080, 60 s deadline, no stripe" % img)
     lw = [int(v, 16) for v in (fdt(dtbp, "/coldboot/lcdc", "p2000,rmw", "x") or "").split()]
     say((0x80, 0xffffffff, 0x0b400000) in list(zip(lw[0::3], lw[1::3], lw[2::3])),
         "%s: the lcdc block points OSD1 at the splash buffer (0x0B400000)" % img)

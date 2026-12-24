@@ -221,7 +221,7 @@ void carplay_button_get(struct sb *b)
 	for (int i = 0; i < 3 && buf; i++) icons &= icon_saved(SIZES[i], buf) > 0;
 	sb_puts(b, "{\"label\":");
 	if (label[0]) sb_jstr(b, label); else sb_puts(b, "null");
-	sb_printf(b, ",\"icons\":%s,\"default_label\":\"Porsche PCM\",\"label_max\":%d,\"label_chars\":\"A-Z a-z 0-9 space . , : ' & + ( ) / ! ? _ -\","
+	sb_printf(b, ",\"icons\":%s,\"default_label\":\"OpenP2000\",\"label_max\":%d,\"label_chars\":\"A-Z a-z 0-9 space . , : ' & + ( ) / ! ? _ -\","
 		     "\"icon_max_bytes\":%d,\"sizes\":[120,180,256],\"applies\":\"next start\"",
 		  buf && icons ? "true" : "false", LABEL_MAX, ICON_MAX);
 	long n = buf && icons ? icon_saved(120, buf) : 0;

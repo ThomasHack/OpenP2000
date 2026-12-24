@@ -328,7 +328,7 @@ carplay_auto_612() {
       esac
     done
     put "$OUTER/carplay-config.sh" > /dev/null
-    R "CP_DOCK=${CP_DOCK:-side} CP_HAND=${CP_HAND:-lhd} CP_DPI=${CP_DPI:-0} CP_SAFE=${CP_SAFE:-0,0,0,0} CP_VIEW=${CP_VIEW:-0,0,0,0} CP_INPUT=${CP_INPUT:-touch} sh $DIR/carplay-config.sh" || die "writing the LIVI configuration failed"
+    R "CP_DOCK=${CP_DOCK:-side} CP_HAND=${CP_HAND:-lhd} CP_DPI=${CP_DPI:-0} CP_SAFE=${CP_SAFE:-0,0,0,0} CP_VIEW=${CP_VIEW:-0,0,0,0} CP_INPUT=${CP_INPUT:-knob} sh $DIR/carplay-config.sh" || die "writing the LIVI configuration failed"
     _restart=1
   fi
   if [ "$_restart" = 1 ]; then

@@ -24,7 +24,7 @@ case "$VARIANT" in
 esac
 D=arch/arm/boot/dts/arkmicro
 LIMIT=4063232	# 0x3E0000: the 4 MiB kernel partition less 128 KiB (U-Boot's updater checks nothing)
-GROUPS="bt i2c audio media revcam"
+GROUPS="bt i2c audio media revcam usbfs"
 # The Bluetooth firmware (linux-firmware 20261019, pinned): in the modules image
 # (firmware/rtl_bt/) and, when install/nand-builtin.fragment builds it in, in the
 # NAND kernel itself (EXTRA_FIRMWARE, below).
@@ -353,6 +353,14 @@ if [ "$VARIANT" = nand ]; then
   arm-linux-gnueabihf-strip "$O/p2000-initramfs/p2000-sshkey"
   echo "file /bin/p2000-sshkey $O/p2000-initramfs/p2000-sshkey 0755 0 0" >> "$O/initramfs-install-base.list"
   echo "file /bin/p2000-ssh /k612/install/p2000-ssh 0755 0 0" >> "$O/initramfs-install-base.list"
+  # Music and video drives (research/usb-media-20261223.md): the mounter (nolibc, about 9 KB),
+  # which init starts, and init's part of it. Offline checks: install/usb-media-test.sh.
+  arm-linux-gnueabihf-gcc -Os -static -nostdlib -fno-asynchronous-unwind-tables -fno-ident -Wall -Wextra -Werror \
+    -I "$NL" -include "$NL/nolibc.h" -DP2000_NOLIBC -o "$O/p2000-initramfs/p2000-usbmedia" /k612/install/p2000-usbmedia.c -lgcc ||
+    die "p2000-usbmedia does not build"
+  arm-linux-gnueabihf-strip "$O/p2000-initramfs/p2000-usbmedia"
+  echo "file /bin/p2000-usbmedia $O/p2000-initramfs/p2000-usbmedia 0755 0 0" >> "$O/initramfs-install-base.list"
+  echo "file /lib/p2000/usb-media.sh /k612/install/usb-media.sh 0644 0 0" >> "$O/initramfs-install-base.list"
   # The UI's first-start setup puts the chosen Wi-Fi country on the running access point
   # when no phone is on it (research/first-start-setup-20261215.md). Offline checks:
   # install/wifi-country-apply-test.sh.
@@ -524,6 +532,10 @@ for m in i2c-algo-bit.ko i2c-gpio.ko; do
   cp "$OUTD/modules/audio-bus/$m" $OUTD/modules/revcam/; echo "$m" >> $OUTD/modules/revcam/load-order.txt
 done
 cp "$O/revcam/ark-revcam.ko" $OUTD/modules/revcam/ && echo ark-revcam.ko >> $OUTD/modules/revcam/load-order.txt
+# The usbfs group (install/config.fragment): exFAT, loaded for the first exFAT
+# drive only ("p2000-autostart usbfs").
+rm -rf $OUTD/modules/usbfs && mkdir -p $OUTD/modules/usbfs
+cp "$O/fs/exfat/exfat.ko" $OUTD/modules/usbfs/ && echo exfat.ko > $OUTD/modules/usbfs/load-order.txt
 echo "revcam group: $(tr '\n' ' ' < $OUTD/modules/revcam/load-order.txt)"
 # A group this kernel builds in completely has an empty load order and an empty
 # SHA256SUMS (sha256sum without names would hash its standard input).

@@ -15,8 +15,9 @@
 #   p2000-state flash-sync       (started by init) every NAND_STATE_SYNC_S s:
 #                      NAND_STATE_COPY files that changed in the root are copied
 #                      to the flash state (.new, then renamed; removed there
-#                      when removed in the root)
-#   p2000-state flash-sync-once  one such pass
+#                      when removed in the root); every NAND_STATE_SLOW_S s also
+#                      what core keeps of its media sources (slow_sync below)
+#   p2000-state flash-sync-once  one such pass, both parts
 #
 # init restores the file at the next start before the autostart (nand-root.sh
 # state_restore). Only on request: nothing saves automatically. The saved
@@ -55,6 +56,75 @@ flash_sync_once() {
 	return 0
 }
 
+# The slow round: LIVI core's media source files (nand-root.sh, NAND_STATE_SLOW_DIRS).
+# core rewrites them at every track, station and second, so: only every few minutes, only
+# when more than the time stamp differs, and never more than the limits below.
+SLOW_SDR_MAX=49152 SLOW_MEDIA_MAX=8192 SLOW_LOGO_MAX=16384 SLOW_LOGOS_MAX=65536
+size_of() { set -- $(wc -c < "$1" 2>/dev/null); echo "${1:-0}"; }
+# slow_put NEW DST MAX: NEW (a file in RAM) replaces DST unless only the time stamp differs
+slow_put() {
+	n_=$(size_of "$1")
+	[ "$n_" -gt 0 ] && [ "$n_" -le "$3" ] || return 0
+	if [ -f "$2" ]; then
+		grep -v '^  "timestamp": ' "$1" > "$SLOW_TMP.a"; grep -v '^  "timestamp": ' "$2" > "$SLOW_TMP.b"
+		cmp -s "$SLOW_TMP.a" "$SLOW_TMP.b" && return 0
+	fi
+	(umask 077; mkdir -p "${2%/*}") && cp "$1" "$2.new" && chmod 600 "$2.new" && mv -f "$2.new" "$2" ||
+		{ rm -f "$2.new"; echo "p2000-state: copying ${2##*/} to the flash state FAILED" >&2; }
+}
+slow_sync() {
+	flash_mounted || return 1
+	SLOW_TMP=${TMPDIR:-/tmp}/p2000-state.slow
+	l_=$NEWROOT/root/.config/LIVI o_=$FLASH/root/root/.config/LIVI
+	[ -d "$l_/state" ] || [ -d "$l_/dab/logos" ] || return 0
+	(umask 077; : > "$SLOW_TMP")
+	[ ! -f "$l_/state/sdr.json" ] || { cat "$l_/state/sdr.json" > "$SLOW_TMP" && slow_put "$SLOW_TMP" "$o_/state/sdr.json" "$SLOW_SDR_MAX"; }
+	# where a music drive stopped; once another source has played there is nothing to go
+	# on with. Nothing playing yet (no player: the drive is not in) leaves the old point.
+	f_=$l_/state/media.json
+	if grep -q '^    "player": "files"' "$f_" 2>/dev/null; then
+		sed 's/^\(    "artwork": \)".*"\(,*\)$/\1null\2/' "$f_" > "$SLOW_TMP" && slow_put "$SLOW_TMP" "$o_/state/media.json" "$SLOW_MEDIA_MAX"
+	elif grep -q '^    "player": "' "$f_" 2>/dev/null; then
+		rm -f "$o_/state/media.json"
+	fi
+	# the radio, if it played last: the band alone (not the page shown, the phone's state, ...)
+	f_=$l_/state/status.json
+	if [ -f "$f_" ]; then
+		b_=$(sed -n 's/^      "source": "\([a-z]*\)"$/\1/p' "$f_")
+		v_=$(sed -n 's/^  "version": \([0-9]*\),$/\1/p' "$f_")
+		case $b_:$v_ in
+		dabplus:[0-9]* | fm:[0-9]*)
+			printf '{\n  "version": %s,\n  "timestamp": "",\n  "payload": {\n    "media": {\n      "source": "%s"\n    }\n  }\n}\n' "$v_" "$b_" > "$SLOW_TMP" &&
+				slow_put "$SLOW_TMP" "$o_/state/status.json" 1024 ;;
+		*:[0-9]*) rm -f "$o_/state/status.json" ;;
+		esac
+	fi
+	# station logos, small ones only; logos core has dropped make room when it is needed.
+	# The pairings and settings come first: no logos while the state is nearly full
+	set -- $(df -k "$FLASH" 2>/dev/null | sed -n 2p)
+	case ${4:-} in '' | *[!0-9]*) set -- 0 0 0 0 ;; esac
+	[ "$4" -ge 48 ] || { rm -f "$SLOW_TMP" "$SLOW_TMP.a" "$SLOW_TMP.b"; return 0; }
+	t_=0
+	for f_ in "$o_/dab/logos"/*.*; do [ -f "$f_" ] && t_=$((t_ + $(size_of "$f_"))); done
+	for f_ in "$l_/dab/logos"/*.jpg "$l_/dab/logos"/*.png; do
+		[ -f "$f_" ] || continue
+		d_=$o_/dab/logos/${f_##*/}
+		cmp -s "$f_" "$d_" 2>/dev/null && continue
+		n_=$(size_of "$f_")
+		[ "$n_" -gt 0 ] && [ "$n_" -le "$SLOW_LOGO_MAX" ] || continue
+		k_=$(size_of "$d_")
+		if [ $((t_ - k_ + n_)) -gt "$SLOW_LOGOS_MAX" ]; then
+			for g_ in "$o_/dab/logos"/*.*; do
+				[ -f "$g_" ] && [ ! -e "$l_/dab/logos/${g_##*/}" ] && { t_=$((t_ - $(size_of "$g_"))); rm -f "$g_"; }
+			done
+			[ $((t_ - k_ + n_)) -le "$SLOW_LOGOS_MAX" ] || continue
+		fi
+		(umask 077; mkdir -p "$o_/dab/logos") && cp "$f_" "$d_.new" && mv -f "$d_.new" "$d_" && t_=$((t_ - k_ + n_)) || rm -f "$d_.new"
+	done
+	rm -f "$SLOW_TMP" "$SLOW_TMP.a" "$SLOW_TMP.b"
+	return 0
+}
+
 paths() {
 	for p in $NAND_STATE_PATHS; do [ -e "$NEWROOT/$p" ] && echo "$p"; done
 }
@@ -75,6 +145,7 @@ show)
 			grep -q " $NEWROOT/$p " /proc/mounts && echo "  bound: $p" || echo "  NOT bound: $p"
 		done
 		for f in $NAND_STATE_COPY; do echo "  copied: $f $([ -f "$FLASH/root/$f" ] && echo "(saved)" || echo "(none yet)")"; done
+		for d in $NAND_STATE_SLOW_DIRS; do echo "  copied every $NAND_STATE_SLOW_S s: $d ($(ls "$FLASH/root/$d" 2>/dev/null | wc -l | tr -d ' ') files saved)"; done
 	else
 		echo "flash state: not in use (see the boot log: state: ...)"
 	fi ;;
@@ -82,14 +153,18 @@ flash-sync)
 	# A pass runs one cmp per file, about 95 ms of CPU every NAND_STATE_SYNC_S on the car (dump of
 	# 2026-12-23), so it only takes what music and video leave. The programs inherit it.
 	renice -n 19 -p $$ > /dev/null 2>&1
+	since=0
 	while :; do
 		flash_sync_once || exit 0
+		if [ "$since" -ge "$NAND_STATE_SLOW_S" ]; then slow_sync; since=0; fi
 		sleep "$NAND_STATE_SYNC_S"
+		since=$((since + NAND_STATE_SYNC_S))
 	done ;;
 flash-sync-once)
 	# one pass; P2000_STATE_SEEN (tests) stands for files seen by an earlier pass
 	seen=${P2000_STATE_SEEN:-}
-	flash_sync_once || { echo "p2000-state: the flash state is not mounted" >&2; exit 1; } ;;
+	flash_sync_once || { echo "p2000-state: the flash state is not mounted" >&2; exit 1; }
+	slow_sync ;;
 save)
 	[ -f "$NEWROOT/etc/p2000-root" ] || die "no root mounted at $NEWROOT"
 	m=$(stick_mode)

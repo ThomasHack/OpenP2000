@@ -32,6 +32,7 @@ for e in appsrc appsink fdsink fdsrc filesink filesrc queue queue2 capsfilter te
 	pulsesink pulsesrc alsasink alsasrc pipewiresrc pipewiresink opusdec opusenc opusparse \
 	rtpopusdepay rtpopuspay rtpmp4gdepay rtpjitterbuffer aacparse faad \
 	playbin3 playbin decodebin3 uridecodebin3 souphttpsrc hlsdemux2 qtdemux tsdemux id3demux \
+	oggdemux vorbisdec wavparse aiffparse matroskademux avidemux apedemux flacparse mpegaudioparse \
 	waylandsink kmssink autoaudiosink; do
 	if nand_out "$e"; then
 		gst-inspect-1.0 "$e" >/dev/null 2>&1 && bad "element $e in the NAND root (trim-nand.list leaves it out)" || ok "element $e left out of the NAND root"
@@ -49,19 +50,27 @@ if gst-inspect-1.0 | grep -i -E '265|hevc'; then
 else
 	ok "no 265/hevc element at all"
 fi
-# avdec_aac and avdec_aac_fixed (the optional slim FFmpeg, ffmpeg-slim/) are audio decoders and allowed
-gst-inspect-1.0 | grep -v '^typefindfunctions:' | grep -i -E 'avdec|libde265|openh264|x265|nvh26|vah26' | grep -v -E '^libav: +avdec_aac(_fixed)?:' \
+# the slim FFmpeg's (ffmpeg-slim/) audio decoders are allowed
+gst-inspect-1.0 | grep -v '^typefindfunctions:' | grep -i -E 'avdec|libde265|openh264|x265|nvh26|vah26' | grep -v -E '^libav: +avdec_(aac|aac_fixed|alac|flac|mp3float):' \
 	&& bad "software or other video decoder present" || ok "no avdec(video)/de265/openh264/x265/nv/va"
+# whatever its name: an element that says it is a video decoder may only be jpegdec or the hardware's (v4l2...)
+vdec=
+for e in $(gst-inspect-1.0 | sed -n 's/^[a-z0-9]*:  *\([A-Za-z0-9_]*dec[A-Za-z0-9_]*\): .*/\1/p'); do
+	case $e in jpegdec | v4l2*) continue ;; esac
+	gst-inspect-1.0 "$e" 2>/dev/null | grep -q -E '^ +Klass +.*Decoder.*Video|^ +Klass +.*Video.*Decoder' && vdec="$vdec $e"
+done
+[ -z "$vdec" ] && ok "no software video decoder of any kind (H.264, VP9, MPEG-4, ...)" || bad "software video decoder:$vdec"
 
-echo "== slim FFmpeg AAC decoder (optional, ffmpeg-slim/)"
+echo "== slim FFmpeg audio decoders (optional, ffmpeg-slim/)"
 if [ -e /usr/lib/*-linux-gnu*/gstreamer-1.0/libgstlibav.so ]; then
 	gst-inspect-1.0 avdec_aac >/dev/null 2>&1 && ok "element avdec_aac" || bad "element avdec_aac missing (libgstlibav.so present but the plugin does not load)"
 	gst-inspect-1.0 avdec_aac_fixed >/dev/null 2>&1 && ok "element avdec_aac_fixed" || bad "element avdec_aac_fixed missing"
-	# only the two AAC decoders may register, plus the two libavfilter-based video elements gst-libav always registers
+	for e in avdec_alac avdec_flac avdec_mp3float; do gst-inspect-1.0 $e >/dev/null 2>&1 && ok "element $e" || bad "element $e missing"; done
+	# only these audio decoders may register, plus the two libavfilter-based video elements gst-libav always registers
 	# (avdeinterlace, avvideocompare: harmless, unused; no codec, demuxer or muxer)
-	extra=$(gst-inspect-1.0 libav 2>/dev/null | sed -n 's/^  \([a-z0-9_]*\): .*/\1/p' | grep -v -E '^(avdec_aac|avdec_aac_fixed|avdeinterlace|avvideocompare)$' || true)
-	[ -z "$extra" ] && ok "libav plugin registers only the AAC decoders (and avdeinterlace/avvideocompare)" || bad "libav plugin registers more: $(echo $extra)"
-	# the libav* libraries must be the slim ones: no codec but AAC may be compiled in
+	extra=$(gst-inspect-1.0 libav 2>/dev/null | sed -n 's/^  \([a-z0-9_]*\): .*/\1/p' | grep -v -E '^(avdec_aac|avdec_aac_fixed|avdec_alac|avdec_flac|avdec_mp3float|avdeinterlace|avvideocompare)$' || true)
+	[ -z "$extra" ] && ok "libav plugin registers only the five audio decoders (and avdeinterlace/avvideocompare)" || bad "libav plugin registers more: $(echo $extra)"
+	# the libav* libraries must be the slim ones: no codec but those may be compiled in
 	ls -l /usr/lib/*-linux-gnu*/libav*.so.* | sed 's/^/      /'
 	n=$(cat /usr/lib/*-linux-gnu*/libavcodec.so.*.*.* | wc -c)
 	[ "$n" -lt 2000000 ] && ok "libavcodec is slim ($n bytes)" || bad "libavcodec is $n bytes: not the slim build"
@@ -84,7 +93,35 @@ if [ -e /usr/lib/*-linux-gnu*/gstreamer-1.0/libgstlibav.so ]; then
 		bad "sample $SMP missing"
 	fi
 else
-	echo "(libgstlibav.so not in this image: AAC_FFMPEG was off; faad stays the only AAC decoder)"
+	echo "(libgstlibav.so not in this image: AAC_FFMPEG was off; faad stays the only AAC decoder; no MP3, FLAC or ALAC)"
+fi
+
+echo "== music and video files (media-samples/, played as LIVI plays them: playbin3)"
+# media FILE SECONDS TITLE [COVER]: all of the file's sound comes out (S16LE 48 kHz stereo is 192000 B/s),
+# the title is read as UTF-8, the cover picture is found
+MS=/chk/media-samples
+media() {
+	n=$(timeout 120 gst-launch-1.0 -q playbin3 uri=file://$MS/$1 flags=0x2 audio-sink="audioconvert ! audioresample ! audio/x-raw,format=S16LE,rate=48000,channels=2 ! filesink location=/tmp/m.pcm" >/tmp/m.log 2>&1; wc -c < /tmp/m.pcm 2>/dev/null || echo 0)
+	loud=$(tail -c 96000 /tmp/m.pcm 2>/dev/null | od -An -v -t u2 | tr -s ' ' '\n' | sort -u | wc -l)
+	rm -f /tmp/m.pcm
+	[ "$n" -gt $(($2 * 192000 - 40000)) ] && [ "$n" -lt $(($2 * 192000 + 40000)) ] && [ "$loud" -gt 100 ] &&
+		ok "$1: $n bytes of sound" || bad "$1: $n bytes of sound ($loud values) for $2 s: $(tail -n 2 /tmp/m.log | tr '\n' ' ')"
+	[ -n "${3:-}" ] || return 0
+	CHARSET=UTF-8 LC_ALL=C.UTF-8 timeout 120 gst-launch-1.0 -t playbin3 uri=file://$MS/$1 flags=0x2 audio-sink=fakesink >/tmp/m.log 2>&1
+	grep -q "title: $3\$" /tmp/m.log && ok "$1: title $3" || bad "$1: title: $(grep -i title /tmp/m.log | head -n 1)"
+	[ -z "${4:-}" ] || { grep -q -E '^ *(image|preview image): ' /tmp/m.log && ok "$1: cover picture" || bad "$1: no cover picture"; }
+}
+if [ -d "$MS" ] && [ -e /usr/lib/*-linux-gnu*/gstreamer-1.0/libgstlibav.so ]; then
+	media s.mp3 2 Tön cover; media s.flac 2 Tön cover; media s-aac.m4a 2 Tön cover; media s-alac.m4a 2 Tön cover
+	media s.ogg 2 Tön; media s.opus 2 Tön; media s.wav 2; media s.aiff 2
+	for f in v.mp4 v.mov v.mkv v.avi v.webm; do media $f 2; done
+	# the picture up to the hardware decoder's door: H.264 in the form v4l2slh264dec takes
+	for f in v.mp4:qtdemux v.mov:qtdemux v.mkv:matroskademux v.avi:avidemux; do
+		n=$(timeout 60 gst-launch-1.0 -q filesrc location=$MS/${f%:*} ! ${f#*:} ! h264parse ! video/x-h264,stream-format=byte-stream,alignment=au ! fdsink fd=1 2>/dev/null | wc -c)
+		[ "$n" -gt 2000 ] && ok "${f%:*}: H.264 picture data through h264parse ($n bytes)" || bad "${f%:*}: $n bytes of H.264"
+	done
+else
+	bad "media samples or the slim FFmpeg missing: music files not checked"
 fi
 
 echo "== pipelines"

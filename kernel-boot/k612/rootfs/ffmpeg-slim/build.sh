@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yoni Gozman
-# Build a minimal FFmpeg (AAC decoders only) and the matching gst-libav plugin
+# Build a minimal FFmpeg (audio decoders only: AAC, ALAC, FLAC, MP3) and the matching gst-libav plugin
 # for the stick root image (Debian 13 trixie armhf, GStreamer 1.26), offline
 # from the unit. Output, in the ignored build tree:
 #
@@ -35,8 +35,14 @@ FFMPEG_VER=7.1.1
 FFMPEG_SHA=733984395e0dbbe5c046abda2dc49a5544e7e0e1e2366bba849222ae9e3a03b1
 GSTLIBAV_VER=1.26.2
 GSTLIBAV_SHA=2eceba9cae4c495bb4ea134c27f010356036f1fa1972db5f54833f5f6c9f8db0
-# AAC_DECODERS: FFmpeg decoder names; "aac" is the float decoder (NEON), "aac_fixed" the integer one.
-AAC_DECODERS=${AAC_DECODERS:-aac,aac_fixed}
+# AUDIO_DECODERS: FFmpeg decoder names; "aac" is the float decoder (NEON), "aac_fixed" the integer one;
+# alac (AirPlay, .m4a), flac and mp3float (NEON) are for music files (research/usb-media-20261223.md).
+# Audio only: a video decoder must never get in here (rootfs/build.sh, HEVC note; refused below).
+# Vorbis is not here because gst-libav does not register FFmpeg's; Opus because opusdec is there.
+AUDIO_DECODERS=${AUDIO_DECODERS:-aac,aac_fixed,alac,flac,mp3float}
+for d in $(echo "$AUDIO_DECODERS" | tr , ' '); do
+	case $d in aac | aac_fixed | alac | flac | mp3float) ;; *) echo "AUDIO_DECODERS: $d is not one of the reviewed audio decoders" >&2; exit 1 ;; esac
+done
 # The unit is a Cortex-A5 with NEON and VFPv4-D16.
 CPUFLAGS="-mcpu=cortex-a5 -mfpu=neon-vfpv4 -mfloat-abi=hard"
 mkdir -p "$OUT"
@@ -46,7 +52,7 @@ trap 'docker rm -f "$NAME" >/dev/null 2>&1 || true' EXIT
 DL=${FFSLIM_DL:-$OUT/empty-dl}; mkdir -p "$DL"
 docker run --platform linux/arm/v7 --name "$NAME" -v "$HERE":/ffs:ro -v "$DL":/dl:ro \
 	-e FFMPEG_VER=$FFMPEG_VER -e FFMPEG_SHA=$FFMPEG_SHA -e GSTLIBAV_VER=$GSTLIBAV_VER -e GSTLIBAV_SHA=$GSTLIBAV_SHA \
-	-e AAC_DECODERS="$AAC_DECODERS" -e CPUFLAGS="$CPUFLAGS" -e DEBIAN_SNAPSHOT="$DEBIAN_SNAPSHOT" "$BASE" sh -ec '
+	-e AUDIO_DECODERS="$AUDIO_DECODERS" -e CPUFLAGS="$CPUFLAGS" -e DEBIAN_SNAPSHOT="$DEBIAN_SNAPSHOT" "$BASE" sh -ec '
 	export DEBIAN_FRONTEND=noninteractive
 	if [ "$DEBIAN_SNAPSHOT" != none ]; then
 		printf "Types: deb\nURIs: http://snapshot.debian.org/archive/debian/%s\nSuites: trixie trixie-updates\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.pgp\n\nTypes: deb\nURIs: http://snapshot.debian.org/archive/debian-security/%s\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.pgp\n" \
@@ -71,7 +77,7 @@ $GSTLIBAV_SHA  gst-libav-$GSTLIBAV_VER.tar.xz" | sha256sum -c -
 		--disable-debug --disable-static --enable-shared --enable-pic \
 		--disable-swresample --disable-swscale --disable-avdevice --disable-postproc \
 		--enable-avcodec --enable-avformat --enable-avfilter --enable-avutil \
-		--enable-decoder=$AAC_DECODERS --enable-parser=aac \
+		--enable-decoder=$AUDIO_DECODERS --enable-parser=aac \
 		--arch=arm --cpu=cortex-a5 --enable-neon --enable-vfp --enable-thumb --disable-armv5te \
 		--extra-cflags="$CPUFLAGS -O3" --extra-ldflags="-Wl,-O1,--as-needed"
 	( cd /src/ffmpeg-$FFMPEG_VER && make -j$(nproc) && make DESTDIR=/out/stage install && make install )
@@ -86,7 +92,7 @@ $GSTLIBAV_SHA  gst-libav-$GSTLIBAV_VER.tar.xz" | sha256sum -c -
 	DESTDIR=/out/stage ninja -C build install
 	cd /out/stage
 	mkdir -p etc
-	{ echo "FFmpeg $FFMPEG_VER (sha256 $FFMPEG_SHA) and gst-libav $GSTLIBAV_VER (sha256 $GSTLIBAV_SHA), AAC decoders only: $AAC_DECODERS"
+	{ echo "FFmpeg $FFMPEG_VER (sha256 $FFMPEG_SHA) and gst-libav $GSTLIBAV_VER (sha256 $GSTLIBAV_SHA), audio decoders only: $AUDIO_DECODERS"
 	  grep FFMPEG_LICENSE /src/ffmpeg-$FFMPEG_VER/config.h; echo "built by kernel-boot/k612/rootfs/ffmpeg-slim/build.sh"; } > etc/ffmpeg-slim.info
 	# runtime payload only: shared libraries (strip), plugin; no headers, pkg-config, static libs
 	rm -rf usr/include usr/share usr/lib/$MA/pkgconfig

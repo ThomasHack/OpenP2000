@@ -10,9 +10,10 @@ small Debian-based root file system and a new user interface. It is made for the
 screen, the input and the interface. It is based on OpenP2000 0.8.0-alpha.
 
 > [!IMPORTANT]
-> **This fork runs on one unit since 2026-12-23.** Picture, touch, the reverse camera, wireless CarPlay
-> and Android Auto work there, both with sound. The interface in the pictures below and everything new
-> in OpenP2000 0.8.0 are tested on a computer, but not tried on the unit yet.
+> **This fork runs on one unit, since 2026-12-24 with OpenP2000 0.8.0.** Picture, touch, the reverse
+> camera and wireless Android Auto with sound work there. CarPlay worked with the version before and
+> has not been tried again yet. The unit froze once, right after the first start; after a power-off it
+> started normally. The cause is not known.
 
 | Home | Connections | CarPlay |
 | --- | --- | --- |
@@ -57,13 +58,15 @@ simulates it for tests.
 | --- | --- |
 | Picture, touch, calibration | Work on the unit |
 | Reverse view and camera picture | Work on the unit with an NTSC camera; 720p cameras not tried |
-| Wireless CarPlay | Works on the unit, with sound; calls and Siri not checked yet |
-| Android Auto, wireless and by cable | Works on the unit, with sound and navigation voice; wireless dropped and came back by itself on one drive; calls not checked yet |
-| Music and video from a USB stick, DAB+ radio, AirPlay (new in OpenP2000 0.8.0) | Tested on a computer, not on the unit. With an earlier version AAC songs from a stick played there |
-| Restart from the settings | Works on the unit |
+| Wireless CarPlay | Worked on the unit, with sound, before 0.8.0; not tried since. Calls and Siri not checked yet |
+| Android Auto, wireless | Works on the unit, with sound; dropped and came back by itself on one drive before 0.8.0; calls not checked yet |
+| Android Auto by cable | Worked on the unit, with sound, before 0.8.0; not tried since |
+| Music and video from a USB stick, DAB+ radio, AirPlay (new in OpenP2000 0.8.0) | Folders on a stick are listed on the unit. Video, radio and AirPlay only tested on a computer |
+| Restart from the settings | Worked on the unit before 0.8.0; not tried since |
 | Installing from a USB stick | Works on the unit with a USB 2.0 stick; a USB 3.2 stick was not picked up |
 | Keeping settings across power cuts | Tested with simulated flash |
-| New interface, overall volume, camera format, CarPlay by cable only | Built and tested on a computer, not on the unit |
+| New interface | On the unit. Tapping a choice in the settings did nothing there; fixed since, the fix is only tested on a computer |
+| Overall volume, camera format, CarPlay by cable only | Tested on a computer, not on the unit |
 | Equalizer | Confirmed on upstream's car; not on this unit |
 
 Upstream's status of everything else, tested on a BMW: [docs/STATUS.md](docs/STATUS.md).

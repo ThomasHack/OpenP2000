@@ -185,8 +185,9 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0533 | The small panel's font weights come from `ui/assets/theme.conf`, overridden by a build's own `ui/assets/local/theme.conf`; a font of one's own is every `.ttf` there; Home's bar has white icons where there are no logos |
 | 0534 | Thinner row arrows on the small panel, and a link as the icon of Settings > Connections |
 | 0535 | A generic car on the small panel's Home, on summer or winter tyres, where the build has no pictures of its own |
+| 0536 | Touch on the small panel: options of a choice, a number's minus and plus, shuffle and repeat that show whether they are on, a page of its own for CarPlay's tile while Android Auto runs (and the other way round), the title as Back |
 
-0501 to 0523 ran on a unit on top of 0125 (2026-12-23). On top of 0133 nothing ran on a unit yet, nor did 0524 to 0535; the tests on the Mac pass (2026-12-24).
+0501 to 0523 ran on a unit on top of 0125 (2026-12-23). On top of 0133, 0501 to 0535 run on a unit since 2026-12-24; the faults found there are fixed in 0536, which has not run on one; the tests on the Mac pass (2026-12-24).
 
 Patches 0001 through 0016 correspond to the fork branch `openp2000/main-pr` (2026-12-16): the branches named above with the author address of 0009 and 0010 set to the GitHub noreply address; same tree (`c5396452`).
 

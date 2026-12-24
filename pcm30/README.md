@@ -30,8 +30,8 @@ The font comes from Porsche's design system (cdn.ui.porsche.com), converted from
 "Porsche Next" and given Roboto-like line spacing. The other icons are from Porsche's set too. The licence covers only software made for Porsche:
 private use on the owner's unit, never publish it.
 
-Without the folder the build makes the public version: `branding/bootlogo.png` as the start picture, the
-OpenP2000 ring, Material icons and Roboto. With it, all files must be there.
+Without the folder the build makes the public version: `branding/bootlogo.png` as the start picture, a
+road through mountains on Home, Material icons and Roboto. With it, all files must be there.
 
 Replace a file, commit it in `pcm30/assets/`, build. The build stops if one is missing or has another
 size. A new picture needs one line in `pcm30/assets.py`.

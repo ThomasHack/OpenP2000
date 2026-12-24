@@ -7,7 +7,7 @@
   assets.py install ASSETS OPENP2000 LIVI   check, then put them where the build reads them
 
 Without the folder ASSETS the build is the public version: OpenP2000's start picture, and in the
-interface its own icons, Roboto and the ring.
+interface its own icons and pictures and Roboto.
 The build calls `install` on its own copies of the two repositories.
 """
 import hashlib

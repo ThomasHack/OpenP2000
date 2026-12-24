@@ -18,7 +18,7 @@ version's, so one file alone is enough; without the folder everything is.
 | File | Size | What it replaces |
 | --- | --- | --- |
 | `splash.png` | 400x240 | the start picture, OpenP2000's ring and name. It is reduced to 256 colours |
-| `home-summer.png` and `home-winter.png` | 400x186 | the picture on Home. Settings > Car > Tyres chooses between the two, winter until then; the row is there only with both. Leave the top 36 pixels dark: the clock and the connection symbols lie on them |
+| `home-summer.png` and `home-winter.png` | 400x186 | the generic car on Home. Settings > Car > Tyres chooses between the two, winter until then. For one picture without a choice, use it twice. Leave the top 36 pixels dark: the clock and the connection symbols lie on them |
 | `*.ttf` | – | Roboto. One family, a file for each weight, under any names |
 | `theme.conf` | – | the font's weights, see below |
 | `icons/NAME.svg` | 24x24 | single icons, see below |

@@ -16,7 +16,7 @@ screen, the input and the interface. It is based on OpenP2000 0.8.0-alpha.
 
 | Home | Connections | CarPlay |
 | --- | --- | --- |
-| <img src="pcm30/images/home.png" width="270" alt="Home screen with a bar at the bottom: Android Auto, CarPlay, Media and Settings"> | <img src="pcm30/images/phones.png" width="270" alt="List of paired phones with buttons to forget or open each one"> | <img src="pcm30/images/carplay.png" width="270" alt="CarPlay page, no phone connected"> |
+| <img src="pcm30/images/home.png" width="270" alt="Home screen with a car, and a bar at the bottom: Android Auto, CarPlay, Media and Settings"> | <img src="pcm30/images/phones.png" width="270" alt="List of paired phones with buttons to forget or open each one"> | <img src="pcm30/images/carplay.png" width="270" alt="CarPlay page, no phone connected"> |
 
 | Media | Settings | Equalizer |
 | --- | --- | --- |
@@ -31,7 +31,7 @@ screen, the input and the interface. It is based on OpenP2000 0.8.0-alpha.
 | <img src="pcm30/images/reverse.png" width="270" alt="Reverse view with guide lines that follow the steering wheel"> | <img src="pcm30/images/touch-calibration.png" width="270" alt="Touch calibration, first of four crosses"> | <img src="pcm30/images/first-start.png" width="270" alt="Welcome page of the first start"> |
 
 The pictures come from the interface's own test at 400x240, not from a car. Phone names, songs and
-album art are test data. They show the interface as it is built from this repository. The picture on
+album art are test data. They show the interface as it is built from this repository. The car on
 Home, the icons and the font can be yours: see [Your own look](#your-own-look).
 
 ## What this fork changes

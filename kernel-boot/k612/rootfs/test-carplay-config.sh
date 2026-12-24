@@ -124,22 +124,22 @@ same_as_before && ok "an empty file: unchanged" || bad "empty file: $(shown)"
 printf '# Settings kept across power-offs\n\n# nothing yet\n' > "$S"; run
 same_as_before && ok "comments and blank lines only: unchanged" || bad "comments only: $(shown)"
 
-echo "== the eight kept settings"
-printf '# written by the settings pages\nautoConn=false\nappearanceMode=night\naudioVolume=0.60\nnavVolume=0.35\nvoiceAssistantVolume=1.00\ncallVolume=0.05\nhand=0\nautoSwitchOnReverse=false\n' > "$S"; run
+echo "== the nine kept settings"
+printf '# written by the settings pages\nautoConn=false\nappearanceMode=night\naudioVolume=0.60\nnavVolume=0.35\nvoiceAssistantVolume=1.00\ncallVolume=0.05\nhand=0\nautoSwitchOnReverse=false\nairplayEnabled=true\n' > "$S"; run
 with_hand 0 '  "autoConn": false,' '  "appearanceMode": "night",' '  "audioVolume": 0.60,' '  "navVolume": 0.35,' '  "voiceAssistantVolume": 1.00,' \
-	'  "callVolume": 0.05,' '  "autoSwitchOnReverse": false,' &&
-	ok "all eight: seven added between the generated values and the last two lines, in the fixed order; hand=0 in CP_HAND's place" || bad "all eight: $(shown)"
-grep -qx "applied: autoConn=false appearanceMode=night audioVolume=0.60 navVolume=0.35 voiceAssistantVolume=1.00 callVolume=0.05 hand=0 autoSwitchOnReverse=false" "$T/log" &&
+	'  "callVolume": 0.05,' '  "autoSwitchOnReverse": false,' '  "airplayEnabled": true,' &&
+	ok "all nine: eight added between the generated values and the last two lines, in the fixed order; hand=0 in CP_HAND's place" || bad "all nine: $(shown)"
+grep -qx "applied: autoConn=false appearanceMode=night audioVolume=0.60 navVolume=0.35 voiceAssistantVolume=1.00 callVolume=0.05 hand=0 autoSwitchOnReverse=false airplayEnabled=true" "$T/log" &&
 	[ "$(wc -l < "$T/log" | tr -d ' ')" = 1 ] && ok "the notes file says what was applied, nothing else" || bad "notes: $(cat "$T/log" 2>&1)"
 [ "$(sed 's/^  "\([A-Za-z0-9]*\)":.*/\1/' "$T/config.json" | sort | uniq -d | wc -l | tr -d ' ')" = 0 ] && ok "no key twice in config.json" || bad "a key is there twice"
 if command -v python3 > /dev/null 2>&1; then
 	python3 -I -c '
 import json, sys
 c = json.load(open(sys.argv[1]))
-want = {"autoConn": False, "appearanceMode": "night", "audioVolume": 0.6, "navVolume": 0.35, "voiceAssistantVolume": 1.0, "callVolume": 0.05, "autoSwitchOnReverse": False}
+want = {"autoConn": False, "appearanceMode": "night", "audioVolume": 0.6, "navVolume": 0.35, "voiceAssistantVolume": 1.0, "callVolume": 0.05, "autoSwitchOnReverse": False, "airplayEnabled": True}
 bad = [k for k, v in want.items() if c.get(k) != v or type(c.get(k)) is not type(v)]
-sys.exit(1 if bad or c["carPlayDockPosition"] != "side" or c["hand"] != 0 or len(c) != 34 else 0)' "$T/config.json" &&
-		ok "it is JSON: 34 keys, the eight with their values and types, the generated ones as they were" || bad "config.json does not parse as expected"
+sys.exit(1 if bad or c["carPlayDockPosition"] != "side" or c["hand"] != 0 or len(c) != 35 else 0)' "$T/config.json" &&
+		ok "it is JSON: 35 keys, the nine with their values and types, the generated ones as they were" || bad "config.json does not parse as expected"
 else
 	ok "(no python3 here: the JSON reading is skipped)"
 fi
@@ -190,6 +190,8 @@ autoConn=
 autoConn=false, "wifiPassword": "x"
 autoSwitchOnReverse=yes
 autoSwitchOnReverse=FALSE
+airplayEnabled=on
+airplayEnabled=1
 appearanceMode=Auto
 appearanceMode=night"
 appearanceMode=dark
@@ -217,8 +219,8 @@ hand=true
 EOT
 printf 'callVolume=0.4\r\nautoSwitchOnReverse=false \nnavVolume= 0.5\nhand=0 \nhand=1\r\n' >> "$S"
 back=$(pwd); cd "$T" || exit 1; run; cd "$back" || exit 1
-same_as_before && ok "35 values outside the lists (case, numbers out of range, JSON and shell text, CR LF): config.json is the old one" || bad "a bad value got in: $(shown)"
-[ "$(grep -c 'ignored' "$T/log")" = 35 ] && ok "each has a note (35)" || bad "notes: $(grep -c ignored "$T/log") of 35: $(tr '\n' '|' < "$T/log")"
+same_as_before && ok "37 values outside the lists (case, numbers out of range, JSON and shell text, CR LF): config.json is the old one" || bad "a bad value got in: $(shown)"
+[ "$(grep -c 'ignored' "$T/log")" = 37 ] && ok "each has a note (37)" || bad "notes: $(grep -c ignored "$T/log") of 37: $(tr '\n' '|' < "$T/log")"
 [ ! -e "$T/PWNED" ] && ok "no text of the file was run" || bad "text of the file was run"
 printf 'audioVolume=0.30\naudioVolume=7\nnavVolume=9\nnavVolume=0.20\nnavVolume=0.25\ncallVolume=x\nhand=lhd\nautoConn=false\n' > "$S"; run
 expect '  "autoConn": false,' '  "audioVolume": 0.30,' '  "navVolume": 0.25,' &&
@@ -384,8 +386,13 @@ for P in "$K"/research/patches-proposed/openp2000-*.patch; do
 done
 if [ "$n" -gt 0 ] && [ -f "$T/fork/$KR" ]; then
 	sed -n 's/^    ("\([A-Za-z]*\)", Form::\([A-Za-z]*\)),$/\1 \2/p' "$T/fork/$KR" | tr '\n' ' ' > "$T/ui-keys"
-	[ "$(cat "$T/ui-keys")" = "autoConn Switch appearanceMode Appearance audioVolume Level navVolume Level voiceAssistantVolume Level callVolume Level hand Hand autoSwitchOnReverse Switch " ] &&
-		ok "the keys and forms of settings/kept.rs ($n patches, the last $last) are the script's eight, in the same order" || bad "kept.rs has: $(cat "$T/ui-keys")"
+	W="autoConn Switch appearanceMode Appearance audioVolume Level navVolume Level voiceAssistantVolume Level callVolume Level hand Hand autoSwitchOnReverse Switch "
+	# airplayEnabled: the UI side may come with a later patch than this script (until then it is never in the file)
+	case "$(cat "$T/ui-keys")" in
+	"${W}airplayEnabled Switch ") ok "the keys and forms of settings/kept.rs ($n patches, the last $last) are the script's nine, in the same order" ;;
+	"$W") ok "the keys and forms of settings/kept.rs ($n patches, the last $last) are the script's first eight, in the same order; no patch there keeps airplayEnabled yet" ;;
+	*) bad "kept.rs has: $(cat "$T/ui-keys")" ;;
+	esac
 elif [ "$n" = -1 ]; then
 	bad "the kept.rs parts of the patches do not apply in order"
 else

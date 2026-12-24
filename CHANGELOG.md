@@ -15,6 +15,23 @@ To release, add bullets under "Unreleased" and run
 
 - Reverse camera: the decoder reads video input 1, as the original firmware does while reversing. Before, it read the other input and reported "no video". The live picture was seen on a P2000 in a Porsche with PCM 3.0 (a fork's image with this change, 23 December 2026). *Offline* for the BMW with CIC.
 
+## 0.8.0 (2026-12-24)
+
+- Media sources beyond CarPlay, under Media. The build with them works well *on the car* (24 December 2026), but each source below is still *offline*: none is confirmed there on its own.
+  - USB drive: songs (MP3, AAC, FLAC, ALAC, Ogg Vorbis, Opus, WAV, AIFF) and H.264 videos up to 1920x1080 from a FAT or exFAT drive, by folder. Other video formats are refused with the reason. The first video after each start asks whether the car is parked.
+  - DAB+ radio with a USB stick that decodes by itself (Raontech, USB ID 16c0:05dc, sold as DTR-100 or C100). RTL-SDR sticks are not offered: they need more than this processor has.
+  - AirPlay sound and screen mirroring from a phone on the unit's Wi-Fi. Off by default, Settings > Media.
+- The unit no longer writes a diagnostic record to a USB drive that holds only files of your own, unless the root in flash fails to start. An empty stick, or one with OpenP2000 or update files, works as before. *Offline.*
+
+Known issues:
+
+- An install can write the kernel but not the system: CarPlay then does not connect and the screen can freeze. Seen once, cause not known; installing again with the same stick fixed it. If the stick still has a file named `update` after the unit has started, the install is not complete.
+- USB drives formatted as NTFS do not work.
+- The live reverse camera picture has not been seen on my car yet.
+- After pairing again, CarPlay can show the connecting spinner with no picture until Bluetooth or Wi-Fi is switched off and on at the phone. Cause not known yet.
+- Music starts a few seconds after the picture, by design.
+- The connecting spinner is not perfectly steady.
+
 ## 0.7.3 (2026-12-23)
 
 - Steadier music: a busy moment, such as a lot of video, no longer cuts into it. In 0.7.2 music could be a tiny bit choppy at times. *On the car* (by ear, 23 December 2026).

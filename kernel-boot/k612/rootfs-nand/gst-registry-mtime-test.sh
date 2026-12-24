@@ -60,4 +60,33 @@ for what, args in (("a plugin that is not there", (data, ["nosuchplugin"])), ("a
         check("refuses " + what, True)
 sys.exit(1 if bad else 0)
 PY
+# gst-registry-graft.py on the committed file (which also stands for the image's registry, with another file time)
+python3 -I - "$HERE/gst-registry-graft.py" "$U" <<'PY' || fail=1
+import importlib.util, struct, sys
+spec = importlib.util.spec_from_file_location("g", sys.argv[1]); g = importlib.util.module_from_spec(spec); spec.loader.exec_module(g)
+d = g.drop
+unit = open(sys.argv[2], "rb").read()
+bad = 0
+def check(name, cond):
+    global bad
+    print(("ok   " if cond else "FAIL ") + "graft: " + name)
+    bad += not cond
+image = bytearray(d.drop(unit, sorted(g.DEVICE)))
+for _, s, _ in d.records(bytes(image)):
+    struct.pack_into("<I", image, s + 4, 1800000001)
+image = bytes(image)
+check("a named plugin gets the unit's file time: the same file back", g.graft(unit, image, ["opus"]).rstrip(b"\0") == unit.rstrip(b"\0"))
+less = d.drop(unit, ["opus"])
+new = g.graft(less, image, ["opus"])
+check("a new plugin's record is added, the others stay", new.startswith(less) and [r[0] for r in d.records(new)] == [r[0] for r in d.records(less)] + ["opus"])
+size = bytearray(image); s = [s for n, s, _ in d.records(image) if n == "opus"][0]; struct.pack_into("<I", size, s, 4711)
+for what, args in (("a new plugin that is not named", (less, image, ["app"])), ("a changed plugin that is not named", (unit, bytes(size), ["app"])),
+                   ("a device plugin", (unit, unit, ["v4l2codecs"])), ("a plugin that is not in the image", (unit, d.drop(image, ["opus"]), ["opus"])),
+                   ("a plugin gone from the image", (unit, d.drop(image, ["opus"]), ["app"]))):
+    try:
+        g.graft(*args); check("refuses " + what, False)
+    except SystemExit:
+        check("refuses " + what, True)
+sys.exit(1 if bad else 0)
+PY
 [ "$fail" = 0 ] && echo "gst-registry-mtime-test: all ok" || { echo "gst-registry-mtime-test: FAILED" >&2; exit 1; }

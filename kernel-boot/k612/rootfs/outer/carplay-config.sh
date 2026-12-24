@@ -53,9 +53,9 @@ four() {
 	a=$2 b=$3 c=$4 d=$5
 }
 # ui_settings: the JSON lines ('  "key": value,') for the valid lines of $UI_SETTINGS, in the
-# fixed order below; nothing without the file. Only these eight keys and only these values
+# fixed order below; nothing without the file. Only these nine keys and only these values
 # (the same list as the UI's settings/kept.rs):
-#   autoConn, autoSwitchOnReverse                        true | false
+#   autoConn, autoSwitchOnReverse, airplayEnabled        true | false (AirPlay: off without the line)
 #   appearanceMode                                        auto | day | night
 #   audioVolume navVolume voiceAssistantVolume callVolume 0 to 1, at most two decimals
 #   hand                                                  0 (left-hand drive) | 1 (right-hand)
@@ -81,13 +81,13 @@ ui_settings() (
 	size=$(wc -c < "$UI_SETTINGS" 2> /dev/null | tr -d ' ')
 	case "$size" in '' | *[!0-9]*) note "the size of $UI_SETTINGS is unknown: ignored"; exit 0 ;; esac
 	[ "$size" -le 1024 ] || { note "$UI_SETTINGS has $size bytes (more than 1024): ignored"; exit 0; }
-	autoConn= appearanceMode= audioVolume= navVolume= voiceAssistantVolume= callVolume= hand= autoSwitchOnReverse=
+	autoConn= appearanceMode= audioVolume= navVolume= voiceAssistantVolume= callVolume= hand= autoSwitchOnReverse= airplayEnabled=
 	while IFS= read -r line || [ -n "$line" ]; do
 		case "$line" in '' | '#'*) continue ;; esac
 		case "$line" in *=*) ;; *) note "a line without = ignored"; continue ;; esac
 		k=${line%%=*} v=${line#*=}
 		case "$k" in
-		autoConn | autoSwitchOnReverse)
+		autoConn | autoSwitchOnReverse | airplayEnabled)
 			case "$v" in true | false) ;; *) note "$k: not true or false, ignored"; continue ;; esac ;;
 		appearanceMode)
 			case "$v" in auto | day | night) ;; *) note "$k: not auto, day or night, ignored"; continue ;; esac ;;
@@ -108,6 +108,7 @@ ui_settings() (
 		callVolume) callVolume=$v ;;
 		hand) hand=$v ;;
 		autoSwitchOnReverse) autoSwitchOnReverse=$v ;;
+		airplayEnabled) airplayEnabled=$v ;;
 		esac
 	done < "$UI_SETTINGS"
 	[ -z "$hand" ] || printf 'hand=%s\n' "$hand"
@@ -118,7 +119,8 @@ ui_settings() (
 	[ -z "$voiceAssistantVolume" ] || printf '  "voiceAssistantVolume": %s,\n' "$voiceAssistantVolume"
 	[ -z "$callVolume" ] || printf '  "callVolume": %s,\n' "$callVolume"
 	[ -z "$autoSwitchOnReverse" ] || printf '  "autoSwitchOnReverse": %s,\n' "$autoSwitchOnReverse"
-	note "applied:${autoConn:+ autoConn=$autoConn}${appearanceMode:+ appearanceMode=$appearanceMode}${audioVolume:+ audioVolume=$audioVolume}${navVolume:+ navVolume=$navVolume}${voiceAssistantVolume:+ voiceAssistantVolume=$voiceAssistantVolume}${callVolume:+ callVolume=$callVolume}${hand:+ hand=$hand}${autoSwitchOnReverse:+ autoSwitchOnReverse=$autoSwitchOnReverse}"
+	[ -z "$airplayEnabled" ] || printf '  "airplayEnabled": %s,\n' "$airplayEnabled"
+	note "applied:${autoConn:+ autoConn=$autoConn}${appearanceMode:+ appearanceMode=$appearanceMode}${audioVolume:+ audioVolume=$audioVolume}${navVolume:+ navVolume=$navVolume}${voiceAssistantVolume:+ voiceAssistantVolume=$voiceAssistantVolume}${callVolume:+ callVolume=$callVolume}${hand:+ hand=$hand}${autoSwitchOnReverse:+ autoSwitchOnReverse=$autoSwitchOnReverse}${airplayEnabled:+ airplayEnabled=$airplayEnabled}"
 	exit 0
 )
 # carplay_button: the JSON lines for the phone's button back to the car, from the files the web

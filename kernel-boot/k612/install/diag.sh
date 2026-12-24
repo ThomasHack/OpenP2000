@@ -780,13 +780,16 @@ diag_save() {
 # plugged in (none mounted, a USB disk appeared) or the mounted one pulled
 # (diag_gone). Returns early on either.
 diag_blk() { [ -b "$1" ]; }
+# (usb-media.sh, sourced later, replaces both: drives init leaves alone; a drive's key)
+stick_is_passed() { return 1; }
+stick_key() { sk=; }
 diag_quiet_sleep() {
 	dg_t=0
 	while [ "$dg_t" -lt "$1" ]; do
 		sleep "$DIAG_POLL_S"
 		dg_t=$((dg_t + DIAG_POLL_S))
 		if [ -z "$dir" ]; then
-			for dg_b in "$DIAG_DEV"/sd[a-z]*; do diag_blk "$dg_b" && return 0; done
+			for dg_b in "$DIAG_DEV"/sd[a-z]*; do diag_blk "$dg_b" && ! stick_is_passed "$dg_b" && return 0; done
 		elif diag_gone; then
 			return 0
 		fi
@@ -799,7 +802,9 @@ diag_quiet_sleep() {
 # it, so the next stick is mounted and gets a dump. Returns 0 if it did.
 diag_gone() {
 	[ -n "$dir" ] && [ "${root_src:-}" = nand ] || return 1
-	[ -e "$DIAG_SYS/block/$disk" ] && return 1
+	# (the key: another stick, or the same one again, may have the name already)
+	stick_key "${dev:-}"
+	[ -e "$DIAG_SYS/block/$disk" ] && [ "$sk" = "${dev_key:-$sk}" ] && return 1
 	umount -l "$DIAG_MNT" 2>/dev/null
 	say "stick ${dev:-?} removed; the next stick gets the diagnostic record"
 	diag_note "init: stick ${dev:-?} removed"

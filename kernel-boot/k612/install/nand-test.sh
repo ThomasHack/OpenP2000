@@ -66,6 +66,7 @@ FC_OWN=$R/r/ro/usr/share/p2000-stock FC_ROOT_SRC=$R/run/root.src FC_WHY=$R/run/c
 FC_DEVDIR=$R/dev FC_STATE=$R/r/state FC_MOUNTS=$T/fcmounts FC_RANDOM=/dev/urandom FC_COUNTRY_TAB=$T/wifi-country.tab FC_AP_INFO=$R/run/ap.info
 DIAG_DIR=$R/diag DIAG_RUN=$R/run DIAG_CARRY=$R/carry DIAG_LOGS=$R/logs DIAG_TMPROOT=$R/tmp DIAG_SYS=$R/sys DIAG_ROOT=$R/newroot
 DIAG_MNT=$R/mnt DIAG_DEV=$R/dev DIAG_STATUS=$R/run/diag.status
+DIAG_HOT_MIN_S=0	# diag.sh reads the real uptime: in a VM up for less than 45 s the save would wait past MAXS
 USBMEDIA=$R/usbmedia USBMEDIA_DIR=$R/newroot/media/usb USBMEDIA_MNT=$R/mnt USBMEDIA_SYS=$R/sys USBMEDIA_ROOT_OK=$R/newroot/etc/p2000-root
 FCENV
 	# the watcher is tested by wifi-test.sh; here init only starts it

@@ -13,7 +13,7 @@ To release, add bullets under "Unreleased" and run
 
 ## Unreleased
 
-- Settings > Car > Telemetry in three pages with larger numbers and metal icons: Engine, Performance and Trip. Holding Back on the controller goes to the next page (*offline*, simulator only).
+- Settings > Car > Telemetry in three pages with larger numbers and metal icons: Engine, Performance and Trip. The Source button on the steering wheel goes to the next page; the car's own head unit hears it too, unless the MCU can hold it back (*offline*, simulator only).
 - Picture settings: brightness, contrast and saturation, set separately for the phone's picture and the reverse camera (*offline*).
 - Settings > Car > Music in reverse: not changed, lower, much lower or off (*offline*).
 - Microphone boost is now called Call microphone boost, because only phone calls go through it.

@@ -10,8 +10,11 @@ power. The engine's speed is no longer shown: the car's own dial has it. It is
 still what power and boost are worked out from. What is read from the car, the
 settings, the estimate of boost and the warnings are as before.
 
-Back held down goes to the next page: the MCU's key 07, which nothing used, named
-NextPage by the listener's map. The MCU sends an ordinary Back before it.
+The Source button on the steering wheel goes to the next page (1D6, asked for only
+while the gauges are up). While they are up, an MCU that can hold a button back
+(minor number 1 of its format) is asked every 3 s to do so for the next 6, so that
+the car's head unit does not change its source; it is told to stop as they go.
+Without such an MCU the head unit hears the button too.
 
 A page is kept as its pixels that are not plain glass, a number is copied through
 a table, and buffers are swapped only if something changed. A flat tyre is said in
@@ -20,8 +23,10 @@ the heading of every page.
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 Signed-off-by: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 ---
- .../livi-ui/examples/openp2000/telemetry.rs   | 894 +++++++++++-------
- .../livi-ui/examples/openp2000_simulator.rs   |   8 +
+ .../crates/livi-ui/examples/openp2000/bmw.rs  |  59 +-
+ .../livi-ui/examples/openp2000/cardata.rs     | 123 ++-
+ .../livi-ui/examples/openp2000/telemetry.rs   | 892 +++++++++++-------
+ .../livi-ui/examples/openp2000_simulator.rs   |  22 +-
  .../examples/p2000-art/telemetry-back.png     | Bin 19266 -> 0 bytes
  .../examples/p2000-art/telemetry-boost.png    | Bin 2785 -> 0 bytes
  .../examples/p2000-art/telemetry-engine.png   | Bin 0 -> 24616 bytes
@@ -32,7 +37,7 @@ Signed-off-by: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
  .../examples/p2000-art/telemetry-rising.png   | Bin 0 -> 40211 bytes
  .../examples/p2000-art/telemetry-trip.png     | Bin 0 -> 24075 bytes
  .../livi-ui/examples/p2000-art/telemetry.py   | 236 +++--
- 12 files changed, 729 insertions(+), 409 deletions(-)
+ 14 files changed, 905 insertions(+), 427 deletions(-)
  delete mode 100644 native/crates/livi-ui/examples/p2000-art/telemetry-back.png
  delete mode 100644 native/crates/livi-ui/examples/p2000-art/telemetry-boost.png
  create mode 100644 native/crates/livi-ui/examples/p2000-art/telemetry-engine.png
@@ -41,8 +46,327 @@ Signed-off-by: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
  create mode 100644 native/crates/livi-ui/examples/p2000-art/telemetry-rising.png
  create mode 100644 native/crates/livi-ui/examples/p2000-art/telemetry-trip.png
 
+diff --git a/native/crates/livi-ui/examples/openp2000/bmw.rs b/native/crates/livi-ui/examples/openp2000/bmw.rs
+index 6d72881..a919987 100644
+--- a/native/crates/livi-ui/examples/openp2000/bmw.rs
++++ b/native/crates/livi-ui/examples/openp2000/bmw.rs
+@@ -14,6 +14,9 @@
+ //!   numbers a frame: the banner (`notice.rs`);
+ //! * `2FC` doors, bonnet and boot, `2FA` the front passenger's seat: the phone;
+ //! * `1D0` the fuel injected, `388` the car's type: the log (`engine.rs`);
++//! * `1D6` the steering wheel's buttons, only while the gauges are up: Source goes to
++//!   their next page. The CIC hears the button as well and changes its source, unless
++//!   the MCU can hold it back (openp2000-mcu, from build 05). Which bit it is comes from a public list, not from a car;
+ //! * `34A` from the CIC, where the car is: the phone. Never in a log or a file.
+ //!
+ //! The layouts are those published by superwofy/E9X-M-CAN-Integration-Module and
+@@ -27,7 +30,7 @@ use std::time::{Duration, Instant};
+ use livi_core_proto::vss::paths as p;
+ use serde_json::{Map, Value, json};
+ 
+-use super::cardata::{Decoder, Entry, Message, News, Readings, at, of_car};
++use super::cardata::{Button, Decoder, Entry, Message, News, Readings, at, of_car};
+ use super::engine::Engine;
+ 
+ /// The parts of the list of warnings that are listened for.
+@@ -37,6 +40,13 @@ const FLAT: u16 = 63;
+ /// The flat tyre monitor's message comes every 5 s.
+ const MONITOR_LIFE: u64 = 15;
+ 
++/// The steering wheel's Source button in `1D6`: which byte, and its bit there.
++const SOURCE: (usize, u8) = (1, 0x40);
++/// A press older than this is not acted on, and what was heard longer ago than
++/// [`WHEEL_LIFE`] says nothing about now (the MCU says it again every 5 s).
++const PRESS_LIFE: Duration = Duration::from_secs(2);
++const WHEEL_LIFE: Duration = Duration::from_secs(12);
++
+ /// Its bytes, unless it was sent longer than `limit` seconds ago.
+ fn within(m: &Option<Message>, now: Instant, limit: u64) -> Option<[u8; 8]> {
+     m.filter(|m| now.saturating_duration_since(m.sent) < Duration::from_secs(limit)).map(|m| m.d)
+@@ -51,6 +61,8 @@ pub struct Bmw {
+     seat: Option<Message>,
+     track: Track,
+     engine: Engine,
++    /// Source is down, and when that was heard.
++    source: Option<(bool, Instant)>,
+ }
+ 
+ impl Bmw {
+@@ -86,6 +98,14 @@ impl Bmw {
+         true
+     }
+ 
++    /// The wheel's buttons: Source has just gone down. One that was down when the
++    /// first message came is not a press.
++    fn pressed(&mut self, m: &Message, now: Instant) -> bool {
++        let down = m.d[SOURCE.0] & SOURCE.1 != 0;
++        let before = self.source.replace((down, now)).filter(|(_, at)| now.saturating_duration_since(*at) < WHEEL_LIFE);
++        down && before.is_some_and(|(down, _)| !down) && now.saturating_duration_since(m.sent) < PRESS_LIFE
++    }
++
+     fn monitor(&self, now: Instant) -> Option<bool> {
+         at(self.readings.flat, now)
+     }
+@@ -132,6 +152,10 @@ impl Decoder for Bmw {
+             Entry { bus: 1, ..of_car(0x34a, 5) },
+         ];
+         list.extend((0..PARTS as u8).map(|part| Entry { mask: 0x0f, value: part, ..of_car(0x336, 1) }));
++        // (at the end: the others keep their places when the gauges come and go)
++        if gauges {
++            list.push(of_car(0x1d6, 1));
++        }
+         list
+     }
+ 
+@@ -160,12 +184,17 @@ impl Decoder for Bmw {
+             }
+             (0, 0x2fc) => self.doors = Some(*m),
+             (0, 0x2fa) => self.seat = Some(*m),
++            (0, 0x1d6) if m.len > SOURCE.0 && self.pressed(m, now) => return News::NextPage,
+             (1, 0x34a) if m.len == 8 => self.track.hear(m, now),
+             _ => return News::Nothing,
+         }
+         News::All
+     }
+ 
++    fn next_page(&self) -> Option<Button> {
++        Some(Button { id: 0x1d6, byte: SOURCE.0 as u8, mask: SOURCE.1, rest: 0 })
++    }
++
+     fn readings(&self) -> Readings {
+         self.readings
+     }
+@@ -363,6 +392,34 @@ mod tests {
+         assert_eq!(r.warnings(later), Some((1..=9).collect()));
+     }
+ 
++    #[test]
++    fn source_goes_to_the_next_page() {
++        let (t, mut r) = start();
++        let mut said = |hex, at: u64, age| {
++            let now = t + Duration::from_millis(at);
++            r.hear(&message(0, 0x1d6, age, hex, now), now)
++        };
++        assert_eq!(said("c04c", 0, 0), News::Nothing, "down before anything was heard");
++        assert_eq!(said("c00c", 100, 0), News::Nothing);
++        assert_eq!(said("c04c", 200, 0), News::NextPage);
++        assert_eq!(said("c04c", 5200, 0), News::Nothing, "held, or said again");
++        assert_eq!(said("c00c", 5300, 0), News::Nothing);
++        for other in ["c80c", "c00c", "e00c", "c00c", "c01c", "c00d", "c10c", "c00c"] {
++            assert_eq!(said(other, 5400, 0), News::Nothing, "{other}: another button");
++        }
++        assert_eq!(said("c04c", 5500, 0), News::NextPage);
++        assert_eq!(said("c00c", 5600, 0), News::Nothing);
++        assert_eq!(said("c04c", 5700, 3), News::Nothing, "long ago");
++        assert_eq!(said("c00c", 5800, 0), News::Nothing);
++        assert_eq!(said("c04c", 60_000, 0), News::Nothing, "nothing was heard for long");
++        assert_eq!(said("c0", 60_100, 0), News::Nothing, "too short");
++        // asked for only while the gauges are up, and the others keep their places
++        let (with, without) = (r.list(true, t), r.list(false, t));
++        assert!(!without.iter().any(|e| e.id == 0x1d6));
++        assert_eq!(with.last().map(|e| (e.bus, e.id)), Some((0, 0x1d6)));
++        assert_eq!(with.len(), without.len() + 1);
++    }
++
+     #[test]
+     fn the_gauges_values() {
+         let (t, mut r) = start();
+diff --git a/native/crates/livi-ui/examples/openp2000/cardata.rs b/native/crates/livi-ui/examples/openp2000/cardata.rs
+index 637dbd3..89f8056 100644
+--- a/native/crates/livi-ui/examples/openp2000/cardata.rs
++++ b/native/crates/livi-ui/examples/openp2000/cardata.rs
+@@ -132,6 +132,18 @@ pub const fn of_car(id: u32, every: u8) -> Entry {
+     Entry { bus: 0, id, every, mask: 0, value: 0 }
+ }
+ 
++/// A button of the car that does something here, which the head unit shall not
++/// hear while it does: only an MCU that [`holds`] can see to that.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct Button {
++    /// Of a message on the car's own bus.
++    pub id: u32,
++    /// Which of its bytes, the button's bits there, and those at rest.
++    pub byte: u8,
++    pub mask: u8,
++    pub rest: u8,
++}
++
+ /// What a message changed.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub enum News {
+@@ -140,6 +152,8 @@ pub enum News {
+     Gauges,
+     /// Something for the phone or the warnings as well.
+     All,
++    /// The driver pressed the button for the gauges' next page.
++    NextPage,
+ }
+ 
+ /// What the messages of one family of cars mean.
+@@ -147,6 +161,8 @@ pub trait Decoder {
+     /// Which messages it needs now, [`Mcu`]'s slots at most. `gauges`: they are to be seen.
+     fn list(&self, gauges: bool, now: Instant) -> Vec<Entry>;
+     fn hear(&mut self, message: &Message, now: Instant) -> News;
++    /// The button that is [`News::NextPage`].
++    fn next_page(&self) -> Option<Button>;
+     fn readings(&self) -> Readings;
+     /// How much fuel the tank holds, in l.
+     fn tank(&self) -> f32;
+@@ -180,22 +196,39 @@ pub fn mcu(line: &Value) -> Option<(Mcu, Option<Box<dyn Decoder>>)> {
+     })
+ }
+ 
++/// The line above, of an MCU that can hold buttons back (minor number 1).
++pub fn holds(line: &Value) -> bool {
++    line["minor"].as_u64().is_some_and(|minor| minor >= 1)
++}
++
+ // ----------------------------------------------------------- asking for it all
+ 
+ /// How long the MCU goes on after it was last asked, and how often it is.
+ const LEASE: &str = "30";
+ const ASK_EVERY: Duration = Duration::from_secs(10);
++/// The same for buttons held back: short, so that they are the car's again soon
++/// after this program stops for whatever reason.
++const HOLD: &str = "6";
++const HOLD_EVERY: Duration = Duration::from_secs(3);
++
++/// What the MCU is asked for.
++#[derive(Clone, Debug, Default, PartialEq)]
++pub struct Wish {
++    pub list: Vec<Entry>,
++    /// Held back from the head unit; none, or not now: `None`.
++    pub button: Option<Button>,
++}
+ 
+ /// Asks the MCU for the car's messages over and over, on a thread of its own.
+ #[derive(Default)]
+ pub struct Asker {
+-    shared: Option<Arc<(Mutex<Vec<Entry>>, Condvar)>>,
++    shared: Option<Arc<(Mutex<Wish>, Condvar)>>,
+ }
+ 
+ impl Asker {
+-    pub fn follow(&mut self, list: Vec<Entry>) {
++    pub fn follow(&mut self, wish: Wish) {
+         let Some(shared) = &self.shared else {
+-            let shared = Arc::new((Mutex::new(list), Condvar::new()));
++            let shared = Arc::new((Mutex::new(wish), Condvar::new()));
+             let theirs = shared.clone();
+             match std::thread::Builder::new().name("car-data".into()).spawn(move || run(&theirs)) {
+                 Ok(_) => self.shared = Some(shared),
+@@ -204,8 +237,8 @@ impl Asker {
+             return;
+         };
+         let mut now = shared.0.lock().unwrap_or_else(|e| e.into_inner());
+-        if *now != list {
+-            *now = list;
++        if *now != wish {
++            *now = wish;
+             shared.1.notify_one();
+         }
+     }
+@@ -217,20 +250,64 @@ fn words(list: &[Entry]) -> String {
+     list.iter().map(word).collect::<Vec<_>>().join(",")
+ }
+ 
+-fn run((ask, changed): &(Mutex<Vec<Entry>>, Condvar)) {
++/// The button as `--rules` takes it, with the mark to hold it back.
++fn rule(b: &Button) -> String {
++    format!("{:08x}{:02x}{:02x}{:02x}", b.id, 0x80 | b.byte, b.mask, b.rest)
++}
++
++/// What is to be sent next, and when after that at the latest.
++#[derive(Default)]
++struct Turn {
++    asked: Option<(Vec<Entry>, Instant)>,
++    held: Option<(Button, Instant)>,
++}
++
++impl Turn {
++    /// The tool's arguments, a line for each call.
++    fn due(&mut self, wish: &Wish, now: Instant) -> Vec<Vec<String>> {
++        let line = |words: &[&str]| words.iter().map(|w| w.to_string()).collect::<Vec<_>>();
++        let mut out = Vec::new();
++        if !self.asked.as_ref().is_some_and(|(list, at)| *list == wish.list && now < *at + ASK_EVERY) {
++            out.push(line(&["--car-data", LEASE, "--listen", &words(&wish.list), "--send"]));
++            self.asked = Some((wish.list.clone(), now));
++        }
++        // (another button, or none: the one before is let go first)
++        if self.held.is_some_and(|(button, _)| wish.button != Some(button)) {
++            out.push(line(&["--hold", "0", "--send"]));
++            self.held = None;
++        }
++        if let Some(button) = wish.button
++            && !self.held.is_some_and(|(_, at)| now < at + HOLD_EVERY)
++        {
++            out.push(line(&["--hold", HOLD, "--rules", &rule(&button), "--send"]));
++            self.held = Some((button, now));
++        }
++        out
++    }
++
++    fn rest(&self, now: Instant) -> Duration {
++        let ask = self.asked.as_ref().map(|(_, at)| *at + ASK_EVERY);
++        let hold = self.held.map(|(_, at)| at + HOLD_EVERY);
++        ask.into_iter().chain(hold).min().map_or(Duration::ZERO, |at| at.saturating_duration_since(now))
++    }
++}
++
++fn run((ask, changed): &(Mutex<Wish>, Condvar)) {
+     super::telemetry::lowest_priority();
+     let tool = std::env::var_os("OPENP2000_MCU_READY")
+         .unwrap_or_else(|| livi_ui_model::settings::car_setting::TOOL.into());
++    let mut turn = Turn::default();
+     loop {
+         let said = ask.lock().unwrap_or_else(|e| e.into_inner()).clone();
+-        let arguments = ["--car-data", LEASE, "--listen", &words(&said), "--send"];
+-        match Command::new(&tool).args(arguments).stdin(Stdio::null()).stdout(Stdio::null()).status() {
+-            Ok(status) if !status.success() => println!("[telemetry] asking for car data: {status}"),
+-            Err(e) => println!("[telemetry] cannot ask for car data: {e}"),
+-            Ok(_) => {}
++        for arguments in turn.due(&said, Instant::now()) {
++            match Command::new(&tool).args(&arguments).stdin(Stdio::null()).stdout(Stdio::null()).status() {
++                Ok(status) if !status.success() => println!("[telemetry] asking the MCU ({}): {status}", arguments[0]),
++                Err(e) => println!("[telemetry] cannot ask the MCU: {e}"),
++                Ok(_) => {}
++            }
+         }
+         let now = ask.lock().unwrap_or_else(|e| e.into_inner());
+-        drop(changed.wait_timeout_while(now, ASK_EVERY, |now| *now == said));
++        drop(changed.wait_timeout_while(now, turn.rest(Instant::now()), |now| *now == said));
+     }
+ }
+ 
+@@ -292,4 +369,26 @@ pub mod tests {
+         assert_eq!(words(&[of_car(0xaa, 2), part, Entry { bus: 1, ..of_car(0x34a, 10) }]), "000000aa020000,00000336010f02,2000034a0a0000");
+         assert_eq!(words(&[]), "");
+     }
++
++    #[test]
++    fn a_button_is_held_back_only_as_long_as_it_is_wished() {
++        let (t, s) = (Instant::now(), Duration::from_secs);
++        let button = Button { id: 0x1d6, byte: 1, mask: 0x40, rest: 0 };
++        assert_eq!(rule(&button), "000001d6814000");
++        let (off, on) = (Wish::default(), Wish { button: Some(button), ..Wish::default() });
++        let mut turn = Turn::default();
++        let mut said = |wish: &Wish, at| turn.due(wish, t + at).iter().map(|l| l[..2].join(" ")).collect::<Vec<_>>();
++        assert_eq!(said(&off, s(0)), ["--car-data 30"], "an MCU that cannot is never told of buttons");
++        assert_eq!(said(&on, s(1)), ["--hold 6"]);
++        assert_eq!(said(&on, s(3)), [""; 0]);
++        assert_eq!(said(&on, s(4)), ["--hold 6"], "well before it ends");
++        assert_eq!(said(&off, s(5)), ["--hold 0"], "at once");
++        assert_eq!(said(&off, s(9)), [""; 0]);
++        assert_eq!(said(&on, s(10)), ["--car-data 30", "--hold 6"]);
++        let other = Wish { button: Some(Button { mask: 0x10, ..button }), ..Wish::default() };
++        assert_eq!(said(&other, s(11)), ["--hold 0", "--hold 6"]);
++        assert_eq!(turn.rest(t + s(12)), s(2));
++        assert!(holds(&json!({"signal": "mcu", "format": 2, "minor": 1})));
++        assert!(!holds(&json!({"signal": "mcu", "format": 2, "minor": 0})) && !holds(&json!({"signal": "mcu", "format": 2})));
++    }
+ }
 diff --git a/native/crates/livi-ui/examples/openp2000/telemetry.rs b/native/crates/livi-ui/examples/openp2000/telemetry.rs
-index fed0595..7ef0903 100644
+index fed0595..bcf462d 100644
 --- a/native/crates/livi-ui/examples/openp2000/telemetry.rs
 +++ b/native/crates/livi-ui/examples/openp2000/telemetry.rs
 @@ -9,9 +9,14 @@
@@ -50,8 +374,8 @@ index fed0595..7ef0903 100644
  //! decoder's [`Readings`].
  //!
 +//! Three pages: Engine (coolant, oil, battery), Performance (load) and Trip (range,
-+//! fuel, outside). Holding Back goes to the next ([`Panel::next`]); nothing changes
-+//! them by itself. The engine's speed is on none: the car's own dial has it. It is
++//! fuel, outside). The steering wheel's Source button goes to the next ([`Panel::next`];
++//! `bmw.rs` hears it); nothing changes them by itself. The engine's speed is on none: the car's own dial has it. It is
 +//! what power and boost are worked out from.
 +//!
  //! With the ignition or the engine off the car goes on sending for a while: 0 rpm
@@ -105,7 +429,7 @@ index fed0595..7ef0903 100644
  //! behind the three pages of the UI's layer.
  
  use std::os::fd::AsRawFd;
-@@ -53,11 +56,12 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+@@ -53,7 +56,6 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
  use std::time::{Duration, Instant};
  
  use super::cardata::{Readings, at};
@@ -113,13 +437,7 @@ index fed0595..7ef0903 100644
  use livi_ui_model::settings::telemetry::{Blower, Side, blower as fitted_blower, demo as made_up, engine as chosen_engine};
  
  pub const W: usize = 384;
- pub const H: usize = 480;
-+/// The MCU listener's name for Back held down (key 07 of the car's controller).
-+pub const NEXT_KEY: &str = "NextPage";
- const HZ: u32 = 10;
- /// A line about its cost in the log, every so many updates.
- const LOG_EVERY: u32 = 30 * HZ;
-@@ -151,26 +155,45 @@ impl Feed {
+@@ -151,26 +153,45 @@ impl Feed {
      }
  }
  
@@ -176,7 +494,7 @@ index fed0595..7ef0903 100644
      }
  }
  
-@@ -252,261 +275,354 @@ fn demo(t: f32) -> Values {
+@@ -252,261 +273,354 @@ fn demo(t: f32) -> Values {
  
  // --------------------------------------------------------------- the drawing
  
@@ -713,7 +1031,7 @@ index fed0595..7ef0903 100644
          }
          width * s.height
      }
-@@ -702,6 +818,7 @@ struct Want {
+@@ -702,6 +816,7 @@ struct Want {
      wanted: Option<Side>,
      /// The layer is on.
      up: bool,
@@ -721,7 +1039,7 @@ index fed0595..7ef0903 100644
  }
  
  struct Shared {
-@@ -759,6 +876,18 @@ impl Panel {
+@@ -759,6 +874,18 @@ impl Panel {
          }
      }
  
@@ -740,7 +1058,7 @@ index fed0595..7ef0903 100644
      /// The panel is up, or about to be.
      pub fn wanted(&self) -> bool {
          self.shared.as_ref().is_some_and(|shared| shared.want().wanted.is_some())
-@@ -812,72 +941,97 @@ fn run(shared: &Shared) {
+@@ -812,72 +939,97 @@ fn run(shared: &Shared) {
          println!("[telemetry] the pictures do not fit the panel");
          return;
      };
@@ -861,7 +1179,7 @@ index fed0595..7ef0903 100644
      }
  }
  
-@@ -894,65 +1048,169 @@ mod tests {
+@@ -894,65 +1046,169 @@ mod tests {
          }
      }
  
@@ -1077,7 +1395,7 @@ index fed0595..7ef0903 100644
          }
      }
  
-@@ -971,34 +1229,18 @@ mod tests {
+@@ -971,34 +1227,18 @@ mod tests {
          assert_eq!(Values { torque: None, ..v }.with_boost(look).boost, None, "not known");
      }
  
@@ -1121,7 +1439,7 @@ index fed0595..7ef0903 100644
              }
          }
      }
-@@ -1073,20 +1315,21 @@ mod tests {
+@@ -1073,20 +1313,21 @@ mod tests {
          assert_eq!(offer(serde_json::json!({"b": null})), Some(serde_json::json!({"b": null})));
      }
  
@@ -1154,7 +1472,7 @@ index fed0595..7ef0903 100644
      }
  
      /// Made-up values only until the car's first; never again after it.
-@@ -1110,8 +1353,8 @@ mod tests {
+@@ -1110,8 +1351,8 @@ mod tests {
          assert_eq!((SHOW, HIDE, WAIT_VSYNC, GET_LAYER_ID), (0x4f2b, 0x4f2c, 0x4f26, 0x8004_4f39));
      }
  
@@ -1165,7 +1483,7 @@ index fed0595..7ef0903 100644
      #[test]
      fn the_panel_changes_sides() {
          let path = std::env::temp_dir().join(format!("telemetry-raw-{}", std::process::id()));
-@@ -1125,6 +1368,13 @@ mod tests {
+@@ -1125,6 +1366,13 @@ mod tests {
              let b = std::fs::read(&path).unwrap();
              [1, 2].map(|i| u32::from_ne_bytes(b[2 * W * H * 4 + i * 4..][..4].try_into().unwrap()))
          };
@@ -1179,7 +1497,7 @@ index fed0595..7ef0903 100644
          let ours = shared.clone();
          std::thread::spawn(move || run(&ours));
          let mut panel = Panel { shared: Some(shared.clone()), ..Panel::default() };
-@@ -1136,8 +1386,18 @@ mod tests {
+@@ -1136,8 +1384,18 @@ mod tests {
                  std::thread::sleep(Duration::from_millis(5));
              }
          }
@@ -1199,24 +1517,83 @@ index fed0595..7ef0903 100644
      }
  
 diff --git a/native/crates/livi-ui/examples/openp2000_simulator.rs b/native/crates/livi-ui/examples/openp2000_simulator.rs
-index 701e141..f5b32a1 100644
+index dddd818..53e2c8c 100644
 --- a/native/crates/livi-ui/examples/openp2000_simulator.rs
 +++ b/native/crates/livi-ui/examples/openp2000_simulator.rs
-@@ -7106,6 +7106,14 @@ fn run_with_core(
+@@ -6791,6 +6791,8 @@ fn run_with_core(
+     // What the car's messages mean, once the MCU has said which car it is.
+     let mut car: Option<Box<dyn cardata::Decoder>> = None;
+     let mut asker = cardata::Asker::default();
++    // the MCU can keep a button from the car's own head unit
++    let mut holds = false;
+     let mut warnings = notice::Notice::default();
+     // The MCU says what it can do when the unit starts, and the listener again to
+     // each UI; one that has not by then has no car data.
+@@ -7028,6 +7030,7 @@ fn run_with_core(
+                     if car.is_none() || decoder.is_none() {
+                         car = decoder;
+                     }
++                    holds = cardata::holds(&event);
+                     // (the panel is drawn for the wide screen only)
+                     if ui.window().size().width == 1280 && telemetry_setting::set_mcu(mcu) {
+                         println!("[ui] telemetry: the MCU and the car's messages: {mcu:?} ({event})");
+@@ -7036,7 +7039,7 @@ fn run_with_core(
+                             controller.borrow_mut().arrange_telemetry(false);
+                         }
+                     }
+-                    ask_car(&mut asker, &car, &gauges);
++                    ask_car(&mut asker, &car, &gauges, holds);
+                     continue;
+                 }
+                 let now = std::time::Instant::now();
+@@ -7046,13 +7049,18 @@ fn run_with_core(
+                     };
+                     let news = decoder.hear(&message, now);
+                     // (what it needs next may follow from what it heard)
+-                    ask_car(&mut asker, &car, &gauges);
++                    ask_car(&mut asker, &car, &gauges, holds);
+                     let Some(car) = &car else {
                          continue;
                      };
-                     let pressed = event["pressed"].as_bool().unwrap_or(true);
-+                    // Back, held: the gauges' next page, which they draw
-+                    // themselves. (The MCU sends Back first, as for a short press.)
-+                    if name == telemetry::NEXT_KEY {
-+                        if pressed {
-+                            gauges.next();
-+                        }
+                     if news == cardata::News::Nothing {
+                         continue;
+                     }
++                    // (which they draw themselves, if they are up)
++                    if news == cardata::News::NextPage {
++                        gauges.next();
 +                        continue;
 +                    }
-                     // Next and previous on the steering wheel are for what
-                     // plays in the unit itself, if anything does.
-                     if let (Some(forward), Some(c)) = (core_link::wheel(name), &client) {
+                     // The gauges draw it on their own layer: no frame here.
+                     gauges.hear(car.readings());
+                     if news == cardata::News::Gauges {
+@@ -7246,7 +7254,7 @@ fn run_with_core(
+         }
+         make_room(ui, gauges.usable());
+         gauges.follow(telemetry_wanted(ui, &controller.borrow(), reversing.on()));
+-        ask_car(&mut asker, &car, &gauges);
++        ask_car(&mut asker, &car, &gauges, holds);
+         emit_pass(core_time);
+         // A touch that went to the phone changed nothing here, unless it
+         // rested long enough to open the calibration.
+@@ -7393,12 +7401,16 @@ fn nothing_over_page(ui: &AppWindow, c: &Controller, reversing: bool) -> bool {
+ }
+ 
+ /// Asks for the messages the car's decoder needs now, if there is one.
+-fn ask_car(asker: &mut cardata::Asker, car: &Option<Box<dyn cardata::Decoder>>, gauges: &telemetry::Panel) {
++fn ask_car(asker: &mut cardata::Asker, car: &Option<Box<dyn cardata::Decoder>>, gauges: &telemetry::Panel, holds: bool) {
+     // (a made-up panel may stand on an MCU that knows nothing of this)
+     if let Some(car) = car
+         && !telemetry_setting::demo()
+     {
+-        asker.follow(car.list(gauges.wanted(), std::time::Instant::now()));
++        let up = gauges.wanted();
++        asker.follow(cardata::Wish {
++            list: car.list(up, std::time::Instant::now()),
++            button: car.next_page().filter(|_| up && holds),
++        });
+     }
+ }
+ 
 diff --git a/native/crates/livi-ui/examples/p2000-art/telemetry-back.png b/native/crates/livi-ui/examples/p2000-art/telemetry-back.png
 deleted file mode 100644
 index b09c7299853a2dbe6752f2121ad2d91ef5e2faba..0000000000000000000000000000000000000000

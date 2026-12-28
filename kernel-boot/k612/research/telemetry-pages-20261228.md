@@ -25,25 +25,33 @@
 
 ## The button
 
-**Hold Back** on the controller: Engine, Performance, Trip, Engine. Nothing changes the page by itself.
+**Source on the steering wheel**: Engine, Performance, Trip, Engine. Nothing changes the page by itself.
+(2026-12-29; before that it was Back, held, which is also one step back in CarPlay and in menus.)
 
-| Control | What the MCU sends | Used for |
+- The car's message is 1D6, byte 1, bit 6. The bit is from a public list of the E90's messages:
+  **not checked on a car**. The app asks for 1D6 only while the panel is up.
+- One press is one page, however long it is held. A press that began before the panel came up, or whose
+  message is more than 2 s old, does nothing.
+- The panel can be up while the car's own picture is on the screen, as nothing tells the app which one is:
+  Source then changes the page unseen, and the CIC's source as always.
+
+There are two kinds of buttons of the car: those we hear and the head unit hears too, and those only we hear.
+
+| MCU | We hear Source | The CIC hears it |
 | --- | --- | --- |
-| Turn, tilts, push | 03 04, 01 02 0c 0d, 05 | the UI and the phone |
-| Back | 06 | back |
-| **Back, held** | **06, then 07** | 07 was not in the listener's map and did nothing: now `NextPage` |
-| Wheel: next, previous, voice | 09 08 17 | the phone, media |
+| Original firmware | no, and there is no panel | yes |
+| Extension, build 04 (minor number 0) | yes | **yes: it changes its source as well** |
+| Extension, build 05 (minor number 1; simulator only, not released) | yes | not while the panel is up and our picture is on the screen |
 
-- The MCU sends the 06 as the button goes down, before it can know that it is held. So a hold is
-  also one step back in CarPlay or in a menu. To wait for the 07 would make every Back slow.
-- A press and its release come 4 ms apart, whatever the finger does. So "Back held for 0.7 s leaves
-  CarPlay" (`core_link.rs`) cannot be reached with this controller; it is left as it was.
-- While the panel is not on the screen the key does nothing.
-- The map is in `initramfs/init` (so in the kernel image) and `carplay-outer.sh`. A UI with this patch
-  on an older kernel image stays on Engine.
-- That 07 follows a held Back is known from the MCU's application in the emulator. To be tried on the car.
-- A wheel button without the extra step back can take its place once its message is confirmed on the
-  car: whatever calls `Panel::next`.
+- For the second kind the app sends the MCU a rule and a time (16/C2, 16/C3; `p2000-mcu-ready --hold 6
+  --rules 000001d6814000`): 6 s, every 3 s, and 0 as soon as the panel goes. If the app stops for whatever
+  reason, the button is the CIC's again within 6 s. The MCU has the last word: it holds nothing back while
+  the car's picture is shown, and refuses the messages the car needs.
+- An MCU that says minor number 0 is never sent these. No MCU file is part of this repository.
+- To hold a button back, the MCU has to be in line between the car and the CIC. With both on the same
+  wires the CIC hears the car directly.
+- Another button is one line in `bmw.rs`; a setting for it is for later.
+- The button needs nothing in the kernel image: the listener passes the car's messages on as they are.
 
 ## What it costs
 
@@ -66,17 +74,22 @@ an Apple computer. **The times say how the two compare, not what the unit needs.
 - Pictures in memory: 595 KiB (before: about 1.6 MB). The buffers of the display are the same two.
 - The pictures are read once, on the panel's own thread at the lowest priority. No PNG is read, scaled or
   blended later. If nothing changed the buffers are not swapped.
-- From the MCU's message to the new page in the simulator: 0.09 s, the simulator's own steps included.
+- From the press to the new page in the simulator: 0.05 to 0.2 s, the simulator's own steps included.
   A page can wait 50 ms at most, for the last swap to be on the screen.
 
 ## Checked
 
-- 156 tests of the UI pass. New: an update gives the same pixels as a page drawn from nothing, from any page to
+- 158 tests of the UI pass. New: an update gives the same pixels as a page drawn from nothing, from any page to
   any other; numbers of any length lie on plain glass; what every page says; the pages by the button; the ink's
   blending against the display's formula. No pixel is the display layer's key.
 - In the simulator: every page, the three kinds of Performance, both sides, Home, Android Auto, engine off, old and
   missing values, a flat tyre, an amber and a red warning, the widest numbers, the button through the real listener.
 - Patch 0553 applies after 0549 and 0552, with and without 0550 and 0551 (the PCM 3.0's camera), and gives the fork's tree.
+- Source, with the emulated MCU, builds 04 and 05: six presses are six pages; held for 6 s is one page; the CIC gets
+  every press from build 04 and none from build 05; the other wheel buttons reach it with both; with the car's
+  picture on the screen build 05 passes Source on.
+- `tools/p2000-mcu-ready-test.py`: the two frames as documented, eight rules in frames of 24 bytes at most, and
+  no frame at all for a wrong rule or time.
 - Not run: the image build, `verify.sh`, anything on the unit.
 
 ## Against the design

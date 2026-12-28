@@ -329,7 +329,7 @@ grep -qx "echo openp2000 > /proc/sys/kernel/hostname" "$INIT" && ok "init sets t
 grep -qx "echo 524288 > /proc/sys/net/core/rmem_default 2>/dev/null" "$INIT" && grep -qx "echo 1048576 > /proc/sys/net/core/rmem_max 2>/dev/null" "$INIT" &&
   grep -qx 'echo "4096 262144 2097152" > /proc/sys/net/ipv4/tcp_rmem 2>/dev/null' "$INIT" &&
   ok "init sets rmem_default 512 KiB, rmem_max 1 MiB, tcp_rmem 4096 262144 2097152" || bad "init receive buffer settings differ"
-grep -qx "	map=03:RotateLeft,04:RotateRight,01:Up,02:Down,0c:Left,0d:Right,05:Enter,06:Back,07:NextPage,09:Next,08:Previous,17:Voice" "$INIT" &&
+grep -qx "	map=03:RotateLeft,04:RotateRight,01:Up,02:Down,0c:Left,0d:Right,05:Enter,06:Back,09:Next,08:Previous,17:Voice" "$INIT" &&
   grep -qF 'p2000.keymap=*) map=${a#p2000.keymap=};;' "$INIT" && grep -qF '"map=$map"' "$INIT" &&
   ok "MCU listener default map keeps rotation apart (RotateLeft/RotateRight) with Next/Previous/Voice; p2000.keymap= still overrides it" || bad "MCU listener key map differs"
 grep -q "^CONFIG_CMA_SIZE_MBYTES=0" "$cfg" && ok "no default global CMA area (decoder pool only)" || bad "default CMA area is not 0"

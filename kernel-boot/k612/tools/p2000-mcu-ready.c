@@ -21,6 +21,16 @@
  *       a 29 bit id (format 2, openp2000-mcu project). The MCU only listens for them; nothing is
  *       sent on the car's bus.
  *
+ *   p2000-mcu-ready --hold S --rules RULE,... [--send]   only 16/c2 and 16/c3, nothing
+ *       else: for the next S seconds (0..10; 0 stops it, --rules may be left out)
+ *       the MCU counts these buttons of the car, and does not show those marked so
+ *       to the CIC, which acts as if nobody pressed them. Up to 8, each as 14 hex
+ *       digits: key (8), which byte of the message, plus 80 to hold it back (2),
+ *       the button's bits in it (2), those bits at rest (2). Only while our picture
+ *       is on the screen; the MCU sees to that, refuses the messages the car needs
+ *       (ignition, gear, warnings...) and stops by itself. Only an MCU whose 16/41
+ *       says minor number 1 or more knows it (openp2000-mcu, build 05).
+ *
  * After a cold start the MCU reports keys (13/21) and its other events only
  * once its RAM ready flag is set, and only a 13/59, a 16/70 or (in a
  * strap-change window) an 11/58 from the SoC sets it (docs/vendor-system/MCU.md, "What the
@@ -114,7 +124,8 @@ static void usage(void)
 	fprintf(stderr, "usage: p2000-mcu-ready [--dry-run] [--settings-file PATH]\n"
 			"       p2000-mcu-ready --send [--tty PATH] [--gate-file PATH] [--settings-file PATH]\n"
 			"       p2000-mcu-ready --settings-only [--send] [same options]\n"
-			"       p2000-mcu-ready --car-data 0..255 [--listen HEX14,...] [--send] [--tty PATH] [--gate-file PATH]\n");
+			"       p2000-mcu-ready --car-data 0..255 [--listen HEX14,...] [--send] [--tty PATH] [--gate-file PATH]\n"
+			"       p2000-mcu-ready --hold 0..10 [--rules HEX14,...] [--send] [--tty PATH] [--gate-file PATH]\n");
 }
 
 /*
@@ -243,6 +254,8 @@ static int load_settings(const char *path)
 #define CAR_FORMAT	2		/* of the openp2000-mcu project */
 #define ENTRY		7
 #define ENTRIES		32
+#define RULES		8		/* --rules: buttons */
+#define LONGEST_HOLD	10
 /*
  * A frame of at most 24 bytes. The kernel's driver takes the UART's FIFO for 32
  * bytes deep and refills it 16 at a time without looking; what was seen on the
@@ -251,13 +264,13 @@ static int load_settings(const char *path)
  */
 #define PER_FRAME	2
 
-/* "0000031d0a0000,...": the bytes into out; how many entries, or -1. */
-static int parse_entries(const char *s, unsigned char *out)
+/* "0000031d0a0000,...": the bytes into out; how many entries, at most max, or -1. */
+static int parse_entries(const char *s, unsigned char *out, int max)
 {
 	int n = 0, i;
 
 	while (*s) {
-		if (n == ENTRIES || strspn(s, "0123456789abcdefABCDEF") != 2 * ENTRY)
+		if (n == max || strspn(s, "0123456789abcdefABCDEF") != 2 * ENTRY)
 			return -1;
 		for (i = 0; i < ENTRY; i++, s += 2) {
 			char b[3] = { s[0], s[1], 0 };
@@ -487,7 +500,7 @@ int main(int argc, char **argv)
 	const char *tty = NULL, *gate = NULL, *sfile = NULL;
 	struct termios tio;
 	size_t len, i;
-	int send = 0, fd, r, node, nset, rc, sent_ready = 0, only = 0, sent_any = 0, car = -1, nentries = -1, nlist = 0;
+	int send = 0, fd, r, node, nset, rc, sent_ready = 0, only = 0, sent_any = 0, car = -1, hold = -1, nentries = -1, nrules = -1, nlist = 0;
 
 	for (r = 1; r < argc; r++) {
 		if (!strcmp(argv[r], "--send"))
@@ -504,8 +517,23 @@ int main(int argc, char **argv)
 			}
 			car = v;
 		} else if (!strcmp(argv[r], "--listen") && r + 1 < argc) {
-			nentries = parse_entries(argv[++r], entries);
+			nentries = parse_entries(argv[++r], entries, ENTRIES);
 			if (nentries < 0) {
+				usage();
+				return 2;
+			}
+		} else if (!strcmp(argv[r], "--hold") && r + 1 < argc) {
+			char *end;
+			long v = strtol(argv[++r], &end, 10);
+
+			if (end == argv[r] || *end || v < 0 || v > LONGEST_HOLD) {
+				usage();
+				return 2;
+			}
+			hold = v;
+		} else if (!strcmp(argv[r], "--rules") && r + 1 < argc) {
+			nrules = parse_entries(argv[++r], entries, RULES);
+			if (nrules < 1) {
 				usage();
 				return 2;
 			}
@@ -532,23 +560,28 @@ int main(int argc, char **argv)
 		fprintf(stderr, "p2000-mcu-ready: built frame differs from the documented bytes\n");
 		return 1;
 	}
-	if (nentries >= 0) {
-		int at = 0;
+	/* The two requests go alone; a hold needs its buttons, and buttons a hold. */
+	if ((hold >= 0 && (car >= 0 || only || nentries >= 0)) || (nrules >= 0 && hold < 0) || (hold > 0 && nrules < 0)) {
+		usage();
+		return 2;
+	}
+	if (nentries >= 0 && car < 0) {
+		usage();
+		return 2;
+	}
+	if (nentries >= 0 || nrules >= 0) {
+		int at = 0, all = nrules >= 0 ? nrules : nentries;
 
-		if (car < 0) {
-			usage();
-			return 2;
-		}
 		do {		/* the list in parts, each with its place in the whole */
-			unsigned char p[3 + PER_FRAME * ENTRY] = { CAR_FORMAT, nentries, at };
-			int n = nentries - at < PER_FRAME ? nentries - at : PER_FRAME;
+			unsigned char p[3 + PER_FRAME * ENTRY] = { CAR_FORMAT, all, at };
+			int n = all - at < PER_FRAME ? all - at : PER_FRAME;
 
 			memcpy(p + 3, entries + at * ENTRY, n * ENTRY);
-			llen[nlist] = frame(lf[nlist], 0x00, 0x16, 0xc1, p, 3 + n * ENTRY);
-			print_frame("16/c1 messages", lf[nlist], llen[nlist]);
+			llen[nlist] = frame(lf[nlist], 0x00, 0x16, nrules >= 0 ? 0xc2 : 0xc1, p, 3 + n * ENTRY);
+			print_frame(nrules >= 0 ? "16/c2 buttons" : "16/c1 messages", lf[nlist], llen[nlist]);
 			nlist++;
 			at += n;
-		} while (at < nentries);
+		} while (at < all);
 	}
 	if (car >= 0) {		/* this frame in place of the ready frame, nothing after it */
 		unsigned char p[2] = { CAR_FORMAT, car };
@@ -559,14 +592,19 @@ int main(int argc, char **argv)
 		}
 		len = frame(f, 0x00, 0x16, 0xc0, p, 2);
 		print_frame("16/c0 car data", f, len);
+	} else if (hold >= 0) {	/* likewise */
+		unsigned char p[2] = { CAR_FORMAT, hold };
+
+		len = frame(f, 0x00, 0x16, 0xc3, p, 2);
+		print_frame("16/c3 hold", f, len);
 	} else if (!only)
 		print_frame("13/59 ready", f, len);
 
 	/* The settings: validated before anything is opened or sent. */
 	if (!sfile)
 		sfile = access(SETTINGS_VAR, F_OK) == 0 ? SETTINGS_VAR : SETTINGS_ETC;
-	nset = car >= 0 ? 0 : load_settings(sfile);
-	if (car >= 0)
+	nset = car >= 0 || hold >= 0 ? 0 : load_settings(sfile);
+	if (car >= 0 || hold >= 0)
 		;
 	else if (nset < 0)
 		printf("car settings: %s invalid or unreadable: none will be sent\n", sfile);

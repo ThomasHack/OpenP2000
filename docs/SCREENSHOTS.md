@@ -8,6 +8,24 @@ works on the car is in [STATUS.md](STATUS.md).
 
 ## The unit's screen
 
+### Telemetry in three pages (next version, simulator only)
+
+The Source button on the steering wheel goes to the next page. Not run on the car
+yet. The values and the map are made up, boost is an estimate, and the gauges need
+[the MCU extension](https://github.com/gozmanyoni/openp2000-mcu).
+
+| Engine | Performance, with a supercharger chosen |
+| --- | --- |
+| <img src="images/ui-pages-engine.png" width="420" alt="Panel beside a map: coolant 88 °C in large numbers, oil and battery below"> | <img src="images/ui-pages-performance.png" width="420" alt="Panel beside a map: estimated boost 2.5 psi with a bar, power, torque and pedal below"> |
+
+| Trip | Performance, any other engine |
+| --- | --- |
+| <img src="images/ui-pages-trip.png" width="420" alt="Panel beside a map: range 380 km, fuel and outside temperature below"> | <img src="images/ui-pages-power.png" width="420" alt="Panel beside a map: power 355 hp, torque and pedal below"> |
+
+| On Home | Flat tyre |
+| --- | --- |
+| <img src="images/ui-pages-home.png" width="420" alt="Home screen with the Performance page at the right"> | <img src="images/ui-pages-flat-tyre.png" width="420" alt="Flat tyre in red in place of the page title"> |
+
 ### Telemetry and car warnings (0.10.0, experiment)
 
 These need a vehicle MCU that reports car data. The original MCU firmware does

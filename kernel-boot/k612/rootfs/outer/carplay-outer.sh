@@ -11,7 +11,7 @@
 #   stats  read-only: decoded pictures per second over 5 s (vdec interrupts),
 #          UDP drops, UART counters, memory
 set -u
-MAP=03:RotateLeft,04:RotateRight,01:Up,02:Down,0c:Left,0d:Right,05:Enter,06:Back,07:NextPage,09:Next,08:Previous,17:Voice
+MAP=03:RotateLeft,04:RotateRight,01:Up,02:Down,0c:Left,0d:Right,05:Enter,06:Back,09:Next,08:Previous,17:Voice
 MARK=/tmp/kboot/.fb-cleared
 # The car's screen, from the car this kernel was built for (cars/CAR/car.conf); without the file the CIC's
 CAR_PANEL_W=1280 CAR_PANEL_H=480 CAR_CAMERA=848,480,0,0

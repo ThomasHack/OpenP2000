@@ -25,9 +25,6 @@ nor a tool or method for decoding it is kept in this repository. Integrity
 checks, the actual flash placement and any changes made by the boot loader
 remain unverified without a physical flash dump.
 
-The extraction tool's legacy `platform code` label for payload-prefix bytes
-is not a confirmed semantic interpretation; only the byte values are observed.
-
 The examined corpus included eleven BMW CIC releases, v1.5 through v3.8, plus
 other platform packages. Identical decoding behavior across every historical
 and platform package has not been established. A printable header accepted by
@@ -48,15 +45,8 @@ The metadata frame contains filename and decimal file size in 128 bytes.
 YMODEM frames carry block number/complement and CRC16; data uses 128- or
 1024-byte frames with final zero padding. A capture recovers the packaged
 update, rather than an installed flash image.
-[`mcu_firmware_extract.py`](../../scripts/mcu_firmware_extract.py) validates frame
-complements/CRC, removes retransmitted blocks and trims declared-size padding:
 
-```sh
-python3 scripts/mcu_firmware_extract.py extract-ymodem tx_capture.bin \
-  --output /tmp/recovered-mcu-update.bin
-```
-
-The input must contain the separated SoC-to-MCU byte stream. Do not read the
+Do not read the
 live `/dev/ttyS2` from a competing process to sniff traffic: that can consume
 bytes intended for the native adapter. The normal command protocol's complete
 wire framing and checksum are not documented as verified here.
@@ -297,11 +287,6 @@ selection through command group `0x80`, command `0x0a`; this supports high-level
 Linux control with MCU-managed MOST messaging. It does not show PCM traversing
 the MCU, or prove the complete SoC/DSP/INIC sample path.
 
-Useful exports can be regenerated with
-[`ExportMcuAnalysis.java`](../../scripts/ghidra/ExportMcuAnalysis.java),
-[`ExportAllMcuDecomp.java`](../../scripts/ghidra/ExportAllMcuDecomp.java),
-[`ExportMatchedDecomp.java`](../../scripts/ghidra/ExportMatchedDecomp.java) and
-[`DumpMcuReset.java`](../../scripts/ghidra/DumpMcuReset.java).
 Function addresses refer to this decoded v3.8 import, not other releases.
 
 ## MOST microphone capture: remaining gates

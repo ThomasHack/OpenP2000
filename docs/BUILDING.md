@@ -277,7 +277,7 @@ images. The web interface can be run on a computer against a mock unit with
 | [`docs/`](README.md) | Status, safety, recovery, history of the port, SSH, and research on the original system. |
 | [`audio/aec3-spa/`](../audio/aec3-spa/README.md) | Call echo cancellation as a PipeWire module. |
 | [`ssh/`](../ssh/README.md) | Dropbear build and operator key setup. |
-| `scripts/`, `ghidra_scripts/` | Analysis tools: MCU package decoders, kernel image inspection, Ghidra export scripts. They work on files you supply. |
+| `scripts/` | Kernel image inspection, for a file you supply, and the sign-off check. |
 | `docker_build/` | Container definitions for the root file system tools, emulation and the LIVI build base. |
 | `release/` | Version stage, the release build (`build-release.sh`), its payload check, version bump and changelog tools. |
 | `tests/` | Python tests for the scripts. |

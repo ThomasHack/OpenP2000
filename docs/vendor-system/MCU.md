@@ -202,7 +202,9 @@ from timing, not traced).
 2026-11-22 with the receive-only listener:** rotate left `03`, rotate right
 `04`, tilt up `01`, tilt down `02`, tilt left `0c` (sent twice within about
 4 ms), tilt right `0d`, push `05`, Back `06`. Each is a press (state 1) and a
-release (state 3) a few milliseconds apart. `0a` and `0b` report the screen
+release (state 3) a few milliseconds apart. Back held down gives `07` as well,
+after its `06` (from the MCU application in an emulator, not yet seen on the
+unit). `0a` and `0b` report the screen
 switching to the unit and to the OEM system.
 
 **Steering-wheel buttons (13/21), same unit and day, during a CarPlay session:**

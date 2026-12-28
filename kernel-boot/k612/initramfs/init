@@ -178,8 +178,10 @@ root_up() {
 # apart from tilt (RotateLeft/RotateRight); this map worked in CarPlay through
 # the key bridge on 2026-11-22 (research/livi-key-bridge.md). The listener
 # splits the map in place, so ps shows its entries space-separated.
+# Back held down sends 07 after its 06 (NextPage: the telemetry panel's next
+# page; nothing used it before). A reader that does not know the name drops it.
 mcu_listen() {
-	map=03:RotateLeft,04:RotateRight,01:Up,02:Down,0c:Left,0d:Right,05:Enter,06:Back,09:Next,08:Previous,17:Voice
+	map=03:RotateLeft,04:RotateRight,01:Up,02:Down,0c:Left,0d:Right,05:Enter,06:Back,07:NextPage,09:Next,08:Previous,17:Voice
 	for a in $(cat /proc/cmdline); do case "$a" in p2000.keymap=*) map=${a#p2000.keymap=};; esac; done
 	[ -p /run/p2000-keys ] || mkfifo -m 600 /run/p2000-keys
 	for t in /sys/class/tty/ttyAMA*; do

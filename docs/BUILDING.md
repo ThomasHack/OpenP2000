@@ -98,7 +98,7 @@ same and each file still has the hash recorded when it was stored:
 
 | Output | Built again when |
 | --- | --- |
-| Kernels and modules (`kernel-out`) | any file under `kernel-boot/k612/` or `kernel-boot/k419/` changed, except the notes and UI patches in `k612/research/` and Markdown files. That includes the root's scripts and the web interface: the kernel build's own checks read some of them, and three UI patches (`openp2000-0011-*`, `0527-*` and `0530-*`), which count too. |
+| Kernels and modules (`kernel-out`) | another car (`CAR`), or any file under `kernel-boot/k612/` or `kernel-boot/k419/` changed, except the notes and UI patches in `k612/research/` and Markdown files. That includes the root's scripts and the web interface: the kernel build's own checks read some of them, and three UI patches (`openp2000-0011-*`, `0527-*` and `0530-*`), which count too. |
 | First Debian root (`root1-out`), only linked against and never shipped | `k612/rootfs/`, the k419 Dockerfile, the call helper, a licence notice, or a built file that goes into it changed |
 | Slim FFmpeg (`ffslim-out`) | `ffmpeg-slim/build.sh` or the root's Debian snapshot changed |
 | Dropbear and the echo canceller (`tools-out`) | the SHA-256 the repository pins for them changed |
@@ -237,13 +237,20 @@ tests read (`SOURCE.md`, `LICENSING.md`, `THIRD-PARTY-NOTICES.md`,
    ticked (or `gh workflow run release.yml -f fresh=true`). GitHub never
    overwrites a cache whose key exists: to replace a cached output there,
    delete its cache too (`gh cache delete`).
+   Then `release/cars.py build` does the same for every other car in
+   `release/CARS` and packs its files into `openp2000-<version>-<car>.zip`.
+   It reuses the first root and the slim FFmpeg of the build before; the
+   rest runs again (about 23 of 27 minutes on an Apple Silicon Mac). A car
+   marked `latest` there cannot fail the run: its failed build is a warning.
 3. **publish** (`main` only): if the tag `v<version>` does not exist, it tags
    the commit and publishes the release "OpenP2000 <version>" with the
    CHANGELOG section of `VERSION`, the checksums and the files above; a
    pre-release while `release/STAGE` is set. If the tag exists, it updates the
    rolling pre-release `main-latest` (tag moved to the commit, assets
    replaced, notes from the Unreleased section). A versioned release is never
-   changed or deleted.
+   changed or deleted. The CIC's files keep the names the unit reads. The
+   other cars' ZIPs go into `main-latest`, and into a versioned release once
+   `release/CARS` says `all`: after the image CI built has run on such a unit.
 
 ### Release flow
 

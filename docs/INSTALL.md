@@ -106,6 +106,9 @@ Open the repository's **Releases** page on GitHub and pick a versioned
 release, for example `v0.7.0-alpha`. The release marked "latest build of
 main" is an untested build of the newest commit; install it only to test.
 
+**These files are for the BMW CIC only.** The unit does not check which car an
+image is for. An image for another car is a ZIP with the car in its name.
+
 Download these files from the release:
 
 | File | What it is |

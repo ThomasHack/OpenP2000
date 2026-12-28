@@ -144,7 +144,8 @@ fixture-main
 # release/build-release.sh: work tree, outputs and download caches.
 /release/work/
 /release/out/
-/release/work-dev/
-/release/out-dev/
+/release/work-*/
+/release/out-*/
+/release/packages/
 /release/cache/
 /release/image-cache/

@@ -55,7 +55,7 @@
 #        the LIVI upstream commit) and finished build outputs, each under a key of everything that
 #        goes into it and reused while that key is the same and the files still have the hashes
 #        recorded when they were stored:
-#          kernel-out  the kernels and their modules. Key: every file under kernel-boot/k612 and
+#          kernel-out  the kernels and their modules, a directory per car. Key: every file under kernel-boot/k612 and
 #                      kernel-boot/k419 but the research notes, the UI patches and Markdown
 #                      (release/cache-keys.sh; the kernel is built from a copy that holds only the
 #                      files in the key). The BASE and VERIFIED checks run on a reused kernel too.
@@ -306,8 +306,8 @@ check_spike() {	# check_spike DIR
 }
 KKEY=$(kernel_key "$S" "$COMMIT" "$KSET" "$PLATFORM") || die "no key for the kernel"
 KREUSED=
-if reuse_on KERNEL && cache_ok "$CACHE/kernel-out/$KKEY" $KERNEL_FILES; then
-	KREUSED=$(cat "$CACHE/kernel-out/$KKEY/built-by" 2>/dev/null || echo "an earlier build")
+if reuse_on KERNEL && cache_ok "$CACHE/kernel-out/$CAR/$KKEY" $KERNEL_FILES; then
+	KREUSED=$(cat "$CACHE/kernel-out/$CAR/$KKEY/built-by" 2>/dev/null || echo "an earlier build")
 	echo "   reused from the cache (key $KKEY, built by $KREUSED)"
 else
 	# Built from a copy that holds only the files in the key: a file the build reads and the key
@@ -332,10 +332,10 @@ else
 	cp "$KB/dl/"* "$CACHE/dl/"
 	run kernel-install env $KSET sh "$KS/kernel-boot/k612/install/build.sh"
 	grep -qx VERIFIED "$KB/install/verify.txt" && grep -qx VERIFIED "$KB/install/nand/verify.txt" || die "install kernels not VERIFIED"
-	cache_store "$CACHE/kernel-out" "$KKEY" "$KB" "$NOTE" $KERNEL_FILES || die "cannot store the kernel in $CACHE/kernel-out"
+	cache_store "$CACHE/kernel-out/$CAR" "$KKEY" "$KB" "$NOTE" $KERNEL_FILES || die "cannot store the kernel in $CACHE/kernel-out/$CAR"
 fi
 # New or reused, the later steps get the same files from the same place, and the checks run on them.
-cache_load "$CACHE/kernel-out/$KKEY" "$B" $KERNEL_FILES || die "cannot copy the kernel from $CACHE/kernel-out/$KKEY"
+cache_load "$CACHE/kernel-out/$CAR/$KKEY" "$B" $KERNEL_FILES || die "cannot copy the kernel from $CACHE/kernel-out/$CAR/$KKEY"
 check_spike "$B"
 grep -qx VERIFIED "$B/install/verify.txt" && grep -qx VERIFIED "$B/install/nand/verify.txt" || die "install kernels not VERIFIED"
 echo "   zImage-spike $SPIKE = the one pinned in cars/$CAR/BASE, VERIFIED"

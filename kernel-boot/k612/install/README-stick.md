@@ -38,7 +38,7 @@ Files in the stick's top directory for the installed 6.12 kernel (`zImage-instal
 | --- | --- | --- | --- |
 | `p2000-root.sqsh` | yes | `kernel-boot/k612/rootfs/build.sh` (`kernel-boot/build/k612/rootfs/`) | the root file system (UI, services, LIVI). Without it the screen shows a banner asking for the stick. |
 | `p2000-modules.sqsh` | yes | `install/build.sh`, **same build as the zImage** (`kernel-boot/build/k612/install/`) | kernel modules (Bluetooth, MFi I2C, sound, video decoder), Bluetooth firmware, hostapd, `p2000-mcu-ready`. The zImage names its SHA-256; `make-stick.sh install` refuses any other copy, and the unit refuses one from another build. |
-| `p2000-openmmi.conf` | optional | `kernel-boot/k612/rootfs/p2000-openmmi.conf` | settings (right-hand drive etc.) |
+| `p2000-openmmi.conf` | optional | `kernel-boot/k612/cars/cic/p2000-openmmi.conf` | settings (right-hand drive etc.) |
 | `p2000-carry.cpio` | optional | **the user**, per unit, from the unit's own files (never from this repo; see `research/cold-boot-contract.md` section 3) | Wi-Fi access point and SSH identity, as a kboot jump passes them. Private: host key, credential hash, Wi-Fi passphrase lie unencrypted on the stick. Must not contain `seed` (refused). This script never writes or deletes it. |
 | `p2000-mcu-ready.enable` | optional, empty | by hand | the autostart sends the MCU ready command (13/59) once. With the default `zImage-install` the MCU port is receive-only and the tool refuses (status `mcu-ready failed (port cannot transmit ...)`); only the `-mcutx` kernels can transmit. Status: `sent (enabled by p2000-mcu-ready.enable on the stick)` |
 | `/etc/openp2000/mcu-ready.enable` | in the **root image**, not on the stick | `rootfs-nand/build.sh MCU_READY=1` | the same as the stick file, for a boot without a stick (our root in NAND): the iDrive keys need the ready frame after a cold start. The image for this unit is built with it (user approval 2026-12-06); the default image has none. Status: `sent (enabled by /etc/openp2000/mcu-ready.enable in the root)` |
@@ -56,7 +56,7 @@ Files in the stick's top directory for the installed 6.12 kernel (`zImage-instal
 ```
 sh kernel-boot/k612/install/make-stick.sh install  /Volumes/STICK kernel-boot/build/k612/install/zImage-install \
      kernel-boot/build/k612/install/p2000-modules.sqsh \
-     kernel-boot/build/k612/rootfs/p2000-root.sqsh kernel-boot/k612/rootfs/p2000-openmmi.conf
+     kernel-boot/build/k612/rootfs/p2000-root.sqsh kernel-boot/k612/cars/cic/p2000-openmmi.conf
 sh kernel-boot/k612/install/make-stick.sh recovery /Volumes/RECOVERY
 sh kernel-boot/k612/install/make-stick.sh --allow-rootfs install-root /Volumes/STICK \
      kernel-boot/build/k612/install/nand/zImage-install-nand-mcutx kernel-boot/build/k612/rootfs-nand/rootfs.img

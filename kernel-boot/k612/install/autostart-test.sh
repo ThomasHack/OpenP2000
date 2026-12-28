@@ -417,6 +417,13 @@ echo REVCAM=0 > "$U/root/etc/openp2000/revcam.conf"; run ""
 P="mode=2 layer=3 prio=1 hide_video2=1 frame_timeout_ms=250 status_ms=200 out_w=848 out_h=480 out_x=0 out_y=0 fit=0 cam_mode=pal ahd=1 detect=1"
 grep -q "^REVCAM kmod/revcam/ark-revcam.ko $P\$" "$U/trace" && [ "$(st revcam)" = "loaded ($P; settings: $U/root/var/lib/openp2000/revcam.conf)" ] &&
 	ok "revcam: no stick at the start: the copy kept from an earlier stick wins over the root's" || bad "revcam kept copy: $(st revcam)"
+# another car's screen (/lib/p2000/car.conf in the initramfs): its camera area, and its panel as the limit
+fresh; printf '# another car\nCAR_PANEL_W=400\nCAR_PANEL_H=240\nCAR_CAMERA=400,240,0,0\n' > "$U/etc/car.conf"
+printf 'REVCAM_OUT=1280,480,0,0\n' > "$U/mnt/p2000-revcam.conf"
+P2000_CAR_CONF=$U/etc/car.conf; export P2000_CAR_CONF; run ""; unset P2000_CAR_CONF
+C="${D% out_w=848*} out_w=400 out_h=240 out_x=0 out_y=0 ${D#* out_y=0 }"
+grep -q "^REVCAM kmod/revcam/ark-revcam.ko $C\$" "$U/trace" && grep -q "line 1: bad value for REVCAM_OUT" "$U/out" &&
+	ok "car.conf: another car's camera area is the default, and a picture larger than its panel is refused" || bad "car.conf: $(st revcam) / $(grep -i revcam "$U/out" | tr '\n' '|')"
 # Settings > Car > Camera format: the UI's four keys in the kept copy, a stick's others beside them
 fresh; mkdir -p "$U/root/var/lib/openp2000"
 printf 'REVCAM_PRIO=0\nREVCAM=1\nREVCAM_CAMERA=pal\nREVCAM_AHD=0\nREVCAM_DETECT=0\n' > "$U/root/var/lib/openp2000/revcam.conf"; run ""

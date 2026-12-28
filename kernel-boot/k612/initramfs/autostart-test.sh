@@ -230,11 +230,13 @@ grep -q "unknown key CP_HAND2" "$U/out" && grep -q "unknown key WIFI_PASS" "$U/o
 	! grep -q nope "$U/out" && ok "settings: unknown keys and malformed lines reported by name only" || bad "settings reporting"
 printf 'CP_UI=0\n' > "$U/mnt/p2000-openmmi.conf"; rm -rf "$U/run/lock" "$U/state/ui"; run ""
 ! grep -q UI_START "$U/trace" && grep -q "ui off" "$U/run/status" && ok "CP_UI=0: no UI (headless; openp2000-carplay then starts the key bridge)" || bad "CP_UI=0"
-# the shipped settings file for this car parses cleanly to rhd
-if [ -f "$D/../rootfs/p2000-openmmi.conf" ]; then
-	fresh; cp "$D/../rootfs/p2000-openmmi.conf" "$U/mnt/p2000-openmmi.conf"; run ""
-	grep -q "^CONFIG rhd side 0 0,0,0,0 0,0,0,0 knob$" "$U/trace" && ! grep -q "ignored\|default kept" "$U/out" &&
-		ok "rootfs/p2000-openmmi.conf: rhd, side dock, knob, no warnings" || bad "rootfs/p2000-openmmi.conf: $(grep CONFIG "$U/trace"); $(grep 'settings' "$U/out")"
-fi
+# each car's shipped settings file parses cleanly, to the values it holds
+for f in "$D"/../cars/*/p2000-openmmi.conf; do
+	c=${f%/*}; c=${c##*/}
+	want=CONFIG; for k in CP_HAND CP_DOCK CP_DPI CP_SAFE CP_VIEW CP_INPUT; do want="$want $(sed -n "s/^$k=//p" "$f")"; done
+	fresh; cp "$f" "$U/mnt/p2000-openmmi.conf"; run ""
+	grep -qxF "$want" "$U/trace" && ! grep -q "ignored\|default kept" "$U/out" &&
+		ok "cars/$c/p2000-openmmi.conf: $want, no warnings" || bad "cars/$c/p2000-openmmi.conf: $(grep CONFIG "$U/trace"); $(grep 'settings' "$U/out")"
+done
 echo "autostart checks failed: $fails"
 exit "$fails"

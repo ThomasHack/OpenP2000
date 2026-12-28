@@ -13,7 +13,9 @@ To release, add bullets under "Unreleased" and run
 
 ## Unreleased
 
-Nothing yet.
+- For builders: what differs between cars is in one directory per car, `kernel-boot/k612/cars/`, and `CAR` names it for the build. The BMW image does the same as before (*offline*).
+- For builders: `CAR=pcm30 sh release/build-release.sh` makes an image for the Porsche PCM 3.0 (400x240, touch). The releases stay for the BMW CIC only (*offline*).
+- For testers: the untested `main-latest` also has `openp2000-<version>-pcm30.zip`, the files for the Porsche PCM 3.0. `zImage` and `rootfs.img` beside it are for the BMW CIC only (*offline*).
 
 ## 0.10.0 (2026-12-28)
 

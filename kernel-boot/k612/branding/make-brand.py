@@ -10,7 +10,8 @@ kernel splash, with the Python standard library only (no Pillow, no Cairo).
                                        every variant; for the selected one (DEFAULT
                                        below): bootlogo.png and bootlogo.jpg (400x240,
                                        what U-Boot shows, make-bootlogo.py's encoder) and
-                                       splash.oms (1280x480, what the kernel draws)
+                                       splash.oms (1280x480, what the kernel draws) and
+                                       splash-400x240.oms (the same for that panel)
   make-brand.py check                  render into a scratch directory and compare
                                        byte for byte with the committed files
   make-brand.py oms-to-png IN.oms OUT.png   decode a splash file (round trip)
@@ -34,6 +35,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 1280, 480            # panel
 TW, TH = 400, 240           # boot-logo tile: the stock logo's size (decode time proven)
 TX, TY = (W - TW) // 2, (H - TH) // 2
+SMALL = ((400, 240),)       # other cars' panels (../cars): the tile at the centre, the credit as far from the bottom
 BG = (0, 0, 0)              # U-Boot leaves the panel black around its logo window
 
 # theme.slint (dark): text #f3f1ed, text-secondary = text at 84 %, text-disabled
@@ -665,6 +667,13 @@ def bootlogo_module():
     return m
 
 
+def small_splash(src, w, h):
+    canvas = bytearray(bytes(BG) * (w * h))
+    render_svg(src, w, h, (w - TW) // 2, (h - TH) // 2, canvas)
+    render_svg(os.path.join(HERE, "src", "credit.svg"), w, h, (w - W) // 2, h - H, canvas)
+    return oms_encode(w, h, quantise(canvas))
+
+
 def render_all(out, variant=DEFAULT):
     """previews/ for every variant; bootlogo.png/.jpg and splash.oms for the selected one."""
     os.makedirs(os.path.join(out, "previews"), exist_ok=True)
@@ -688,6 +697,9 @@ def render_all(out, variant=DEFAULT):
             open(os.path.join(out, "bootlogo.jpg"), "wb").write(jpg); made.append("bootlogo.jpg")
             oms = oms_encode(W, H, canvas)
             open(os.path.join(out, "splash.oms"), "wb").write(oms); made.append("splash.oms")
+            for w, h in SMALL:
+                f = "splash-%dx%d.oms" % (w, h)
+                open(os.path.join(out, f), "wb").write(small_splash(src, w, h)); made.append(f)
             print("%s (selected): splash.oms %d bytes, bootlogo.jpg %d bytes" % (v, len(oms), len(jpg)))
     made += carplay_icons(out)
     return made

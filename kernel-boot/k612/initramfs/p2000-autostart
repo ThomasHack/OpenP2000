@@ -46,6 +46,10 @@
 set -u
 ROOT=/newroot
 LIB=/lib/p2000
+# The car's screen, from the car this kernel was built for (cars/CAR/car.conf); without the file the CIC's
+CAR_PANEL_W=1280 CAR_PANEL_H=480 CAR_CAMERA=848,480,0,0
+CAR_CONF=${P2000_CAR_CONF:-$LIB/car.conf}
+[ ! -f "$CAR_CONF" ] || . "$CAR_CONF"
 MODS=/lib/modules/p2000
 STATUS=/run/p2000-autostart.status
 LOCK=/run/p2000-autostart.lock
@@ -171,7 +175,7 @@ ui_start() {
 		OPENP2000_UI_SETTINGS_FILE=$ROOT/var/lib/openp2000/ui-settings.conf \
 		OPENP2000_TOUCH_FILE=$ROOT/var/lib/openp2000/touch.conf \
 		OPENP2000_TOUCH_CALIBRATE=$touch_calibrate \
-		exec "$UI_BIN" --width 1280 --height 480 \
+		exec "$UI_BIN" --width "$CAR_PANEL_W" --height "$CAR_PANEL_H" \
 		--output /tmp/openp2000-ui/out --framebuffer /dev/fb0 --core <> "$FIFO" > /tmp/openp2000-ui/log 2>&1 &)
 }
 outer() { sh "$LIB/carplay-outer.sh" "$1"; }

@@ -47,6 +47,7 @@
 # BUILDINFO's second line starts with "DEV BUILD"; CI refuses to build or publish one.
 #
 # Environment (all optional):
+#   CAR=cic  the car, a directory of kernel-boot/k612/cars (its README). One build makes one car's image.
 #   RELEASE_WORK, RELEASE_OUT, RELEASE_CACHE  directories (default release/work, release/out, and
 #        .local/release-cache in the main checkout, which all worktrees of a clone share; CI sets
 #        release/cache). RELEASE_CACHE_KEEP=<n>: entries kept per output (default 4, oldest use
@@ -54,7 +55,7 @@
 #        the LIVI upstream commit) and finished build outputs, each under a key of everything that
 #        goes into it and reused while that key is the same and the files still have the hashes
 #        recorded when they were stored:
-#          kernel-out  the kernels and their modules. Key: every file under kernel-boot/k612 and
+#          kernel-out  the kernels and their modules, a directory per car. Key: every file under kernel-boot/k612 and
 #                      kernel-boot/k419 but the research notes, the UI patches and Markdown
 #                      (release/cache-keys.sh; the kernel is built from a copy that holds only the
 #                      files in the key). The BASE and VERIFIED checks run on a reused kernel too.
@@ -110,6 +111,7 @@ WORK=${RELEASE_WORK:-$REPO/release/work${DEV:+-dev}}
 OUT=${RELEASE_OUT:-$REPO/release/out${DEV:+-dev}}
 CACHE=${RELEASE_CACHE:-$(default_cache "$REPO")}
 GSTREG=${GST_REGISTRY:-auto}
+CAR=${CAR:-cic}
 IMGCACHE=${RELEASE_IMAGE_CACHE:-}
 SOURCE_URL=https://github.com/gozmanyoni/OpenP2000
 # The LIVI upstream commit the patch series applies to (patches-proposed/README.md) and the
@@ -172,11 +174,12 @@ STAGE=$(git -C "$REPO" show "$COMMIT:release/STAGE" 2>/dev/null | tr -d ' \r\n' 
 printf '%s' "$VERSION" | grep -qx '[0-9]*\.[0-9]*\.[0-9]*' || die "VERSION is not X.Y.Z: $VERSION"
 printf '%s' "$STAGE" | grep -qx '[a-z0-9.]*' || die "release/STAGE is not [a-z0-9.]*: $STAGE"
 FULL=$VERSION${STAGE:+-$STAGE}${DEV:+-dev}
+git -C "$REPO" cat-file -e "$COMMIT:kernel-boot/k612/cars/$CAR/car.conf" 2>/dev/null || die "CAR=$CAR: no kernel-boot/k612/cars/$CAR/car.conf in $SHORT"
 EPOCH=$(git -C "$REPO" log -1 --format=%ct "$COMMIT")
 DATE=$(git -C "$REPO" log -1 --format=%cs "$COMMIT")
 
 build_lock "${RELEASE_LOCK:-/tmp/openp2000-build-$(id -u).lock}" "$REPO" || exit 1
-echo "OpenP2000 $FULL $([ -n "$DEV" ] && echo "DEV build (not a release)" || echo "release build") of $COMMIT ($DATE)"
+echo "OpenP2000 $FULL $([ -n "$DEV" ] && echo "DEV build (not a release)" || echo "release build") for $CAR of $COMMIT ($DATE)"
 # A fresh start: work and output directories, this build's volumes. Containers write as root;
 # on Linux a plain rm may not remove their files, so a container finishes the job.
 for d in "$WORK" "$OUT"; do
@@ -293,18 +296,18 @@ sed 's/^/   /' "$WORK/images.txt"
 # ---------------------------------------------------------------------------- kernel
 step kernel "Linux $(pin "$K/build.sh" VERSION) (spike, install, NAND install)"
 KV=$(pin "$K/build.sh" VERSION)
-BASE=$(pin "$K/install/build.sh" BASE)
-KSET="MCU_TX=1 NAND=1"
+BASE=$(tr -d ' \r\n' < "$K/cars/$CAR/BASE")
+KSET="CAR=$CAR MCU_TX=1 NAND=1"
 PLATFORM=$(docker image inspect -f '{{.Os}}/{{.Architecture}}' p2000-k419:0.3)
 check_spike() {	# check_spike DIR
 	grep -qx VERIFIED "$1/verify.txt" || die "kernel-boot/k612/build.sh: verify.txt is not VERIFIED (logs/kernel-spike.log)"
 	SPIKE=$(sha "$1/zImage-spike")
-	[ "$SPIKE" = "$BASE" ] || die "zImage-spike is $SPIKE, install/build.sh pins BASE=$BASE: the kernel did not build bit for bit as pinned (a changed kernel source needs a deliberate BASE update)"
+	[ "$SPIKE" = "$BASE" ] || die "zImage-spike is $SPIKE, cars/$CAR/BASE pins $BASE: the kernel did not build bit for bit as pinned (a changed kernel source needs a deliberate BASE update)"
 }
 KKEY=$(kernel_key "$S" "$COMMIT" "$KSET" "$PLATFORM") || die "no key for the kernel"
 KREUSED=
-if reuse_on KERNEL && cache_ok "$CACHE/kernel-out/$KKEY" $KERNEL_FILES; then
-	KREUSED=$(cat "$CACHE/kernel-out/$KKEY/built-by" 2>/dev/null || echo "an earlier build")
+if reuse_on KERNEL && cache_ok "$CACHE/kernel-out/$CAR/$KKEY" $KERNEL_FILES; then
+	KREUSED=$(cat "$CACHE/kernel-out/$CAR/$KKEY/built-by" 2>/dev/null || echo "an earlier build")
 	echo "   reused from the cache (key $KKEY, built by $KREUSED)"
 else
 	# Built from a copy that holds only the files in the key: a file the build reads and the key
@@ -320,7 +323,7 @@ else
 		-e REPO="$(pin "$S/kernel-boot/k419/build.sh" REPO)" -e COMMIT="$(pin "$S/kernel-boot/k419/build.sh" COMMIT)" -e FETCH_ONLY=1 \
 		p2000-k419:0.3 sh /k419/inner.sh
 	[ ! -f "$CACHE/linux-$KV.tar.xz" ] || docker run --rm -v "$K612_SRC_VOLUME":/src -v "$CACHE":/c:ro p2000-k419:0.3 cp "/c/linux-$KV.tar.xz" /src/
-	run kernel-spike sh "$KS/kernel-boot/k612/build.sh"
+	run kernel-spike env CAR="$CAR" sh "$KS/kernel-boot/k612/build.sh"
 	check_spike "$KB"
 	# written by this shell, not by the container: on Linux the container's file would be root's, and
 	# the touch below would fail
@@ -329,13 +332,13 @@ else
 	cp "$KB/dl/"* "$CACHE/dl/"
 	run kernel-install env $KSET sh "$KS/kernel-boot/k612/install/build.sh"
 	grep -qx VERIFIED "$KB/install/verify.txt" && grep -qx VERIFIED "$KB/install/nand/verify.txt" || die "install kernels not VERIFIED"
-	cache_store "$CACHE/kernel-out" "$KKEY" "$KB" "$NOTE" $KERNEL_FILES || die "cannot store the kernel in $CACHE/kernel-out"
+	cache_store "$CACHE/kernel-out/$CAR" "$KKEY" "$KB" "$NOTE" $KERNEL_FILES || die "cannot store the kernel in $CACHE/kernel-out/$CAR"
 fi
 # New or reused, the later steps get the same files from the same place, and the checks run on them.
-cache_load "$CACHE/kernel-out/$KKEY" "$B" $KERNEL_FILES || die "cannot copy the kernel from $CACHE/kernel-out/$KKEY"
+cache_load "$CACHE/kernel-out/$CAR/$KKEY" "$B" $KERNEL_FILES || die "cannot copy the kernel from $CACHE/kernel-out/$CAR/$KKEY"
 check_spike "$B"
 grep -qx VERIFIED "$B/install/verify.txt" && grep -qx VERIFIED "$B/install/nand/verify.txt" || die "install kernels not VERIFIED"
-echo "   zImage-spike $SPIKE = BASE pinned in install/build.sh, VERIFIED"
+echo "   zImage-spike $SPIKE = the one pinned in cars/$CAR/BASE, VERIFIED"
 KERNEL=$B/install/nand/zImage-install-nand-mcutx
 KID=$(cat "$B/install/nand/p2000-kernel-id")
 echo "   zImage-install-nand-mcutx $(size "$KERNEL") bytes $(sha "$KERNEL"), kernel id $KID"
@@ -479,7 +482,7 @@ echo "   stick root $(size "$ROOT") bytes $(sha "$ROOT")"
 step nand-root "NAND root (trim, modules, carry files, MCU_READY=1 STATE_FLASH=1 DSP_EQ=1, check-inside)"
 NO=$WORK/rootfs-nand
 run nand-root env -u AP_PASSPHRASE_FILE -u OTA_PUBKEY -u OTA_VERSION -u STOCK_ZIP -u SETTINGS -u UPDATE_REMOVED \
-	OUT="$NO" SRC_SQSH="$ROOT" SRC_SHA256="$(sha "$ROOT")" \
+	CAR="$CAR" OUT="$NO" SRC_SQSH="$ROOT" SRC_SHA256="$(sha "$ROOT")" \
 	KMOD_SQSH="$B/install/p2000-modules.sqsh" KMOD_TAR="$B/install/nand/p2000-kmod-nand.tar" \
 	DROPBEAR="$DROPBEAR" CARRY_FILES=1 AP_PASSPHRASE_FILE=none GST_REGISTRY="$GSTREG" \
 	MCU_READY=1 STATE_FLASH=1 DSP_EQ=1 CHECK_INSIDE=1 OPENP2000_BINS="$LA/openp2000-app" \
@@ -524,6 +527,7 @@ fw() { echo "$(sha "$B/dl/$1")  $1"; }
 	echo
 	echo "version             $FULL (VERSION $VERSION, release/STAGE ${STAGE:-empty})"
 	echo "commit              $COMMIT ($SOURCE_URL)"
+	echo "car                 $CAR (kernel-boot/k612/cars/$CAR)"
 	echo "commit date         $(git -C "$REPO" log -1 --format=%cI "$COMMIT") (SOURCE_DATE_EPOCH $EPOCH)"
 	echo "built by            release/build-release.sh"
 	echo "image flags         MCU_READY=1 STATE_FLASH=1 DSP_EQ=1; no access point passphrase (made on each unit);"
@@ -572,7 +576,7 @@ fw() { echo "$(sha "$B/dl/$1")  $1"; }
 	echo "zImage              $(size "$OUT/zImage") bytes, sha256 $(sha "$OUT/zImage") (zImage-install-nand-mcutx)"
 	echo "                    kernel id $KID; limit 4063232, $((4063232 - $(size "$OUT/zImage"))) to spare"
 	echo "kernel build        $(from_cache "$KREUSED") (key $KKEY)"
-	echo "zImage-spike        $SPIKE (= BASE in kernel-boot/k612/install/build.sh)"
+	echo "zImage-spike        $SPIKE (= kernel-boot/k612/cars/$CAR/BASE)"
 	echo "rootfs.img          $(size "$OUT/rootfs.img") bytes = $PEBS of 688 PEBs, sha256 $(sha "$OUT/rootfs.img")"
 	echo "p2000-root-nand.sqsh $(size "$NO/p2000-root-nand.sqsh") bytes, sha256 $(sha "$NO/p2000-root-nand.sqsh")"
 	echo "stick root          $(size "$ROOT") bytes, sha256 $(sha "$ROOT") (the NAND root's source)"

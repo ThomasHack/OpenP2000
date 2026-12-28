@@ -9,6 +9,18 @@
  *   p2000-mcu-ready --settings-only --send             only the six car settings, no 13/59
  *       (the Car page of the OpenP2000 settings applies a change with this)
  *
+ *   p2000-mcu-ready --car-data S [--send]              only 16/c0, no 13/59 and no
+ *       settings: a modified MCU application passes on messages of the car for
+ *       the next S seconds (0..255; 0 stops it), so the asker repeats it. The
+ *       stock v3.8 application ignores it (simulated MCU). Nothing calls this but
+ *       the UI, after the MCU has said 16/41 with the format this tool writes.
+ *       --listen ENTRY,ENTRY,... (0 to 32, "" for none) sends 16/c1 before it:
+ *       which messages, each as 14 hex digits: key (8), the least time between two
+ *       in 0.1 s (2), mask (2) and value (2) of the first byte. The key has the id
+ *       in bits 0-28, the bus in 29-30 (0 the car's, 1 the head unit's), bit 31 for
+ *       a 29 bit id (format 2, openp2000-mcu project). The MCU only listens for them; nothing is
+ *       sent on the car's bus.
+ *
  * After a cold start the MCU reports keys (13/21) and its other events only
  * once its RAM ready flag is set, and only a 13/59, a 16/70 or (in a
  * strap-change window) an 11/58 from the SoC sets it (docs/vendor-system/MCU.md, "What the
@@ -101,7 +113,8 @@ static void usage(void)
 {
 	fprintf(stderr, "usage: p2000-mcu-ready [--dry-run] [--settings-file PATH]\n"
 			"       p2000-mcu-ready --send [--tty PATH] [--gate-file PATH] [--settings-file PATH]\n"
-			"       p2000-mcu-ready --settings-only [--send] [same options]\n");
+			"       p2000-mcu-ready --settings-only [--send] [same options]\n"
+			"       p2000-mcu-ready --car-data 0..255 [--listen HEX14,...] [--send] [--tty PATH] [--gate-file PATH]\n");
 }
 
 /*
@@ -224,6 +237,37 @@ static int load_settings(const char *path)
 	fclose(fp);
 	for (i = 0; i < NSETTINGS; i++)
 		n += settings[i].have;
+	return n;
+}
+
+#define CAR_FORMAT	2		/* of the openp2000-mcu project */
+#define ENTRY		7
+#define ENTRIES		32
+/*
+ * A frame of at most 24 bytes. The kernel's driver takes the UART's FIFO for 32
+ * bytes deep and refills it 16 at a time without looking; what was seen on the
+ * car (frames of 59 bytes unheard, of 25 heard) fits a FIFO of 16, where that
+ * loses bytes while the gate counts them as sent. 24 leave without a loss.
+ */
+#define PER_FRAME	2
+
+/* "0000031d0a0000,...": the bytes into out; how many entries, or -1. */
+static int parse_entries(const char *s, unsigned char *out)
+{
+	int n = 0, i;
+
+	while (*s) {
+		if (n == ENTRIES || strspn(s, "0123456789abcdefABCDEF") != 2 * ENTRY)
+			return -1;
+		for (i = 0; i < ENTRY; i++, s += 2) {
+			char b[3] = { s[0], s[1], 0 };
+
+			*out++ = strtoul(b, NULL, 16);
+		}
+		n++;
+		if (*s && (*s++ != ',' || !*s))
+			return -1;
+	}
 	return n;
 }
 
@@ -437,20 +481,35 @@ static int send_one(int fd, const char *gate, const char *tty, const unsigned ch
 int main(int argc, char **argv)
 {
 	static const unsigned char payload[] = { 0x02, 0x00 };
-	unsigned char f[16], sf[NSETTINGS][16];
-	size_t sl[NSETTINGS];
+	unsigned char f[16], sf[NSETTINGS][16], entries[ENTRIES * ENTRY], lf[ENTRIES / PER_FRAME + 1][64];
+	size_t sl[NSETTINGS], llen[ENTRIES / PER_FRAME + 1];
 	char found[64], gatebuf[PATH_MAX] = "";
 	const char *tty = NULL, *gate = NULL, *sfile = NULL;
 	struct termios tio;
 	size_t len, i;
-	int send = 0, fd, r, node, nset, rc, sent_ready = 0, only = 0, sent_any = 0;
+	int send = 0, fd, r, node, nset, rc, sent_ready = 0, only = 0, sent_any = 0, car = -1, nentries = -1, nlist = 0;
 
 	for (r = 1; r < argc; r++) {
 		if (!strcmp(argv[r], "--send"))
 			send = 1;
 		else if (!strcmp(argv[r], "--settings-only"))
 			only = 1;
-		else if (!strcmp(argv[r], "--dry-run") || !strcmp(argv[r], "-n"))
+		else if (!strcmp(argv[r], "--car-data") && r + 1 < argc) {
+			char *end;
+			long v = strtol(argv[++r], &end, 10);
+
+			if (end == argv[r] || *end || v < 0 || v > 255) {
+				usage();
+				return 2;
+			}
+			car = v;
+		} else if (!strcmp(argv[r], "--listen") && r + 1 < argc) {
+			nentries = parse_entries(argv[++r], entries);
+			if (nentries < 0) {
+				usage();
+				return 2;
+			}
+		} else if (!strcmp(argv[r], "--dry-run") || !strcmp(argv[r], "-n"))
 			send = 0;
 		else if (!strcmp(argv[r], "--tty") && r + 1 < argc)
 			tty = argv[++r];
@@ -473,14 +532,43 @@ int main(int argc, char **argv)
 		fprintf(stderr, "p2000-mcu-ready: built frame differs from the documented bytes\n");
 		return 1;
 	}
-	if (!only)
+	if (nentries >= 0) {
+		int at = 0;
+
+		if (car < 0) {
+			usage();
+			return 2;
+		}
+		do {		/* the list in parts, each with its place in the whole */
+			unsigned char p[3 + PER_FRAME * ENTRY] = { CAR_FORMAT, nentries, at };
+			int n = nentries - at < PER_FRAME ? nentries - at : PER_FRAME;
+
+			memcpy(p + 3, entries + at * ENTRY, n * ENTRY);
+			llen[nlist] = frame(lf[nlist], 0x00, 0x16, 0xc1, p, 3 + n * ENTRY);
+			print_frame("16/c1 messages", lf[nlist], llen[nlist]);
+			nlist++;
+			at += n;
+		} while (at < nentries);
+	}
+	if (car >= 0) {		/* this frame in place of the ready frame, nothing after it */
+		unsigned char p[2] = { CAR_FORMAT, car };
+
+		if (only) {
+			usage();
+			return 2;
+		}
+		len = frame(f, 0x00, 0x16, 0xc0, p, 2);
+		print_frame("16/c0 car data", f, len);
+	} else if (!only)
 		print_frame("13/59 ready", f, len);
 
 	/* The settings: validated before anything is opened or sent. */
 	if (!sfile)
 		sfile = access(SETTINGS_VAR, F_OK) == 0 ? SETTINGS_VAR : SETTINGS_ETC;
-	nset = load_settings(sfile);
-	if (nset < 0)
+	nset = car >= 0 ? 0 : load_settings(sfile);
+	if (car >= 0)
+		;
+	else if (nset < 0)
 		printf("car settings: %s invalid or unreadable: none will be sent\n", sfile);
 	else if (nset == 0)
 		printf("car settings: none (no %s)\n", sfile);
@@ -563,6 +651,12 @@ int main(int argc, char **argv)
 	 * resumes our side's output; nothing is sent by it (no IXOFF). */
 	tcflow(fd, TCOON);
 
+	for (i = 0; i < (size_t)nlist; i++) {
+		rc = send_one(fd, gate, tty, lf[i], llen[i]);
+		if (rc)
+			return rc;
+		sleep_ms(SETTING_GAP_MS);
+	}
 	if (!only) {
 		rc = send_one(fd, gate, tty, f, len);
 		if (rc)

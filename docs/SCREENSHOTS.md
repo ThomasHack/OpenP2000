@@ -8,10 +8,10 @@ works on the car is in [STATUS.md](STATUS.md).
 
 ## The unit's screen
 
-### Telemetry in three pages (next version, simulator only)
+### Telemetry in three pages (next version)
 
-The Source button on the steering wheel goes to the next page. Not run on the car
-yet. The values and the map are made up, boost is an estimate, and the gauges need
+A button of the steering wheel, chosen in Settings, goes to the next page. The pictures
+are from the simulator. The values and the map are made up, boost is an estimate, and the gauges need
 [the MCU extension](https://github.com/gozmanyoni/openp2000-mcu).
 
 | Engine | Performance, with a supercharger chosen |

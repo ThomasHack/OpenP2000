@@ -1,6 +1,8 @@
-# Telemetry in three pages (patch 0553)
+# Telemetry in three pages (patches 0553 and 0554)
 
-2026-12-28. **Simulator only; not run on the unit.** The simulator is the UI as built for the unit
+2026-12-28, 2026-12-29. **On the car:** a test image with patch 0553 and MCU build 04 showed the pages, and a
+wheel button changed them (owner's report and log, 2026-12-29). **Simulator only:** all of patch 0554, the wheel
+buttons' settings and the picture settings. The simulator is the UI as built for the unit
 (another processor), the unit's own MCU listener and sender, and an emulated MCU with the
 [extension](https://github.com/gozmanyoni/openp2000-mcu) (build 04). The phone's picture was a drawing.
 
@@ -23,35 +25,54 @@
 - A big number that needs more room (four digits; boost with a maximum of 10 psi or more) is drawn
   smaller: 72 px in place of 96.
 
-## The button
+## The buttons
 
-**Source on the steering wheel**: Engine, Performance, Trip, Engine. Nothing changes the page by itself.
-(2026-12-29; before that it was Back, held, which is also one step back in CarPlay and in menus.)
+Settings > Car > **Wheel buttons** has four rows. Which buttons a car has, and which its radio has no use for,
+differs, so none is built in. (Patch 0553 had Source built in; before that it was Back, held.)
 
-- The car's message is 1D6, byte 1, bit 6. The bit is from a public list of the E90's messages:
-  **not checked on a car**. The app asks for 1D6 only while the panel is up.
-- One press is one page, however long it is held. A press that began before the panel came up, or whose
-  message is more than 2 s old, does nothing.
-- The panel can be up while the car's own picture is on the screen, as nothing tells the app which one is:
-  Source then changes the page unseen, and the CIC's source as always.
+| Row | Choices |
+| --- | --- |
+| Button | "Press the button now", then the driver presses it; or not set |
+| Action | nothing, next or previous telemetry page, play or pause, next or previous track, Home screen |
+| Original radio | gets it too (as it is at first), or does not get it |
 
-There are two kinds of buttons of the car: those we hear and the head unit hears too, and those only we hear.
+- The decoder of the car says which messages have such buttons: 1D6 for a BMW of the E series. A button is one bit that
+  rises. Two at once, or one that was down already, are not taken. Leaving the page ends the waiting.
+- A button that another row had moves to the new one. The choices are in `telemetry.conf`
+  (`button1=1d6:1:10:next-page:hold`) and so kept over a power-off.
+- The rows are there only with an MCU that passes on the car's messages. 1D6 is asked for only while a button has an
+  action or a row waits.
+- One press is one action, however long it is held. A press whose message is more than 2 s old does nothing, nor
+  does any while the reverse camera is shown. The telemetry actions do nothing while the panel is not up.
+- Nothing tells the app whether our picture or the car's is on the screen: with the car's, a press acts unseen.
 
-| MCU | We hear Source | The CIC hears it |
+Seen on the car (E90 M3, 2026-12-29): at rest `C0 0C`; `C0 4C` changed the page; `C8 0C`, `C4 0C` and `C0 1C` came
+as well. Which button is which is not noted; public lists call the first two volume up and down.
+
+**What the original radio gets.** Without 0554's "does not get it", every press, as always. With it:
+
+| MCU | We hear the button | The CIC hears it |
 | --- | --- | --- |
-| Original firmware | no, and there is no panel | yes |
-| Extension, build 04 (minor number 0) | yes | **yes: it changes its source as well** |
-| Extension, build 05 (minor number 1; simulator only, not released) | yes | not while the panel is up and our picture is on the screen |
+| Original firmware | no, and there are no such rows | yes |
+| Extension, build 04 (minor number 0) | yes | yes; the row says that a newer MCU is needed |
+| Extension, build 05 (minor number 1; simulator only, not released) | yes | not while our picture is on the screen and the action can be done |
 
-- For the second kind the app sends the MCU a rule and a time (16/C2, 16/C3; `p2000-mcu-ready --hold 6
-  --rules 000001d6814000`): 6 s, every 3 s, and 0 as soon as the panel goes. If the app stops for whatever
-  reason, the button is the CIC's again within 6 s. The MCU has the last word: it holds nothing back while
-  the car's picture is shown, and refuses the messages the car needs.
-- An MCU that says minor number 0 is never sent these. No MCU file is part of this repository.
-- To hold a button back, the MCU has to be in line between the car and the CIC. With both on the same
-  wires the CIC hears the car directly.
-- Another button is one line in `bmw.rs`; a setting for it is for later.
-- The button needs nothing in the kernel image: the listener passes the car's messages on as they are.
+- The app sends the MCU a rule for each and a time (16/C2, 16/C3; `p2000-mcu-ready --hold 6 --rules
+  000001d6811000`): 6 s, every 3 s, and 0 as soon as none is to be held. If the app stops for whatever reason, the
+  buttons are the CIC's again within 6 s. The MCU has the last word: it holds nothing back while the car's picture is
+  shown, and refuses the messages the car needs.
+- **Only the CIC does not hear it.** Other parts of the car hear the wheel directly: the recirculation button would
+  most likely still switch the recirculation.
+- To hold a button back, the MCU has to be in line between the car and the CIC.
+- An MCU that says minor number 0 is never sent these. No MCU file is part of this repository. Nothing in the kernel
+  image is needed for it.
+
+## Brightness and contrast
+
+Settings > Car > Telemetry picture, 50 % either way, beside those of the phone's and the camera's picture (patch
+0552). The panel's layer is not known to have such a register, so the colours go through a table as they are written.
+Contrast leaves black and white as they are, so the glass stays dark, and how much shows through does not change.
+At 0 % the pixels are written as before.
 
 ## What it costs
 
@@ -85,12 +106,13 @@ an Apple computer. **The times say how the two compare, not what the unit needs.
 - In the simulator: every page, the three kinds of Performance, both sides, Home, Android Auto, engine off, old and
   missing values, a flat tyre, an amber and a red warning, the widest numbers, the button through the real listener.
 - Patch 0553 applies after 0549 and 0552, with and without 0550 and 0551 (the PCM 3.0's camera), and gives the fork's tree.
-- Source, with the emulated MCU, builds 04 and 05: six presses are six pages; held for 6 s is one page; the CIC gets
-  every press from build 04 and none from build 05; the other wheel buttons reach it with both; with the car's
-  picture on the screen build 05 passes Source on.
+- With the emulated MCU, builds 04 and 05: a button learned through the settings pages from the car's message, six
+  presses are six pages; the CIC gets every press from build 04 and none from build 05; the other wheel buttons reach
+  it with both and do nothing here; with the gauges away build 05 passes the button on.
+- Patch 0554: 162 tests of the UI pass, 305 of its settings; `--check` at 1280x480 and 400x240.
 - `tools/p2000-mcu-ready-test.py`: the two frames as documented, eight rules in frames of 24 bytes at most, and
   no frame at all for a wrong rule or time.
-- Not run: the image build, `verify.sh`, anything on the unit.
+- Not run: an image with patch 0554, and 0554 on the unit.
 
 ## Against the design
 

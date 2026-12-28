@@ -11,7 +11,7 @@ them by hand.
 <https://github.com/ThomasHack/OpenP2000> (2026-12-24), with his authorship; since 2026-12-25 fitted to LIVI 11
 where it conflicted. 0520 is left out: LIVI 11 does the same itself. `0537` to `0539` are this repository's own;
 `0538` puts the PCM 3.0's values behind a car profile. `0540` to `0543` fit the
-series to LIVI 11. New patches continue from 0554.
+series to LIVI 11. New patches continue from 0555.
 
 ```bash
 git clone https://github.com/f-io/LIVI && cd LIVI && git checkout 85a9bd23
@@ -206,6 +206,7 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0551 | Test only: the small panel's scroll check goes to the list's real end; with the Camera shape row the Car page is longer than two screens |
 | 0552 | Settings > Car > Music in reverse: music at 100 (default), 50, 25 or 0 % while the car is in reverse (`Action::ReverseVolume`, multiplied with the phone's own ducking in core, never saved), in `/var/lib/openp2000/reverse-volume.conf`. Picture (on the CarPlay page) and Camera picture (Settings > Car): brightness, contrast and saturation, -50 to 50 %, in `/var/lib/openp2000/picture.conf`, written to the colour registers of VIDEO2 (phone, 0x134) and VIDEO1 (camera, 0x1d8) with `ARKFB_SET_REG_VALUE`; no kernel change. LIVI's own calibration pages are for its compositor and stay hidden. The microphone boost's row is called Call microphone boost: only phone calls go through it. Offline only |
 | 0553 | Telemetry in three pages, Engine, Performance and Trip, with the metal icons of `design/telemetry/`; the wheel's Source button (1D6) goes to the next, held back from the CIC by an MCU that can; no engine speed. Simulator only: `../telemetry-pages-20261228.md` |
+| 0554 | Settings > Car > Wheel buttons: four rows, each learned from a press (one bit that rises in a message the decoder names, 1D6 on a BMW), with an action and whether an MCU of minor number 1 holds it back from the original radio; `button1=` to `button4=` in `telemetry.conf`. Replaces 0553's built-in Source button. Settings > Car > Telemetry picture: brightness and contrast of the gauges, in `picture.conf`, through a table for the panel's colours. Simulator only: `../telemetry-pages-20261228.md` |
 
 On Thomas Hack's PCM 3.0, as he reports: 0501 to 0523 ran on a unit on top of 0125 (2026-12-23). On top of 0133, 0501 to 0535 run on a unit since 2026-12-24; the faults found there are fixed in 0536, which has not run on one; the tests on the Mac pass (2026-12-24).
 

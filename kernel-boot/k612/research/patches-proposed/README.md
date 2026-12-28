@@ -202,6 +202,8 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0547 | Room for a panel at one edge of the 1280x480 screen: CarPlay's picture beside it (896x480) or below it, and the car's values as vehicle signals for CarPlay. A position is neither logged nor saved |
 | 0548 | Settings > Car > Telemetry, only with an MCU that reports car data ([a separate project](https://github.com/gozmanyoni/openp2000-mcu), not in this repository): gauges beside CarPlay and Android Auto and on Home, engine and supercharger choices, an estimated boost (neither with an engine that comes with a turbo or a supercharger), the car's warnings over the phone's picture. The gauges beside CarPlay and the warnings ran on one car as a test build (2026-12-27); the rest is simulator only |
 | 0549 | The UI decodes the car's messages itself (`cardata.rs`, `bmw.rs`); the MCU only passes them on (format 2). With an MCU of another format one row says what to update. Simulator only |
+| 0550 | Settings > Car > Camera shape on the PCM 3.0: the camera area is the car's own panel, 400x240, not 848x480, which the driver refuses there. The CIC is as before. Unit tests and `--check` for both profiles; not on a unit |
+| 0551 | Test only: the small panel's scroll check goes to the list's real end; with the Camera shape row the Car page is longer than two screens |
 
 On Thomas Hack's PCM 3.0, as he reports: 0501 to 0523 ran on a unit on top of 0125 (2026-12-23). On top of 0133, 0501 to 0535 run on a unit since 2026-12-24; the faults found there are fixed in 0536, which has not run on one; the tests on the Mac pass (2026-12-24).
 

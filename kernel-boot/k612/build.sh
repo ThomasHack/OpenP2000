@@ -11,6 +11,8 @@ IMAGE=p2000-k419:0.3	# same cross toolchain image as the 4.19 work (gcc 12, book
 VOLUME=${K612_SRC_VOLUME:-p2000-k612-src}	# release/build-release.sh uses volumes of its own
 VERSION=6.12.118
 SHA256=08308460320e852ac0745b2be3c7ae1cd81bdad713506ed7d817ba1ec9e1a5a5	# kernel.org sha256sums.asc
+CAR=${CAR:-cic}	# the car: a directory of cars/
+[ -f "$HERE/cars/$CAR/car.conf" ] || { echo "build.sh: no cars/$CAR/car.conf" >&2; exit 1; }
 mkdir -p "$OUT/dl"
 # Small external inputs, fetched once with curl (git.kernel.org refuses
 # scripted HTTP clients without a browser-like client); inner.sh checks hashes.
@@ -27,5 +29,5 @@ docker volume create "$VOLUME" >/dev/null
 # The ARK LCD driver comes from ArkMicro's 4.19 SDK (the k419 source volume).
 docker volume inspect "${K419_SRC_VOLUME:-p2000-arkmicro-sdk-src}" >/dev/null 2>&1 || { echo "build.sh: run kernel-boot/k419/build.sh first (ArkMicro SDK source volume)" >&2; exit 1; }
 docker run --rm -v "$VOLUME":/src -v "${K419_SRC_VOLUME:-p2000-arkmicro-sdk-src}":/src419:ro -v "$HERE":/k612:ro -v "$HERE/../k419":/k419:ro -v "$OUT":/out \
-  -e VERSION="$VERSION" -e SHA256="$SHA256" "$IMAGE" sh /k612/inner.sh
+  -e VERSION="$VERSION" -e SHA256="$SHA256" -e CAR="$CAR" "$IMAGE" sh /k612/inner.sh
 echo "zImage-spike sha256: $(shasum -a 256 "$OUT/zImage-spike" | cut -d' ' -f1)"

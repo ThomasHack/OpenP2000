@@ -11,7 +11,7 @@
 # WITHOUT touching the spike's build (same pattern as perf/build.sh):
 # - The spike's source volume p2000-k612-src is mounted read-only and copied
 #   into p2000-k612-install-scratch, but only if it still holds the spike image
-#   named by BASE below. kernel-boot/build/k612/ is only read.
+#   named by BASE (cars/CAR/BASE). kernel-boot/build/k612/ is only read.
 # - In the copy: the spike's exact .config with LOCALVERSION "-install" (its
 #   modules can never be loaded into the spike or perf kernels, nor theirs into
 #   it), the size trims of install/inner.sh, then install/config.fragment if it
@@ -56,11 +56,13 @@ IMAGE=p2000-k419:0.3		# gcc 12 arm-linux-gnueabihf, as kernel-boot/k612/build.sh
 SRC=${K612_SRC_VOLUME:-p2000-k612-src}	# release/build-release.sh uses volumes of its own
 SCRATCH=${K612_INSTALL_SCRATCH:-p2000-k612-install-scratch}
 # The spike image (zImage + ark1668-p2000-spike.dtb) the variant is derived
-# from: the same one perf/build.sh pins.
-BASE=0207f0b7da8d9a9d76e3e70eeaa3968bd723dd25b285920bf1f94dee35cd948f
+# from, pinned for each car in cars/CAR/BASE.
+CAR=${CAR:-cic}	# the car: a directory of cars/
+[ -f "$K612/cars/$CAR/BASE" ] || { echo "install/build.sh: no cars/$CAR/BASE" >&2; exit 1; }
+BASE=$(cat "$K612/cars/$CAR/BASE")
 docker volume inspect "$SRC" >/dev/null 2>&1 || { echo "run kernel-boot/k612/build.sh first ($SRC missing)" >&2; exit 1; }
 [ "$(shasum -a 256 "$SPIKE_OUT/zImage-spike" | cut -d' ' -f1)" = "$BASE" ] ||
-  { echo "kernel-boot/build/k612/zImage-spike is not $BASE; update BASE deliberately" >&2; exit 1; }
+  { echo "kernel-boot/build/k612/zImage-spike is not $BASE; update cars/$CAR/BASE deliberately" >&2; exit 1; }
 grep -q '^VERIFIED$' "$SPIKE_OUT/verify.txt" || { echo "kernel-boot/build/k612/verify.txt is not VERIFIED" >&2; exit 1; }
 # extra-modules.txt: every listed directory must exist inside the worktree.
 if [ -f "$HERE/extra-modules.txt" ]; then
@@ -80,7 +82,7 @@ rm -f "$OUT/zImage-install" "$OUT/zImage-install.oversize" "$OUT/zImage-install-
 # $K/../k419/hostapd/hostapd.config (the CONFIG_DEBUG_FILE check).
 docker volume create "$SCRATCH" >/dev/null
 docker run --rm -v "$SRC":/orig:ro -v "$SCRATCH":/src -v "$K612":/k612:ro -v "$K612/../k419":/k419:ro -v "$WT":/wt:ro -v "$SPIKE_OUT":/spike:ro -v "$OUT":/out \
-  -e BASE="$BASE" -e MCU_TX="$MCU_TX" "$IMAGE" sh /k612/install/inner.sh
+  -e CAR="$CAR" -e BASE="$BASE" -e MCU_TX="$MCU_TX" "$IMAGE" sh /k612/install/inner.sh
 echo "default zImage-spike sha256 (unchanged): $(shasum -a 256 "$SPIKE_OUT/zImage-spike" | cut -d' ' -f1)"
 tail -n 1 "$OUT/verify.txt"
 [ -f "$OUT/zImage-install" ] || { echo "no zImage-install (see $OUT/verify.txt)" >&2; exit 1; }
@@ -102,7 +104,7 @@ mkdir -p "$N"
 rm -f "$N/zImage-install-nand" "$N/zImage-install-nand.oversize" "$N/zImage-install-nand-mcutx" "$N/zImage-install-nand-mcutx.oversize" \
   "$N/p2000-modules-nand.sqsh" "$N/p2000-kmod-nand.tar" "$N/verify.txt" "$N/SHA256SUMS"
 docker run --rm -v "$SRC":/orig:ro -v "$SCRATCH":/src -v "$K612":/k612:ro -v "$K612/../k419":/k419:ro -v "$WT":/wt:ro -v "$SPIKE_OUT":/spike:ro -v "$OUT":/out \
-  -e BASE="$BASE" -e MCU_TX="$MCU_TX" -e VARIANT=nand "$IMAGE" sh /k612/install/inner.sh
+  -e CAR="$CAR" -e BASE="$BASE" -e MCU_TX="$MCU_TX" -e VARIANT=nand "$IMAGE" sh /k612/install/inner.sh
 tail -n 1 "$N/verify.txt"
 [ -f "$N/zImage-install-nand" ] || { echo "no zImage-install-nand (see $N/verify.txt)" >&2; exit 1; }
 NIMGS=zImage-install-nand

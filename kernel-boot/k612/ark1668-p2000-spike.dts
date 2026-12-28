@@ -24,6 +24,8 @@
  */
 /dts-v1/;
 
+#include "car.h"	/* the car's panel (cars/car-h.sh) */
+
 / {
 	model = "P2000 Linux 6.12 spike";
 	compatible = "arkmicro,ark1668-p2000-spike", "arkmicro,ark1668";
@@ -103,7 +105,7 @@
 	lcdclk: clock-lcd {
 		compatible = "fixed-clock";
 		#clock-cells = <0>;
-		clock-frequency = <40500000>;
+		clock-frequency = <CAR_LCD_CLOCK>;
 		clock-output-names = "lcdclk";
 	};
 
@@ -313,16 +315,16 @@
 			display-timings {
 				native-mode = <&p2000_timing>;
 				p2000_timing: timing0 {
-					clock-frequency = <40500000>;
-					hactive = <1280>;
-					vactive = <480>;
-					hfront-porch = <60>;
-					hback-porch = <10>;
-					hsync-len = <16>;
-					vfront-porch = <5>;
-					vback-porch = <4>;
-					vsync-len = <5>;
-					hsync-active = <1>;
+					clock-frequency = <CAR_LCD_CLOCK>;
+					hactive = <CAR_PANEL_W>;
+					vactive = <CAR_PANEL_H>;
+					hfront-porch = <CAR_LCD_HFP>;
+					hback-porch = <CAR_LCD_HBP>;
+					hsync-len = <CAR_LCD_HSYNC>;
+					vfront-porch = <CAR_LCD_VFP>;
+					vback-porch = <CAR_LCD_VBP>;
+					vsync-len = <CAR_LCD_VSYNC>;
+					hsync-active = <CAR_LCD_HSYNC_HIGH>;
 					vsync-active = <0>;
 					de-active = <0>;
 					pixelclk-active = <0>;
@@ -565,18 +567,18 @@
 	framebuffer@b658000 {
 		compatible = "simple-framebuffer";
 		reg = <0x0b658000 0x258000>;
-		width = <1280>;
-		height = <480>;
-		stride = <5120>;
+		width = <CAR_PANEL_W>;
+		height = <CAR_PANEL_H>;
+		stride = <(CAR_PANEL_W * 4)>;
 		format = "a8r8g8b8";
 	};
 
 	framebuffer@b400000 {
 		compatible = "simple-framebuffer";
 		reg = <0x0b400000 0x258000>;
-		width = <1280>;
-		height = <480>;
-		stride = <5120>;
+		width = <CAR_PANEL_W>;
+		height = <CAR_PANEL_H>;
+		stride = <(CAR_PANEL_W * 4)>;
 		format = "a8r8g8b8";
 	};
 };

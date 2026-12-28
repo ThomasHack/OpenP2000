@@ -62,7 +62,7 @@ The version is `VERSION`, plus `-<stage>` while `release/STAGE` is not empty
 What the script does, in order: builds every build image from its committed
 Dockerfile (bases pinned by digest, Debian packages by a snapshot.debian.org
 time); the kernel (`kernel-boot/k612/build.sh`, whose `zImage-spike` must equal
-the `BASE` pinned in `install/build.sh`, then `MCU_TX=1 NAND=1
+the one pinned in `cars/cic/BASE`, then `MCU_TX=1 NAND=1
 install/build.sh`); Dropbear, the web interface, the echo canceller (checked
 against its pin) and the slim FFmpeg; a first Debian root; the LIVI fork
 (upstream `f-io/LIVI` at the commit in

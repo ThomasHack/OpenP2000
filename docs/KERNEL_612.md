@@ -872,7 +872,7 @@ Superseded kernels: the hashes below have the initramfs order bug (see the sixth
   fork `f0b13f40` (UI `c4cabb07…` with st-0001: home page until the phone's picture
   exists), the bluetoothd drop-in pre-seeded so the helper need not restart it.
 - **On the stick, beside the image:** `p2000-openmmi.conf`
-  (`kernel-boot/k612/rootfs/p2000-openmmi.conf`: rhd, side dock, knob).
+  (`kernel-boot/k612/cars/cic/p2000-openmmi.conf`: rhd, side dock, knob).
 - **Autostart:** after the stick root is mounted, `/bin/p2000-autostart` (initramfs) runs
   LCD, console prep, the UI, modules bt/i2c/audio, services, hantro, LIVI's config, the key
   listener, LIVI. Status in `/run/p2000-autostart.status`, log

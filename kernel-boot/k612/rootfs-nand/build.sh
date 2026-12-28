@@ -12,7 +12,9 @@
 #           KMOD_TAR   the NAND kernel's p2000-kmod-nand.tar (usr/lib/p2000-kmod/<id>/), extracted
 #                      at / (default: kernel-boot/build/k612/install/nand/p2000-kmod-nand.tar, if built)
 #         Either may be "none"; at least one tree must go in.
-#         SETTINGS (default kernel-boot/k612/rootfs/p2000-openmmi.conf, no secrets) becomes
+#         CAR (default cic) names the car, a directory of kernel-boot/k612/cars: the settings below and
+#         /etc/openp2000/car-profile come from it.
+#         SETTINGS (default the car's p2000-openmmi.conf, no secrets) becomes
 #         etc/p2000-openmmi.conf, the autostart's fallback when no stick holds one; "none" leaves it out.
 #         The files the cold-start carry (install/flash-carry.sh) needs once mtd6 holds this
 #         root go into usr/share/p2000-stock/ (the name installed kernels look for), root-only
@@ -120,7 +122,9 @@ SRC_SQSH=${SRC_SQSH:-$K/../build/k612/rootfs/p2000-root.sqsh}
 SRC_SHA256=${SRC_SHA256:-d6c4ed38726943ad0cf26fa0d84ef30c4ca0151a97f9d6d2f87be2fe001cb0ea}
 KMOD_SQSH=${KMOD_SQSH:-$K/../build/k612/install/p2000-modules.sqsh}
 KMOD_TAR=${KMOD_TAR:-$K/../build/k612/install/nand/p2000-kmod-nand.tar}
-SETTINGS=${SETTINGS:-$K/rootfs/p2000-openmmi.conf}
+CAR=${CAR:-cic}
+[ -f "$K/cars/$CAR/car.conf" ] || { echo "no cars/$CAR/car.conf" >&2; exit 1; }
+SETTINGS=${SETTINGS:-$K/cars/$CAR/p2000-openmmi.conf}
 # Compression (research/nand-root-image.md, section 4): zstd decompresses ~10x faster than
 # xz and reads ~20 % fewer NAND bytes than lz4; 64 KiB blocks keep the per-refault work and
 # the squashfs read/fragment buffers as small as the stick image's.
@@ -268,7 +272,7 @@ fi
 rm -f "$OUT/p2000-root-nand.sqsh" "$OUT/rootfs.img" "$OUT/SHA256SUMS" "$OUT/stock-files.txt"
 echo "== 1/5 unpack, trim, add modules ($SRC_SQSH)"
 docker run --rm -v "$VOL":/w -v "$(dirname "$SRC_SQSH")":/src:ro -v "$(mnt_of "$KMOD_SQSH")":/kin:ro \
-	-v "$(mnt_of "$KMOD_TAR")":/ktar:ro -v "$(mnt_of "$SETTINGS")":/set:ro -v "$HERE":/t:ro -v "$SCR/carry":/carryin:ro \
+	-v "$(mnt_of "$KMOD_TAR")":/ktar:ro -v "$(mnt_of "$SETTINGS")":/set:ro -v "$HERE":/t:ro -v "$K/cars/$CAR":/car:ro -e CAR="$CAR" -v "$SCR/carry":/carryin:ro \
 	-v "$(mnt_of "$GST_REGISTRY")":/greg:ro -e GREG="$(basename "$GST_REGISTRY")" -e GST_REGFILE="$GST_REGFILE" -e GST_REG_SUM="$gst_reg_sum" -e GST_FILES_TIME="$gst_files_time" \
 	-e SRC="$(basename "$SRC_SQSH")" -e KMOD="$(basename "$KMOD_SQSH")" -e KTAR="$(basename "$KMOD_TAR")" \
 	-e SET="$(basename "$SETTINGS")" -e SRC_SHA256="$SRC_SHA256" -e KMOD_SHA256="$kmod_sum" -e KTAR_SHA256="$ktar_sum" \
@@ -305,6 +309,9 @@ docker run --rm -v "$VOL":/w -v "$(dirname "$SRC_SQSH")":/src:ro -v "$(mnt_of "$
 	done
 	chmod 0755 /w/root/usr/lib/p2000-kmod
 	[ "$SET" = none ] || install -m 0644 /set/$SET /w/root/etc/p2000-openmmi.conf
+	# the profile of this car for the UI and CarPlay (livi-core-proto src/car.rs); the stick root has cic
+	echo "$CAR" > /w/root/etc/openp2000/car-profile && chmod 0644 /w/root/etc/openp2000/car-profile
+	echo "/etc/openp2000/car-profile: $CAR"
 	# The files the cold-start carry needs once mtd6 holds this root (install/flash-carry.sh):
 	# our Dropbear and our access point and DHCP templates, root-only. Contents are never printed.
 	S=/w/root/$STOCK_DIR
@@ -356,7 +363,7 @@ docker run --rm -v "$VOL":/w -v "$(dirname "$SRC_SQSH")":/src:ro -v "$(mnt_of "$
 	# the default boot car settings (tools/p2000-mcu-ready.c): sent only where MCU ready sending is on; not with CAR_SETTINGS=0
 	[ ! -e /w/root/etc/openp2000/car-settings.conf ] || { echo "car-settings.conf already in the trimmed root" >&2; exit 1; }
 	if [ "$CAR_SETTINGS" = 1 ]; then
-		mkdir -p /w/root/etc/openp2000 && install -m 0644 /t/car-settings.conf /w/root/etc/openp2000/car-settings.conf
+		mkdir -p /w/root/etc/openp2000 && install -m 0644 /car/car-settings.conf /w/root/etc/openp2000/car-settings.conf
 		echo "/etc/openp2000/car-settings.conf added (root:root 0644)"
 	fi
 	# the flash state opt-in (install/nand-root.sh state_flash_up): only with STATE_FLASH=1

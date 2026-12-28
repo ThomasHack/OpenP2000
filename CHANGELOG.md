@@ -13,7 +13,7 @@ To release, add bullets under "Unreleased" and run
 
 ## Unreleased
 
-Nothing yet.
+- For builders: what differs between cars is in one directory per car, `kernel-boot/k612/cars/`, and `CAR` names it for the build. Only the BMW CIC is there so far; its image does the same as before (*offline*).
 
 ## 0.10.0 (2026-12-28)
 

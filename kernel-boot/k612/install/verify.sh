@@ -242,6 +242,7 @@ if [ -z "$NANDBI" ]; then
 fi
 
 # ---- image, device tree, initramfs, modules image ------------------------------------
+export CAR_CONF="$K612/cars/${CAR:-cic}/car.conf"	# the car this kernel is for
 python3 - "$OUT" "$O" "$IMGS" "$K612" "$LIMIT" "$VM" "$CMDLINE" "$VARIANT" "$MODIMG" "$DTS" <<'PY' || fail=1
 import hashlib, lzma, os, re, struct, subprocess, sys, tarfile, tempfile, zlib
 out, O, imgs, k612, limit, vm, cmdline, variant, modimg, dtsname = sys.argv[1:11]
@@ -262,6 +263,9 @@ ts = open(os.path.join(out, "ark1668-p2000-spike.decompiled.dts")).read()
 say(rd(os.path.join(out, "ark1668-p2000-spike.dtb")) == rd(os.path.join(k612, "..", "build", "k612", "ark1668-p2000-spike.dtb"))
     if os.path.exists(os.path.join(k612, "..", "build", "k612", "ark1668-p2000-spike.dtb")) else True,
     "spike device tree of this tree identical to the spike build's")
+car = dict(l.strip().split("=", 1) for l in open(os.environ["CAR_CONF"]) if l.startswith("CAR_"))
+c = lambda k: int(car[k], 0)
+W, H = c("CAR_PANEL_W"), c("CAR_PANEL_H")
 # Values read on the unit after stock Linux (research/cold-boot-contract.md
 # section 2): every fixup must be a no-op on them, except OSD1's address.
 STOCK = {"sys": {0x044: 0xffffffff, 0x048: 0xffffffff, 0x04c: 0xffffffff, 0x050: 0xffffffff, 0x074: 0xffffffff,
@@ -270,6 +274,8 @@ STOCK = {"sys": {0x044: 0xffffffff, 0x048: 0xffffffff, 0x04c: 0xffffffff, 0x050:
                  0x1e4: 0x3f140000, 0x1ec: 0x00000bbf, 0x1f0: 0x555547ec},
          "lcdc": {0x074: 0x000260ff, 0x060: 0x03000204, 0x064: 0x00033001, 0x068: 0x03020100, 0x06c: 0x00033004,
                   0x004: 0x03600081}}
+if not c("CAR_LCD_CLKREG"):	# the panel clock stays U-Boot's
+    del STOCK["sys"][0x054]
 dtbs = {}
 for img in imgs.split():
     p = os.path.join(out, img)
@@ -308,16 +314,16 @@ for img in imgs.split():
     fbs = re.findall(r"framebuffer@([0-9a-f]+) \{(.*?)\n\t\};", t, re.S)
     say(len(re.findall(r'"simple-framebuffer"', t)) == 1 and len(fbs) == 1 and fbs[0][0] == "b658000" and "reg = <0xb658000 0x258000>;" in fbs[0][1],
         "%s: exactly one simple-framebuffer (the hidden console), at 0x0B658000 (0x258000 bytes)" % img)
-    # The boot splash (research/boot-branding.md): branding/splash.oms, drawn into the
+    # The boot splash (research/boot-branding.md): the car's CAR_SPLASH, drawn into the
     # first half (where OSD1 points), the console flip to the second half on OSD1's
     # address register, a 60 s deadline; the old stripe is gone.
-    oms = rd(os.path.join(k612, "branding", "splash.oms"))
+    oms = rd(os.path.join(k612, car["CAR_SPLASH"]))
     pimg = subprocess.run(["fdtget", "-t", "bx", dtbp, "/coldboot", "p2000,splash-image"], capture_output=True, text=True).stdout.split()
-    say(bytes(int(b, 16) for b in pimg) == oms and oms[:4] == b"OMS1" and struct.unpack_from("<HH", oms, 4) == (1280, 480) and len(oms) <= 32768,
-        "%s: /coldboot p2000,splash-image = branding/splash.oms (OMS1 1280x480, %d bytes, sha256 %s)" % (img, len(oms), hashlib.sha256(oms).hexdigest()[:16]))
-    say(fdt(dtbp, "/coldboot", "p2000,splash", "x") == "b400000 500 1e0 1400" and fdt(dtbp, "/coldboot", "p2000,splash-console", "x") == "b658000 e0500080" and
+    say(bytes(int(b, 16) for b in pimg) == oms and oms[:4] == b"OMS1" and struct.unpack_from("<HH", oms, 4) == (W, H) and len(oms) <= 32768,
+        "%s: /coldboot p2000,splash-image = %s (OMS1 %dx%d, %d bytes, sha256 %s)" % (img, car["CAR_SPLASH"], W, H, len(oms), hashlib.sha256(oms).hexdigest()[:16]))
+    say(fdt(dtbp, "/coldboot", "p2000,splash", "x") == "b400000 %x %x %x" % (W, H, W * 4) and fdt(dtbp, "/coldboot", "p2000,splash-console", "x") == "b658000 e0500080" and
         fdt(dtbp, "/coldboot", "p2000,splash-timeout-ms", "u") == "60000" and fdt(dtbp, "/coldboot", "p2000,stripe") is None,
-        "%s: splash at 0x0B400000 1280x480/5120, console 0x0B658000 via OSD1 address 0xE0500080, 60 s deadline, no stripe" % img)
+        "%s: splash at 0x0B400000 %dx%d/%d, console 0x0B658000 via OSD1 address 0xE0500080, 60 s deadline, no stripe" % (img, W, H, W * 4))
     lw = [int(v, 16) for v in (fdt(dtbp, "/coldboot/lcdc", "p2000,rmw", "x") or "").split()]
     say((0x80, 0xffffffff, 0x0b400000) in list(zip(lw[0::3], lw[1::3], lw[2::3])),
         "%s: the lcdc block points OSD1 at the splash buffer (0x0B400000)" % img)
@@ -414,7 +420,8 @@ else:
 for f, src in extra + (("lib/p2000/stick-hygiene.sh", "install/stick-hygiene.sh"), ("lib/p2000/diag.sh", "install/diag.sh"),
                ("lib/p2000/p2000-autostart.sh", "initramfs/p2000-autostart"), ("bin/p2000-root", "initramfs/p2000-root"),
                ("bin/hostapd", "install/hostapd-wait"),
-               ("lib/p2000/carplay-outer.sh", "rootfs/outer/carplay-outer.sh"), ("lib/p2000/carplay-config.sh", "rootfs/outer/carplay-config.sh")):
+               ("lib/p2000/carplay-outer.sh", "rootfs/outer/carplay-outer.sh"), ("lib/p2000/carplay-config.sh", "rootfs/outer/carplay-config.sh"),
+               ("lib/p2000/car.conf", "cars/%s/car.conf" % os.path.basename(os.path.dirname(os.environ["CAR_CONF"])))):
     say(files.get(f) == rd(os.path.join(k612, src)), "initramfs /%s is %s" % (f, src))
 for f in ("bin/busybox", "bin/p2000-mculisten", "etc/passwd", "etc/group", "lib/firmware/regulatory.db", "lib/firmware/regulatory.db.p7s"):
     say(len(files.get(f, b"")) > 0, "initramfs has /%s" % f)

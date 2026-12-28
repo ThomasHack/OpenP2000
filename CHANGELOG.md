@@ -13,7 +13,8 @@ To release, add bullets under "Unreleased" and run
 
 ## Unreleased
 
-- For builders: what differs between cars is in one directory per car, `kernel-boot/k612/cars/`, and `CAR` names it for the build. Only the BMW CIC is there so far; its image does the same as before (*offline*).
+- For builders: what differs between cars is in one directory per car, `kernel-boot/k612/cars/`, and `CAR` names it for the build. The BMW image does the same as before (*offline*).
+- For builders: `CAR=pcm30 sh release/build-release.sh` makes an image for the Porsche PCM 3.0 (400x240, touch). The releases stay for the BMW CIC only (*offline*).
 
 ## 0.10.0 (2026-12-28)
 

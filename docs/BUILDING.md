@@ -41,6 +41,16 @@ public internet:
 sh release/build-release.sh
 ```
 
+That is the image for the BMW CIC. `CAR` names another car, a directory of
+[kernel-boot/k612/cars](../kernel-boot/k612/cars/README.md):
+
+```sh
+CAR=pcm30 RELEASE_OUT=$PWD/release/out-pcm30 sh release/build-release.sh   # Porsche PCM 3.0
+```
+
+**The files of both cars have the same names, and the unit does not check them.**
+Keep them in separate folders and sticks. `BUILDINFO` names the car.
+
 It builds the committed `HEAD` (uncommitted changes are not built) in a fresh
 clone under `release/work/` and writes `release/out/`:
 

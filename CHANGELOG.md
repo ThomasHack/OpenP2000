@@ -13,7 +13,7 @@ To release, add bullets under "Unreleased" and run
 
 ## Unreleased
 
-Nothing yet.
+- PCM 3.0 profile: Settings > Car > Camera shape now uses that car's own screen, 400x240. Before, it asked the camera driver for 848x480, which the driver refuses there, so a choice counted only from the next start (*offline*). Nothing changes for the CIC.
 
 ## 0.10.0 (2026-12-28)
 

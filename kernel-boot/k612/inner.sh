@@ -52,6 +52,7 @@ sed -i '/^endmenu/e cat /tmp/timer.kconfig' "$S/drivers/clocksource/Kconfig"
 echo 'obj-$(CONFIG_ARKMICRO_TIMER)		+= timer-arkmicro.o' >> "$S/drivers/clocksource/Makefile"
 mkdir -p "$S/arch/arm/boot/dts/arkmicro"
 cp /k612/ark1668-p2000-spike.dts /k612/ark1668-p2000-spike-i2cgpio2.dts "$S/arch/arm/boot/dts/arkmicro/"
+sh /k612/cars/car-h.sh "$CAR" > "$S/arch/arm/boot/dts/arkmicro/car.h"
 echo 'dtb-$(CONFIG_ARCH_ARKMICRO) += ark1668-p2000-spike.dtb ark1668-p2000-spike-i2cgpio2.dtb' > "$S/arch/arm/boot/dts/arkmicro/Makefile"
 echo 'subdir-y += arkmicro' >> "$S/arch/arm/boot/dts/Makefile"
 # GPIO banks and the MUSB glue (host only).
@@ -178,6 +179,7 @@ dir /lib 0755 0 0
 dir /lib/p2000 0755 0 0
 file /lib/p2000/carplay-outer.sh /k612/rootfs/outer/carplay-outer.sh 0644 0 0
 file /lib/p2000/carplay-config.sh /k612/rootfs/outer/carplay-config.sh 0644 0 0
+file /lib/p2000/car.conf /k612/cars/$CAR/car.conf 0644 0 0
 dir /etc 0755 0 0
 file /etc/passwd $O/p2000-initramfs/passwd 0644 0 0
 file /etc/group $O/p2000-initramfs/group 0644 0 0

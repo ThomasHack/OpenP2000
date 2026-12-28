@@ -17,6 +17,10 @@ To release, add bullets under "Unreleased" and run
 - Picture settings: brightness, contrast and saturation, set separately for the phone's picture and the reverse camera (*offline*).
 - Settings > Car > Music in reverse: not changed, lower, much lower or off (*offline*).
 - Microphone boost is now called Call microphone boost, because only phone calls go through it.
+- For builders: what differs between cars is in one directory per car, `kernel-boot/k612/cars/`, and `CAR` names it for the build. The BMW image does the same as before (*offline*).
+- For builders: `CAR=pcm30 sh release/build-release.sh` makes an image for the Porsche PCM 3.0 (400x240, touch). The releases stay for the BMW CIC only (*offline*).
+- For testers: the untested `main-latest` also has `openp2000-<version>-pcm30.zip`, the files for the Porsche PCM 3.0. `zImage` and `rootfs.img` beside it are for the BMW CIC only (*offline*).
+- PCM 3.0 profile: Settings > Car > Camera shape now uses that car's own screen, 400x240. Before, it asked the camera driver for 848x480, which the driver refuses there, so a choice counted only from the next start (*offline*). Nothing changes for the CIC.
 
 ## 0.10.0 (2026-12-28)
 

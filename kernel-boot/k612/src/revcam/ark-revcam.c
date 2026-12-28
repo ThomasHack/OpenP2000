@@ -67,6 +67,7 @@
 #include <linux/timer.h>
 #include <linux/workqueue.h>
 
+#include "car.h"	/* the car's panel and camera area (cars/car-h.sh) */
 #include "rn6752-tables.h"
 
 /* ---- parameters ------------------------------------------------------- */
@@ -137,8 +138,8 @@ static int status_ms = 200;
 module_param(status_ms, int, 0444);
 MODULE_PARM_DESC(status_ms, "decoder status poll while capturing; status bit 4 (no video) hides the picture (default 200, 0 off)");
 
-/* The camera area of the UI's reverse view (ui/reverse.slint: 1280 - 432 px sensor panel). */
-static int out_x, out_y, out_w = 848, out_h = 480;
+/* The camera area of the UI's reverse view (ui/reverse.slint; CIC: 1280 - 432 px sensor panel). */
+static int out_x = CAR_CAMERA_X, out_y = CAR_CAMERA_Y, out_w = CAR_CAMERA_W, out_h = CAR_CAMERA_H;
 static int fit;
 module_param(fit, int, 0444);
 MODULE_PARM_DESC(fit, "the picture in its area: 0 (default) stretched to it, 1 its own shape with black beside it, 2 its own shape, cut at the top and bottom to fill it");
@@ -146,7 +147,7 @@ module_param(out_x, int, 0444);
 module_param(out_y, int, 0444);
 module_param(out_w, int, 0444);
 module_param(out_h, int, 0444);
-MODULE_PARM_DESC(out_w, "picture width on the panel (default 848: the camera area of the UI's reverse view; 1280 full screen as stock)");
+MODULE_PARM_DESC(out_w, "picture width on the panel (default " __stringify(CAR_CAMERA_W) ": the camera area of the UI's reverse view; " __stringify(CAR_PANEL_W) " full screen as stock)");
 
 /* ---- hardware ---------------------------------------------------------- */
 
@@ -1225,8 +1226,8 @@ static DEVICE_ATTR_RO(showing);
  */
 static bool view_ok(int w, int h, int x, int y, int f)
 {
-	return w >= 16 && h >= 16 && w <= 1280 && h <= 480 && x >= 0 && y >= 0 &&
-	       x <= 1280 - w && y <= 480 - h && f >= 0 && f <= 2;
+	return w >= 16 && h >= 16 && w <= CAR_PANEL_W && h <= CAR_PANEL_H && x >= 0 && y >= 0 &&
+	       x <= CAR_PANEL_W - w && y <= CAR_PANEL_H - h && f >= 0 && f <= 2;
 }
 
 static ssize_t view_show(struct device *dev, struct device_attribute *a, char *buf)

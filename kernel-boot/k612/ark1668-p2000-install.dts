@@ -115,7 +115,7 @@
 		 * the buffer OSD1 shows (1280x480 ARGB8888, 5120 bytes a line)
 		 * before the blocks below switch the display from U-Boot's logo
 		 * to OSD1, so it replaces the logo directly. The picture is
-		 * branding/splash.oms (OMS1, copied here by install/inner.sh).
+		 * the car's CAR_SPLASH (OMS1, copied here by install/inner.sh).
 		 * The console (simplefb at 0x0B658000) draws as before but stays
 		 * hidden; OSD1's address register (lcdc +0x080) is pointed at it
 		 * on request (init: p2000-diag.on, no root, autostart off or
@@ -123,7 +123,7 @@
 		 * has taken the display over after 60 s. The LCD driver binding
 		 * releases the display for good.
 		 */
-		p2000,splash = <0x0b400000 1280 480 5120>;
+		p2000,splash = <0x0b400000 CAR_PANEL_W CAR_PANEL_H (CAR_PANEL_W * 4)>;
 		p2000,splash-image = /incbin/("openp2000-splash.oms");
 		p2000,splash-console = <0x0b658000 0xe0500080>;
 		p2000,splash-timeout-ms = <60000>;
@@ -170,7 +170,9 @@
 				 * fields from the same arkdata (uboot.bin 0x6e07c),
 				 * so this should find nothing to change.
 				 */
-				<0x054 0x00f807ff 0x00c00095>,
+#if CAR_LCD_CLKREG
+				<0x054 0x00f807ff CAR_LCD_CLKREG>,
+#endif
 				<0x060 0x0f000000 0x04000000>,
 				/* LCD pads (r, g, b, DE/CLK/VS/HS) [stock], as U-Boot sets them. */
 				<0x1c0 0xffffffff 0x11111111>,
@@ -271,8 +273,8 @@
 			p2000,dump = <0x000 0x1dc>;
 			p2000,rmw =
 				<0x080 0xffffffff 0x0b400000>,
-				<0x078 0xffffffff 0x001e0500>,
-				<0x170 0xffffffff 0x001e0500>,
+				<0x078 0xffffffff ((CAR_PANEL_H << 12) | CAR_PANEL_W)>,
+				<0x170 0xffffffff ((CAR_PANEL_H << 12) | CAR_PANEL_W)>,
 				<0x07c 0xffffffff 0x00000000>,
 				<0x160 0xffffffff 0x00000000>,
 				<0x074 0x007ff0ff 0x000260ff>,

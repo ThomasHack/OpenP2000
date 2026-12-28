@@ -13,6 +13,10 @@
 set -u
 MAP=03:RotateLeft,04:RotateRight,01:Up,02:Down,0c:Left,0d:Right,05:Enter,06:Back,07:NextPage,09:Next,08:Previous,17:Voice
 MARK=/tmp/kboot/.fb-cleared
+# The car's screen, from the car this kernel was built for (cars/CAR/car.conf); without the file the CIC's
+CAR_PANEL_W=1280 CAR_PANEL_H=480 CAR_CAMERA=848,480,0,0
+CAR_CONF=${P2000_CAR_CONF:-/lib/p2000/car.conf}
+[ ! -f "$CAR_CONF" ] || . "$CAR_CONF"
 
 say() { echo "  $*"; }
 
@@ -29,7 +33,7 @@ prep() {
 	say "console: kernel messages to level 1; $n framebuffer console(s) unbound"
 	if [ ! -e "$MARK" ] || [ "$n" -gt 0 ]; then
 		# the text console drew over the video layer; alpha 0 lets the video show through
-		dd if=/dev/zero of=/dev/fb0 bs=5120 count=480 2> /dev/null && say "fb0 cleared" || say "warning: could not clear fb0"
+		dd if=/dev/zero of=/dev/fb0 bs=$((CAR_PANEL_W * 4)) count="$CAR_PANEL_H" 2> /dev/null && say "fb0 cleared" || say "warning: could not clear fb0"
 		mkdir -p /tmp/kboot && : > "$MARK"
 	else
 		say "fb0 already cleared"

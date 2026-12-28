@@ -141,7 +141,7 @@ a release's notes say otherwise, that exact image has not been run on a car
   and pairing again, and "Forget all phones", worked on the car with a test
   build; forgetting one phone and the automatic radio reset are tested offline
   only.
-- Touch input: not tried by me; there is no PCM 3.0 image yet (its kernel needs 400x240 screen settings).
+- Touch input: not tried by me; the PCM 3.0 image (`CAR=pcm30`) has only been built, and is not in the releases.
 - The live reverse camera picture is confirmed on one car only, and not for
   each camera format, size and shape.
 - The U-Boot boot logo and over-the-air updates have never run on a unit.

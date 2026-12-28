@@ -98,11 +98,12 @@ grep -q 'rx_powered_only' "$S/$R/usb.c" ||
 grep -q 'rx_powered_only' "$S/$R/usb.c" && grep -q 'rx_started' "$S/$R/usb.h" || die "0020 missing"
 # The install device trees (the second includes the first, which includes the spike's).
 cp /k612/ark1668-p2000-spike.dts /k612/ark1668-p2000-install.dts /k612/install/ark1668-p2000-install-mcutx.dts "$S/$D/"
+sh /k612/cars/car-h.sh "$CAR" > "$S/$D/car.h"
 # The OpenP2000 boot splash the install device tree includes with /incbin/
-# (branding/splash.oms, research/boot-branding.md). Small: the device tree sits at
+# (the car's CAR_SPLASH, research/boot-branding.md). Small: the device tree sits at
 # the end of the zImage, and the stick hygiene and make-stick.sh look for the
 # root properties in its last 64 KiB.
-SPLASH=/k612/branding/splash.oms
+SPLASH=/k612/$(sed -n 's/^CAR_SPLASH=//p' "/k612/cars/$CAR/car.conf")
 [ -f "$SPLASH" ] && [ "$(head -c 4 "$SPLASH")" = OMS1 ] || die "$SPLASH missing or not OMS1 (branding/make-brand.py render)"
 [ "$(wc -c < "$SPLASH")" -le 32768 ] || die "$SPLASH is over 32 KiB"
 cp "$SPLASH" "$S/$D/openp2000-splash.oms"
@@ -526,6 +527,7 @@ done
 rm -rf $OUTD/modules/revcam "$O/revcam" && mkdir -p $OUTD/modules/revcam "$O/revcam"
 : > $OUTD/modules/revcam/load-order.txt
 cp /k612/src/revcam/Kbuild /k612/src/revcam/ark-revcam.c /k612/src/revcam/rn6752-tables.h "$O/revcam/"
+sh /k612/cars/car-h.sh "$CAR" > "$O/revcam/car.h"
 make -s -C "$S" O="$O" M="$O/revcam" W=1 modules > $OUTD/w1-revcam.log 2>&1 ||
   { cat $OUTD/w1-revcam.log >&2; die "src/revcam failed to build"; }
 for m in i2c-algo-bit.ko i2c-gpio.ko; do

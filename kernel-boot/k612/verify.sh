@@ -31,6 +31,7 @@ done
 for sym in ark_timer_init vic_of_init l2x0_of_init simplefb_probe ark_gpio_probe musb_ark_probe ark_musb_set_mode musbhs_dma_controller_create rtw_8821cu_driver ark1668_lcdfb_probe ark1668_lcdfb_ioctl aperture_remove_conflicting_devices; do
   grep -q " $sym$" "$map" && ok "$sym present" || bad "$sym missing"
 done
+export CAR_CONF="$(dirname "$0")/cars/${CAR:-cic}/car.conf"	# the car this kernel is for
 python3 - "$OUT" "$IMG" <<'PY' || fail=1
 import os, re, struct, sys
 out, img = sys.argv[1], sys.argv[2]
@@ -101,14 +102,17 @@ vdec = re.findall(r"vdec@e0900000 \{(.*?)\};", t, re.S)
 say(len(vdec) == 1 and "reg = <0xe0900000 0x1000 0xe4900000 0x1000>;" in vdec[0] and re.search(r'reg-names = "vdec(\\0|", ")sys";', vdec[0]) and "interrupts = <0x18>;" in vdec[0],
     "decoder node at 0xe0900000, VIC low IRQ 24, sys registers named")
 lcd = re.findall(r"lcd@e0500000 \{(.*?)\n\t\};", t, re.S)
+car = dict(l.strip().split("=", 1) for l in open(os.environ["CAR_CONF"]) if l.startswith("CAR_"))
+c = lambda k: int(car[k], 0)
 want = ["reg = <0xe0500000 0x1000 0xb400000 0xa00000>;", "interrupts = <0x09>;", 'clock-names = "lcdc_clk";',
-        'lcd-wiring-mode = "RGB";', "bits-per-pixel = <0x20>;", "clock-frequency = <0x269fb20>;",
-        "hactive = <0x500>;", "vactive = <0x1e0>;", "hfront-porch = <0x3c>;", "hback-porch = <0x0a>;",
-        "hsync-len = <0x10>;", "vfront-porch = <0x05>;", "vback-porch = <0x04>;", "vsync-len = <0x05>;",
-        "hsync-active = <0x01>;", "vsync-active = <0x00>;", "de-active = <0x00>;", "pixelclk-active = <0x00>;"]
+        'lcd-wiring-mode = "RGB";', "bits-per-pixel = <0x20>;", *("%s = <0x%02x>;" % (p, c("CAR_" + k)) for p, k in (
+            ("clock-frequency", "LCD_CLOCK"), ("hactive", "PANEL_W"), ("vactive", "PANEL_H"), ("hfront-porch", "LCD_HFP"),
+            ("hback-porch", "LCD_HBP"), ("hsync-len", "LCD_HSYNC"), ("vfront-porch", "LCD_VFP"), ("vback-porch", "LCD_VBP"),
+            ("vsync-len", "LCD_VSYNC"), ("hsync-active", "LCD_HSYNC_HIGH"))),
+        "vsync-active = <0x00>;", "de-active = <0x00>;", "pixelclk-active = <0x00>;"]
 miss = [w for w in want if not lcd or w not in lcd[0]]
 say(len(lcd) == 1 and not miss and lcd[0].count("-vp = <0x40807b>;") == 5,
-    "LCD node matches the 4.19 image's (registers, IRQ 9, 1280x480 timings, colour adjust)" + (" (missing: %s)" % miss if miss else ""))
+    "LCD node matches the 4.19 image's (registers, IRQ 9, colour adjust), the car's %dx%d timings" % (c("CAR_PANEL_W"), c("CAR_PANEL_H")) + (" (missing: %s)" % miss if miss else ""))
 say(len(lcd) == 1 and not re.search(r"backlight|power-control|pinctrl|lcd-priority|pwms", lcd[0]),
     "LCD node has no backlight, panel power, pinctrl or layer priority")
 ser = re.findall(r"serial@e8000000 \{(.*?)\};", t, re.S)
@@ -304,7 +308,8 @@ say(not any(n.startswith("lib/modules/p2000/latency") or n.endswith("hx170dec.ko
     "initramfs holds no hand-loaded module (latency probe, hx170dec, audio-bus)")
 print("ok: embedded modules %d bytes uncompressed" % total)
 for f, src in (("init", "initramfs/init"), ("bin/p2000-autostart", "initramfs/p2000-autostart"),
-               ("lib/p2000/carplay-outer.sh", "rootfs/outer/carplay-outer.sh"), ("lib/p2000/carplay-config.sh", "rootfs/outer/carplay-config.sh")):
+               ("lib/p2000/carplay-outer.sh", "rootfs/outer/carplay-outer.sh"), ("lib/p2000/carplay-config.sh", "rootfs/outer/carplay-config.sh"),
+               ("lib/p2000/car.conf", "cars/%s/car.conf" % os.path.basename(os.path.dirname(os.environ["CAR_CONF"])))):
     say(files.get(f) == open(os.path.join(k612, src), "rb").read(), "built initramfs /%s is %s" % (f, src))
 inc = open(os.path.join(O, "usr/initramfs_inc_data"), "rb").read()
 d = zlib.decompressobj(31)

@@ -41,6 +41,16 @@ public internet:
 sh release/build-release.sh
 ```
 
+That is the image for the BMW CIC. `CAR` names another car, a directory of
+[kernel-boot/k612/cars](../kernel-boot/k612/cars/README.md):
+
+```sh
+CAR=pcm30 RELEASE_OUT=$PWD/release/out-pcm30 sh release/build-release.sh   # Porsche PCM 3.0
+```
+
+**The files of both cars have the same names, and the unit does not check them.**
+Keep them in separate folders and sticks. `BUILDINFO` names the car.
+
 It builds the committed `HEAD` (uncommitted changes are not built) in a fresh
 clone under `release/work/` and writes `release/out/`:
 
@@ -62,7 +72,7 @@ The version is `VERSION`, plus `-<stage>` while `release/STAGE` is not empty
 What the script does, in order: builds every build image from its committed
 Dockerfile (bases pinned by digest, Debian packages by a snapshot.debian.org
 time); the kernel (`kernel-boot/k612/build.sh`, whose `zImage-spike` must equal
-the `BASE` pinned in `install/build.sh`, then `MCU_TX=1 NAND=1
+the one pinned in `cars/cic/BASE`, then `MCU_TX=1 NAND=1
 install/build.sh`); Dropbear, the web interface, the echo canceller (checked
 against its pin) and the slim FFmpeg; a first Debian root; the LIVI fork
 (upstream `f-io/LIVI` at the commit in
@@ -88,7 +98,7 @@ same and each file still has the hash recorded when it was stored:
 
 | Output | Built again when |
 | --- | --- |
-| Kernels and modules (`kernel-out`) | any file under `kernel-boot/k612/` or `kernel-boot/k419/` changed, except the notes and UI patches in `k612/research/` and Markdown files. That includes the root's scripts and the web interface: the kernel build's own checks read some of them, and three UI patches (`openp2000-0011-*`, `0527-*` and `0530-*`), which count too. |
+| Kernels and modules (`kernel-out`) | another car (`CAR`), or any file under `kernel-boot/k612/` or `kernel-boot/k419/` changed, except the notes and UI patches in `k612/research/` and Markdown files. That includes the root's scripts and the web interface: the kernel build's own checks read some of them, and three UI patches (`openp2000-0011-*`, `0527-*` and `0530-*`), which count too. |
 | First Debian root (`root1-out`), only linked against and never shipped | `k612/rootfs/`, the k419 Dockerfile, the call helper, a licence notice, or a built file that goes into it changed |
 | Slim FFmpeg (`ffslim-out`) | `ffmpeg-slim/build.sh` or the root's Debian snapshot changed |
 | Dropbear and the echo canceller (`tools-out`) | the SHA-256 the repository pins for them changed |
@@ -227,13 +237,20 @@ tests read (`SOURCE.md`, `LICENSING.md`, `THIRD-PARTY-NOTICES.md`,
    ticked (or `gh workflow run release.yml -f fresh=true`). GitHub never
    overwrites a cache whose key exists: to replace a cached output there,
    delete its cache too (`gh cache delete`).
+   Then `release/cars.py build` does the same for every other car in
+   `release/CARS` and packs its files into `openp2000-<version>-<car>.zip`.
+   It reuses the first root and the slim FFmpeg of the build before; the
+   rest runs again (about 23 of 27 minutes on an Apple Silicon Mac). A car
+   marked `latest` there cannot fail the run: its failed build is a warning.
 3. **publish** (`main` only): if the tag `v<version>` does not exist, it tags
    the commit and publishes the release "OpenP2000 <version>" with the
    CHANGELOG section of `VERSION`, the checksums and the files above; a
    pre-release while `release/STAGE` is set. If the tag exists, it updates the
    rolling pre-release `main-latest` (tag moved to the commit, assets
    replaced, notes from the Unreleased section). A versioned release is never
-   changed or deleted.
+   changed or deleted. The CIC's files keep the names the unit reads. The
+   other cars' ZIPs go into `main-latest`, and into a versioned release once
+   `release/CARS` says `all`: after the image CI built has run on such a unit.
 
 ### Release flow
 

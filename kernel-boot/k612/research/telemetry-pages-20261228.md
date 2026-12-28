@@ -1,4 +1,4 @@
-# Telemetry in three pages (patch 0550)
+# Telemetry in three pages (patch 0553)
 
 2026-12-28. **Simulator only; not run on the unit.** The simulator is the UI as built for the unit
 (another processor), the unit's own MCU listener and sender, and an emulated MCU with the
@@ -76,7 +76,7 @@ an Apple computer. **The times say how the two compare, not what the unit needs.
   blending against the display's formula. No pixel is the display layer's key.
 - In the simulator: every page, the three kinds of Performance, both sides, Home, Android Auto, engine off, old and
   missing values, a flat tyre, an amber and a red warning, the widest numbers, the button through the real listener.
-- Patch 0550 applies after 0549 and gives the fork's tree.
+- Patch 0553 applies after 0549 and 0552, with and without 0550 and 0551 (the PCM 3.0's camera), and gives the fork's tree.
 - Not run: the image build, `verify.sh`, anything on the unit.
 
 ## Against the design

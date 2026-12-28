@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 18:41:55 +1100
-Subject: [PATCH 550/550] OpenP2000: Telemetry in three pages, with metal icons
+Subject: [PATCH 553/553] OpenP2000: Telemetry in three pages, with metal icons
 
 Engine (coolant, oil, battery), Performance and Trip (range, fuel, outside) in
 place of one page with everything on it. Performance leads with the estimated
@@ -1199,10 +1199,10 @@ index fed0595..7ef0903 100644
      }
  
 diff --git a/native/crates/livi-ui/examples/openp2000_simulator.rs b/native/crates/livi-ui/examples/openp2000_simulator.rs
-index 5b26a60..5e993f1 100644
+index 701e141..f5b32a1 100644
 --- a/native/crates/livi-ui/examples/openp2000_simulator.rs
 +++ b/native/crates/livi-ui/examples/openp2000_simulator.rs
-@@ -6992,6 +6992,14 @@ fn run_with_core(
+@@ -7106,6 +7106,14 @@ fn run_with_core(
                          continue;
                      };
                      let pressed = event["pressed"].as_bool().unwrap_or(true);

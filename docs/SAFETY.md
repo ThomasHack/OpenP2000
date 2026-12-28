@@ -40,6 +40,13 @@ MCU is the part that is connected to the car's data buses. What the same
 messages do on another MCU firmware version or another car platform is not
 known.
 
+With an MCU whose firmware reports car data (a separate project, openp2000-mcu;
+the original firmware does not) the unit also asks the MCU to pass on a list of
+bus messages, for the gauges, the phone and the car's warnings, whether or not
+Settings > Car > Telemetry is switched on. An MCU that does not say it can do
+this is never sent these. OpenP2000 does not contain, install or change MCU
+firmware.
+
 ## What OpenP2000 never writes
 
 - The boot loaders: Nboot and Stepldr (mtd0) and both copies of U-Boot

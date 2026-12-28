@@ -13,7 +13,7 @@ To release, add bullets under "Unreleased" and run
 
 ## Unreleased
 
-Nothing yet.
+- Experimental, for units whose vehicle MCU reports car data, which the original MCU firmware does not (that is a separate project, openp2000-mcu; nothing of it is in this repository): Settings > Car > Telemetry shows gauges beside CarPlay or Android Auto and on Home, and warnings of the car over the phone's picture. Boost is an estimate for a supercharger that was added, not a measurement; with an engine that comes with a turbo or a supercharger chosen, it is not offered. With the MCU firmware as it comes, the row is not there and nothing changes. The MCU passes on the car's messages as they are and the UI decodes them; an MCU of an earlier test build needs an update, and the row says so. Gauges with live values ran on one car (BMW M3 with CIC, 28 December 2026), and the warnings with an earlier test build; the gauges beside Android Auto and the engine and supercharger choices are *offline*.
 
 ## 0.9.2 (2026-12-26)
 

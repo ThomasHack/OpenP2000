@@ -11,7 +11,7 @@ works on the car is in [STATUS.md](STATUS.md).
 ### Car data (experiment, not in a release)
 
 Only with a vehicle MCU that reports car data. The original MCU firmware does not;
-that is a separate project and not in this repository. The
+that is [a separate project](https://github.com/gozmanyoni/openp2000-mcu) and not in this repository. The
 values are made up, and the blue area stands in for the phone's picture. Boost
 is an estimate.
 

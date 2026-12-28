@@ -35,6 +35,14 @@ what carries over, what is specific to the P2000, and how to start safely.
 | --- | --- | --- |
 | <img src="kernel-boot/k612/research/screens-openp2000/9-media/media-menu-sources-usb.png" width="270" alt="Media menu with the phone, DAB+ radio, two USB drives and AirPlay"> | <img src="kernel-boot/k612/research/screens-openp2000/9-media/media-usb-playing-plain.png" width="270" alt="A song from a USB drive playing, with shuffle, previous, pause, next, repeat and a seek bar"> | <img src="kernel-boot/k612/research/screens-openp2000/9-media/media-radio-stations.png" width="270" alt="DAB+ radio page with a scan button, a station list and favourite stars"> |
 
+Telemetry and car warnings (0.10.0, experiment) need a vehicle MCU with
+[a separate extension](https://github.com/gozmanyoni/openp2000-mcu). With the original MCU
+firmware the screens stay as they are:
+
+| Original MCU firmware | With the MCU extension | A warning of the car |
+| --- | --- | --- |
+| <img src="docs/images/ui-no-telemetry-carplay.png" width="270" alt="The phone's picture over the whole screen"> | <img src="docs/images/ui-telemetry-carplay.png" width="270" alt="Gauges at the right of the phone picture: engine speed, temperatures, power, torque, fuel, range, estimated boost, battery and throttle"> | <img src="docs/images/ui-telemetry-warning-red.png" width="270" alt="Red banner: Oil pressure low, stop carefully"> |
+
 | Web interface: overview | Web interface: equalizer |
 | --- | --- |
 | <img src="docs/images/web-overview.png" width="250" alt="Web interface overview page on a phone: kernel, root, memory"> | <img src="docs/images/web-equalizer.png" width="250" alt="Web interface equalizer page on a phone, with the curve and band table"> |
@@ -132,6 +140,7 @@ never run on a unit.
 | Web interface at `http://openp2000.local` (plain http) | Confirmed on the car |
 | 5 GHz Wi-Fi access point on the mainline `rtw88` driver | Confirmed on the car (20 MHz; 80 MHz not yet) |
 | UI and CarPlay on upstream LIVI 11.0.0 (0.9.1) | A test image worked well on the car; its new parts were not each tried |
+| Telemetry beside CarPlay and car warnings (0.10.0, experiment), only with [an extended MCU](https://github.com/gozmanyoni/openp2000-mcu) | Live gauges confirmed on my car; the warnings with an earlier test build |
 | Per-unit Wi-Fi passphrase | Built |
 | U-Boot boot logo, signed over-the-air updates | Offline |
 | Android Auto; touch input (PCM 3.0 profile only) | Built, not confirmed on my car |

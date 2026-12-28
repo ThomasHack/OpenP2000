@@ -15,6 +15,27 @@ To release, add bullets under "Unreleased" and run
 
 Nothing yet.
 
+## 0.10.0 (2026-12-28)
+
+**With the original MCU firmware nothing changes in this release.** The new parts are an experiment and need a vehicle MCU with a separate extension, [openp2000-mcu](https://github.com/gozmanyoni/openp2000-mcu), which is not part of OpenP2000. [Pictures with and without it](https://github.com/gozmanyoni/OpenP2000/blob/v0.10.0-alpha/docs/SCREENSHOTS.md).
+
+- Settings > Car > Telemetry: gauges beside CarPlay and Android Auto and on Home. Live values ran *on the car* (BMW M3 with CIC, 28 December 2026), but were not each compared with the car's own displays; beside Android Auto is *offline*.
+- Warnings of the car over the phone's picture. Seen *on the car* with an earlier test build.
+- A choice of engine and supercharger (*offline*). Boost is an estimate for a supercharger that was added, not a measurement.
+- An MCU of an earlier test build needs an update, and the row says so.
+
+The car's own instruments always count.
+
+Known issues:
+
+- An install can write the kernel but not the system: CarPlay then does not connect and the screen can freeze. Seen once, cause not known; installing again with the same stick fixed it. If the stick still has a file named `update` after the unit has started, the install is not complete.
+- With an old `p2000-revcam.conf` on a stick that is plugged in at the start, that file replaces the camera choices made on the screen. Take the stick out.
+- USB drives formatted as NTFS do not work.
+- One user reports a very low volume on 0.8.0, cause not known. Settings > Audio > Overall volume may help: move it down a step, then up to 30.
+- After pairing again, CarPlay can show the connecting spinner with no picture until Bluetooth or Wi-Fi is switched off and on at the phone. Cause not known yet.
+- Music starts a few seconds after the picture, by design.
+- The connecting spinner is not perfectly steady.
+
 ## 0.9.2 (2026-12-26)
 
 A test image with these changes worked well *on the car* (BMW with CIC, 26 December 2026), the live reverse camera picture included. Not every choice below was noted there.

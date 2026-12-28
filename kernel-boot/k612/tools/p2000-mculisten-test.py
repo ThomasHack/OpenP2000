@@ -149,6 +149,40 @@ def main():
     got = feed(frame(0x16, 0x04, [0, 15]))
     check(got == [], "16/04 panel profile: console only (%s)" % got)
 
+    # 16/41: what the modified MCU application can do (format 2 of the openp2000-mcu project)
+    MCU = {"signal": "mcu", "format": 2, "minor": 3, "build": 260, "slots": 32, "platform": "bmw-cic"}
+    hello = lambda name=b"bmw-cic", form=2: frame(0x16, 0x41, bytes([form, 3, 1, 4, 32, 2, 0, 0]) + name)
+    got = feed(frame(0x16, 0x41, []))
+    check(got == [], "16/41 with nothing in it: nothing (%s)" % got)
+    got = feed(frame(0x16, 0x41, [1, 5, 255, 0]), hello(form=3), frame(0x16, 0x41, [2, 0, 0]))
+    check(got == [{"signal": "mcu", "format": n} for n in (1, 3, 2)], "16/41 of another format, or too short: its number only (%s)" % got)
+    got = feed(hello(b'a"\\\n{B' + b"x" * 40))
+    check(got == [{**MCU, "platform": "a" + "x" * 23}], "16/41: only plain letters of the name, 24 at most (%s)" % got)
+    got = feed(hello())
+    check(got == [MCU], "16/41: format, build, slots and platform (%s)" % got)
+
+    # 16/42: messages of the car, passed on as they are
+    CIC, LONG = 1 << 29, 1 << 31
+    can = lambda i, age, d, bus=0, **k: {"signal": "can", "bus": bus, "id": i, **k, "age": age, "d": list(bytes.fromhex(d))}
+    entry = lambda key, age, d: key.to_bytes(4, "big") + bytes([age, len(d) // 2]) + bytes.fromhex(d)
+    msg = lambda *e, form=2: frame(0x16, 0x42, bytes([form]) + b"".join(e))
+    got = feed(msg(entry(0x31d, 4, "01fe")), msg(entry(0x31d, 5, "01fe")), msg(entry(0x31d, 0, "00fe")))
+    check(got == [can(0x31d, 4, "01fe"), can(0x31d, 5, "01fe"), can(0x31d, 0, "00fe")], "16/42: every message, every time (%s)" % got)
+    where = "deadbeefcafef00d"
+    long = 0x1fffffff
+    got = feed(msg(entry(CIC | 0x34a, 0, where), entry(LONG | 3 << 29 | long, 255, "ff" * 8), entry(0x7ff, 1, ""), entry(0x336, 2, "11a400fefffeff")))
+    check(got == [can(0x34a, 0, where, 1), can(long, 255, "ff" * 8, 3, ext=True), can(0x7ff, 1, ""), can(0x336, 2, "11a400fefffeff")],
+          "16/42: four in one frame, other buses, a long id, no bytes (%s)" % got)
+    got = feed(msg(entry(0x31d, 1, "01fe"), form=1), frame(0x16, 0x42, []), msg(entry(0x31d, 1, "01fe")[:-1]), frame(0x16, 0x42, [2, 0, 0, 3]), msg())
+    check(got == [], "16/42 of another format, empty or cut off: ignored (%s)" % got)
+    got = feed(msg(entry(0x31d, 1, "01fe"), entry(0x31d, 1, "01fe")[:5] + b"\x09" + bytes(9)))
+    check(got == [can(0x31d, 1, "01fe")], "16/42: what is whole before what is not (%s)" % got)
+    for n in range(12):
+        os.write(master, msg(entry(0x0aa, 0, "%02x" % n * 8)))
+        time.sleep(0.02)
+    got = feed()
+    check(got == [can(0x0aa, 0, "%02x" % n * 8) for n in range(12)], "16/42: none lost in a row (%d)" % len(got))
+
     bad = bytearray(frame(0x16, 0x11, [0, 0, 9]))
     bad[-2] ^= 0xff
     got = feed(bytes(bad))
@@ -164,10 +198,10 @@ def main():
         os.write(master, f)
         time.sleep(0.15)
     time.sleep(0.3)
-    snap = [H(False), st(1, 5), rad([1, 2, 3, 4, 5, 6, 7, 255]), S(True)]
+    snap = [MCU, H(False), st(1, 5), rad([1, 2, 3, 4, 5, 6, 7, 255]), S(True)]
     rd = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
     got = feed()
-    check(got == snap, "late reader: the last state, reverse last (%s)" % got)
+    check(got == snap, "late reader: the last state, the MCU's abilities first, reverse last (%s)" % got)
     got = feed(frame(0x13, 0x13, [0x0e]))
     check(got == [H(False)], "late reader: reverse not repeated after the state (%s)" % got)
     got = feed()
@@ -184,6 +218,11 @@ def main():
     check(b"radar" in out and b"steering" in out, "console decode still prints radar and steering")
     check(b"touch state=1 x=32640 y=65025" in out, "console decode prints touch")
     check(b"profile select 15" in out, "console decode prints the panel profile number")
+    said = lambda n: out.count(b"message %03x," % n)
+    check((said(0x31d), said(0x336), said(0x7ff)) == (3, 1, 1), "console: messages when they change (%d, %d, %d)" % (said(0x31d), said(0x336), said(0x7ff)))
+    check(said(0x0aa) == 4, "console: four of one kind at once and no more (%d)" % said(0x0aa))
+    check(b"rx 16/42" not in out and b"de ad be ef" not in out and b"34a" not in out and b"1fffffff" not in out,
+          "console: nothing of another bus, where the position is")
     os.close(master)
     os.close(rd)
     print("%d failed" % failed)

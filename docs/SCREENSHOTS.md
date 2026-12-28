@@ -8,6 +8,32 @@ works on the car is in [STATUS.md](STATUS.md).
 
 ## The unit's screen
 
+### Telemetry and car warnings (0.10.0, experiment)
+
+These need a vehicle MCU that reports car data. The original MCU firmware does
+not; the extension that adds it is
+[a separate project](https://github.com/gozmanyoni/openp2000-mcu). **With the original
+MCU firmware nothing changes**: no gauges, no warnings and no new settings.
+
+The values are made up, the blue area stands in for the phone's picture, and
+boost is an estimate.
+
+| Original MCU firmware | With the MCU extension |
+| --- | --- |
+| <img src="images/ui-no-telemetry-carplay.png" width="420" alt="The phone's picture over the whole screen"> | <img src="images/ui-telemetry-carplay.png" width="420" alt="Gauges at the right of the phone picture: engine speed, temperatures, power, torque, fuel, range, estimated boost, battery and throttle"> |
+| <img src="images/ui-no-telemetry-home.png" width="420" alt="Home screen with the landscape and no gauges"> | <img src="images/ui-telemetry-home.png" width="420" alt="Home screen with the gauges at the right in place of the landscape"> |
+| <img src="images/ui-no-telemetry-settings.png" width="420" alt="Car settings ending at Camera shape, without Telemetry rows"> | <img src="images/ui-telemetry-settings.png" width="420" alt="Car settings with Telemetry, Engine, Supercharger, Maximum boost and Car warnings"> |
+
+Warnings of the car, only with the MCU extension:
+
+| A note | A serious warning |
+| --- | --- |
+| <img src="images/ui-telemetry-warning.png" width="420" alt="Banner over the phone picture: Washer fluid low"> | <img src="images/ui-telemetry-warning-red.png" width="420" alt="Red banner: Oil pressure low, stop carefully"> |
+
+| Flat tyre | Choosing the engine |
+| --- | --- |
+| <img src="images/ui-telemetry-flat-tyre.png" width="420" alt="Red banner: Flat tyre, and FLAT TYRE above the gauges"> | <img src="images/ui-telemetry-engine.png" width="420" alt="Engine page with petrol and diesel groups"> |
+
 ### New in 0.9.0
 
 The first entry on Home is "Phone", and changes to "CarPlay" or "Android Auto"

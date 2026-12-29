@@ -141,6 +141,9 @@ static int out_x = CAR_CAMERA_X, out_y = CAR_CAMERA_Y, out_w = CAR_CAMERA_W, out
 static int fit;
 module_param(fit, int, 0444);
 MODULE_PARM_DESC(fit, "the picture in its area: 0 (default) stretched to it, 1 its own shape with black beside it, 2 its own shape, cut at the top and bottom to fill it");
+static int sharpness;
+module_param(sharpness, int, 0444);
+MODULE_PARM_DESC(sharpness, "the decoder's sharpening in percent, 0 to 100: 0 (default) as in its table");
 module_param(out_x, int, 0444);
 module_param(out_y, int, 0444);
 module_param(out_w, int, 0444);
@@ -226,6 +229,7 @@ MODULE_PARM_DESC(out_w, "picture width on the panel (default " __stringify(CAR_C
 
 /* RN6752 */
 #define RN_STATUS		0x00
+#define RN_SHARPNESS		0x05	/* [6:0]; bit 7 is another switch (enh_LFS in the SDK) */
 #define RN_RESET		0x80
 #define RN_CHANNEL		0xd3
 #define RN_ID_HI		0xfe
@@ -291,9 +295,10 @@ struct revcam {
 	int rev_state, rev_last;
 	bool force;
 	struct workqueue_struct *wq;
-	struct work_struct switch_work, init_work, detect_work;
+	struct work_struct switch_work, init_work, detect_work, sharp_work;
 
 	int dec_id, dec_fmt;
+	u8 sharp_table;			/* RN_SHARPNESS as the format's table has it */
 	char report[1536];
 
 	/* mode 2: what the display may do and what was changed (rc->lock) */
@@ -360,6 +365,18 @@ static void dec_write_table(struct revcam *rc, const u8 *t, size_t len)
 		dec_write(rc, t[i], t[i + 1]);
 }
 
+/* The sharpening over the table's. The tables end on register page 0. Called with rc->mlock held. */
+static void dec_sharpen(struct revcam *rc)
+{
+	int pct = READ_ONCE(sharpness);
+	u8 v = rc->sharp_table;
+
+	if (pct > 0)
+		v = (v & 0x80) | DIV_ROUND_CLOSEST(pct * 0x7f, 100);
+	if (dec_write(rc, RN_SHARPNESS, v))
+		dev_warn(rc->dev, "decoder: sharpness not written\n");
+}
+
 static int dec_identify(struct revcam *rc)
 {
 	int hi = dec_read(rc, RN_ID_HI), lo = dec_read(rc, RN_ID_LO);
@@ -411,7 +428,7 @@ static void dec_pre_init(struct revcam *rc)
 static int dec_set_format(struct revcam *rc, int fmt)
 {
 	const u8 *t = NULL;
-	size_t n = 0;
+	size_t n = 0, i;
 
 #define T(x) do { t = x; n = sizeof(x); } while (0)
 	switch (rc->dec_id) {
@@ -440,6 +457,12 @@ static int dec_set_format(struct revcam *rc, int fmt)
 	if (rc->dec_id != DEC_RN6752)
 		dec_pre_init(rc);
 	dec_write_table(rc, t, n);
+	rc->sharp_table = 0;
+	for (i = 0; i + 1 < n; i += 2)
+		if (t[i] == RN_SHARPNESS)
+			rc->sharp_table = t[i + 1];
+	if (sharpness > 0)
+		dec_sharpen(rc);
 	rc->dec_fmt = fmt;
 	dev_info(rc->dev, "decoder set to %s (%zu writes)\n", fmt_name[fmt], n / 2);
 	return 0;
@@ -1131,6 +1154,17 @@ static void init_work(struct work_struct *w)
 	mutex_unlock(&rc->mlock);
 }
 
+/* A new sharpness for a decoder that has its table; one that has not gets it with the table. */
+static void sharp_work(struct work_struct *w)
+{
+	struct revcam *rc = container_of(w, struct revcam, sharp_work);
+
+	mutex_lock(&rc->mlock);
+	if (rc->dec_fmt != FMT_NONE)
+		dec_sharpen(rc);
+	mutex_unlock(&rc->mlock);
+}
+
 /* ---- read-only report ------------------------------------------------------ */
 
 static void report(struct revcam *rc)
@@ -1208,12 +1242,12 @@ static ssize_t status_show(struct device *dev, struct device_attribute *a, char 
 	n += sysfs_emit_at(buf, n, "display layer %d prio %d hide_video2 %d out %dx%d at %d,%d fit %d: lcd %d no-video %d busy %d "
 			   "video2-hidden %d order-swapped %d shown %lu hidden %lu lost (no frame) %lu lost (decoder) %lu "
 			   "video2 re-hidden %lu video2 left hidden %lu\n"
-			   "decoder status %02x (%s) read errors %lu\n",
+			   "decoder status %02x (%s) read errors %lu sharpness %d%%\n",
 			   layer, prio, hide_video2, out_w, out_h, out_x, out_y, fit, rc->lcd_ok, rc->no_video, rc->busy,
 			   rc->v2_hidden, rc->prio_set, rc->n_shows, rc->n_hides, rc->n_lost_timeout,
 			   rc->n_lost_decoder, rc->n_v2_rehide, rc->n_v2_left, rc->dec_status < 0 ? 0 : rc->dec_status,
 			   rc->dec_status < 0 ? "no answer" : rc->dec_status & 0x10 ? "no video" : "video",
-			   rc->n_status_err);
+			   rc->n_status_err, sharpness);
 	return n + sysfs_emit_at(buf, n, "%s", rc->report);
 }
 static DEVICE_ATTR_RO(status);
@@ -1285,6 +1319,29 @@ static ssize_t picture_show(struct device *dev, struct device_attribute *a, char
 }
 static DEVICE_ATTR_RO(picture);
 
+/* The sharpening in percent, as the parameter. Written by Settings > Screen > Camera; counts at once. */
+static ssize_t sharpness_show(struct device *dev, struct device_attribute *a, char *buf)
+{
+	return sysfs_emit(buf, "%d\n", sharpness);
+}
+
+static ssize_t sharpness_store(struct device *dev, struct device_attribute *a, const char *buf,
+			       size_t len)
+{
+	struct revcam *rc = dev_get_drvdata(dev);
+	int v;
+
+	if (mode == 0)
+		return -EPERM;
+	if (kstrtoint(buf, 10, &v) || v < 0 || v > 100)
+		return -EINVAL;
+	WRITE_ONCE(sharpness, v);
+	/* the UI does not wait for the I2C bus */
+	queue_work(rc->wq, &rc->sharp_work);
+	return len;
+}
+static DEVICE_ATTR_RW(sharpness);
+
 static ssize_t force_store(struct device *dev, struct device_attribute *a, const char *buf,
 			   size_t len)
 {
@@ -1307,6 +1364,7 @@ static struct attribute *revcam_attrs[] = {
 	&dev_attr_showing.attr,
 	&dev_attr_view.attr,
 	&dev_attr_picture.attr,
+	&dev_attr_sharpness.attr,
 	NULL
 };
 
@@ -1410,7 +1468,8 @@ static int revcam_probe(struct platform_device *pdev)
 	int i, ret;
 
 	if (mode < 0 || mode > 2 || (layer != 3 && layer != 4) ||
-	    !view_ok(out_w, out_h, out_x, out_y, fit) || frame_timeout_ms < 60)
+	    !view_ok(out_w, out_h, out_x, out_y, fit) || frame_timeout_ms < 60 ||
+	    sharpness < 0 || sharpness > 100)
 		return -EINVAL;
 	rc = devm_kzalloc(dev, sizeof(*rc), GFP_KERNEL);
 	if (!rc)
@@ -1425,6 +1484,7 @@ static int revcam_probe(struct platform_device *pdev)
 	INIT_WORK(&rc->switch_work, switch_work);
 	INIT_WORK(&rc->init_work, init_work);
 	INIT_WORK(&rc->detect_work, detect_work);
+	INIT_WORK(&rc->sharp_work, sharp_work);
 	rc->last_frame = -1;
 	rc->last_field = -1;
 	rc->dec_status = -ENODATA;

@@ -143,6 +143,7 @@ never run on a unit.
 | Telemetry beside CarPlay and car warnings (0.10.0, experiment), only with [an extended MCU](https://github.com/gozmanyoni/openp2000-mcu) | Live gauges confirmed on my car; the warnings with an earlier test build |
 | Telemetry in three pages and wheel buttons of your choice (0.11.0), only with the extended MCU | Confirmed on my car |
 | Screen and camera brightness, contrast and saturation, music in reverse (0.11.0) | In a test image that worked well on the car; not each setting was noted |
+| Setup by vehicle with a notice for a modified MCU, camera sharpness (0.12.0) | A test image worked well on my car |
 | Per-unit Wi-Fi passphrase | Built |
 | U-Boot boot logo, signed over-the-air updates | Offline |
 | Android Auto; touch input (PCM 3.0 profile only) | Built, not confirmed on my car |

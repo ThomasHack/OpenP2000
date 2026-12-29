@@ -248,6 +248,7 @@ mcu_ready_collect() {
 #   REVCAM_CAMERA=ntsc  decoder start format: ntsc, pal, 720p25, 720p30
 #   REVCAM_AHD=1        1 room for 720p cameras (9 MB), 0 PAL and NTSC only (5 MB)
 #   REVCAM_DETECT=1     1 the format the decoder sees wins, 0 REVCAM_CAMERA does (720p: 25 or 30)
+#   REVCAM_SHARPNESS=0  the decoder's sharpening, 0..100 percent; 0 as the original firmware has it
 #   REVCAM_UI=1         the UI opens its camera area while the driver shows a picture
 #                       (--reverse-camera; only with REVCAM=1 and mode 2)
 # Its status line ("revcam loaded (...)", "off ..." or "failed ...") is written when the
@@ -258,6 +259,7 @@ REVCAM_KEPT_CONF=var/lib/openp2000/revcam.conf	# in $ROOT (nand-root.sh NAND_STA
 REVCAM_ROOT_CONF=etc/openp2000/revcam.conf	# in $ROOT
 REVCAM_SHOWING=/sys/devices/platform/p2000-revcam/showing
 REVCAM_VIEW=/sys/devices/platform/p2000-revcam/view
+REVCAM_SHARP=/sys/devices/platform/p2000-revcam/sharpness
 REVCAM_STATUS=/sys/devices/platform/p2000-revcam/status
 REVCAM_RC=/run/p2000-autostart.revcam-rc
 # the parameters the loaded driver got (written at each load; revcam_stick compares)
@@ -267,6 +269,7 @@ REVCAM_STICK_WAIT_S=${REVCAM_STICK_WAIT_S:-600}
 REVCAM=1 REVCAM_MODE=2 REVCAM_LAYER=3 REVCAM_PRIO=1 REVCAM_HIDE_VIDEO2=1 REVCAM_TIMEOUT_MS=250
 REVCAM_STATUS_MS=200 REVCAM_OUT=$CAR_CAMERA REVCAM_CAMERA=ntsc REVCAM_UI=1
 REVCAM_FIT=stretch REVCAM_PANEL=1	# with REVCAM_OUT the UI's (Settings > Car > Camera size, Camera picture)
+REVCAM_SHARPNESS=0	# the UI's (Settings > Screen > Camera > Sharpness)
 REVCAM_AHD=1 REVCAM_DETECT=1	# with REVCAM and REVCAM_CAMERA the UI's (Settings > Car > Camera format, in the kept copy)
 revcam_src=defaults revcam_pid=
 revcam_insmod() { insmod "$@"; }
@@ -312,6 +315,7 @@ revcam_conf() {
 		REVCAM_TIMEOUT_MS) num_in "$val" 60 5000 || good=0 ;;
 		REVCAM_STATUS_MS) [ "$val" = 0 ] || num_in "$val" 20 5000 || good=0 ;;
 		REVCAM_OUT) out_ok "$val" || good=0 ;;
+		REVCAM_SHARPNESS) num_in "$val" 0 100 || good=0 ;;
 		REVCAM_FIT) case $val in stretch | shape | crop) ;; *) good=0 ;; esac ;;
 		REVCAM_CAMERA) case $val in ntsc | pal | 720p25 | 720p30) ;; *) good=0 ;; esac ;;
 		*) say "revcam.conf line $n: unknown key $key, ignored"; continue ;;
@@ -339,12 +343,13 @@ revcam_fit() { case $REVCAM_FIT in shape) echo 1 ;; crop) echo 2 ;; *) echo 0 ;;
 revcam_view() {
 	oldifs=$IFS; IFS=,; set -- $REVCAM_OUT; IFS=$oldifs
 	{ echo "$1 $2 $3 $4 $(revcam_fit)" > "$REVCAM_VIEW"; } 2> /dev/null || true
+	{ echo "$REVCAM_SHARPNESS" > "$REVCAM_SHARP"; } 2> /dev/null || true
 }
 revcam_args() {
 	oldifs=$IFS; IFS=,; set -- $REVCAM_OUT; IFS=$oldifs
 	echo "mode=$REVCAM_MODE layer=$REVCAM_LAYER prio=$REVCAM_PRIO hide_video2=$REVCAM_HIDE_VIDEO2" \
 		"frame_timeout_ms=$REVCAM_TIMEOUT_MS status_ms=$REVCAM_STATUS_MS out_w=$1 out_h=$2 out_x=$3 out_y=$4 fit=$(revcam_fit)" \
-		"cam_mode=$REVCAM_CAMERA ahd=$REVCAM_AHD detect=$REVCAM_DETECT"
+		"cam_mode=$REVCAM_CAMERA ahd=$REVCAM_AHD detect=$REVCAM_DETECT sharpness=$REVCAM_SHARPNESS"
 }
 # the UI's camera area follows the driver only when the driver may show a picture
 revcam_ui() { [ "$REVCAM" = 1 ] && [ "$REVCAM_MODE" = 2 ] && [ "$REVCAM_UI" = 1 ]; }

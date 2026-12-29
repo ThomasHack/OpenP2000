@@ -92,6 +92,7 @@ keeps the default, an unknown key is ignored (both logged). Defaults and checks:
 | `REVCAM_CAMERA` | ntsc | decoder start format: ntsc, pal, 720p25, 720p30 |
 | `REVCAM_AHD` | 1 | 1 room for 720p cameras (9 MB), 0 PAL and NTSC only (5 MB) |
 | `REVCAM_DETECT` | 1 | 1 the format the decoder sees wins, 0 `REVCAM_CAMERA` does (720p: 25 or 30 pictures/s still told apart). `REVCAM`, `_CAMERA`, `_AHD` and `_DETECT` are what Settings > Car > Camera format writes into the kept `revcam.conf` |
+| `REVCAM_SHARPNESS` | 0 | the decoder's sharpening in percent, 0..100; 0 leaves what the decoder's table says |
 | `REVCAM_UI` | 1 | the UI opens its camera area while `showing` = 1 |
 
 Since 2026-12-25 `REVCAM_OUT`, `_PANEL`, `_PRIO` and `_FIT` are what Settings > Car > Camera size and
@@ -257,3 +258,14 @@ values, the camera (VIDEO1) over the UI with the first swap. These values put th
 - `ark-revcam.c` builds with W=1 and `-Werror` against the spike tree.
 - **On the car, 2026-12-29 [owner's report, no log read]:** test image overlay1; the guide lines and sensors stay on the
   picture.
+
+## 9. Sharpness (2026-12-29)
+
+**In a test image that worked well on the car (2026-12-29, the owner's report).** The decoder's register 0x05 is its sharpness (SDK `drivers/soc/arkmicro/itu656/rn6752.[ch]`:
+`RN6752_SHARPNESS_ADDR`, seven bits, bit 7 is its `enh_LFS` switch) [V code]. Stock's tables for the RN6752 write 0 there,
+those for the RN6752M's and V1's analogue formats 3 [V]. The driver takes a percentage (`sharpness`, parameter and sysfs
+file): 0 leaves the table's value, 1 to 100 give 1 to 127, bit 7 kept. It is written again after every table (a format
+change), and from the driver's work queue when the setting changes, so the UI never waits for I2C.
+The UI's row is Settings > Screen > Camera > Sharpness (fork patch 0557), kept as `REVCAM_SHARPNESS`.
+
+What each step looks like, and from where noise gets worse, was not noted [U].

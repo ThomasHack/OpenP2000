@@ -15,6 +15,23 @@ To release, add bullets under "Unreleased" and run
 
 Nothing yet.
 
+## 0.12.0 (2026-12-29)
+
+A test image with these changes worked well *on the car* (BMW M3 with CIC, 29 December 2026, by my own report).
+
+- First-start setup follows the vehicle. With a modified MCU it shows a notice to accept, and on the BMW it then asks for the engine and a supercharger. Nothing is asked of such an MCU before that. Another build of the MCU has to be accepted again; the engine stays as chosen (this part *offline*). A unit that is already set up shows only these steps, once. With the original MCU firmware nothing changes. *On the car.* If you have the gauges now, they stay off after the update until you accept.
+- Settings > Screen > Camera > Sharpness: how much the reverse camera's picture is sharpened by the camera decoder. 0 %, the default, is as before. It is meant to make edges crisper, at the price of more visible noise; it adds no detail. *On the car.*
+
+Known issues:
+
+- An install can write the kernel but not the system: CarPlay then does not connect and the screen can freeze. Seen once, cause not known; installing again with the same stick fixed it. If the stick still has a file named `update` after the unit has started, the install is not complete.
+- With an old `p2000-revcam.conf` on a stick that is plugged in at the start, that file replaces the camera choices made on the screen. Take the stick out.
+- USB drives formatted as NTFS do not work.
+- One user reports a very low volume on 0.8.0, cause not known. Settings > Audio > Overall volume may help: move it down a step, then up to 30.
+- After pairing again, CarPlay can show the connecting spinner with no picture until Bluetooth or Wi-Fi is switched off and on at the phone. Cause not known yet.
+- Music starts a few seconds after the picture, by design.
+- The connecting spinner is not perfectly steady.
+
 ## 0.11.0 (2026-12-29)
 
 A test image with these changes worked well *on the car* (BMW M3 with CIC, 29 December 2026, by my own report). Not every setting below was noted there.

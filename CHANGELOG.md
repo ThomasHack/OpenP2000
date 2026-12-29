@@ -15,6 +15,10 @@ To release, add bullets under "Unreleased" and run
 
 Nothing yet.
 
+## 0.12.1 (2026-12-29)
+
+- Warnings of the car, only with the modified MCU, show on every page. Before, they showed over the phone's picture only, and going to Home or Settings took them down. While reversing there are none; they come up afterwards. *Offline.*
+
 ## 0.12.0 (2026-12-29)
 
 A test image with these changes worked well *on the car* (BMW M3 with CIC, 29 December 2026, by my own report).

@@ -3,7 +3,7 @@
   "date": "2026-11-15",
   "status": "installed on the unit by live SSH update and run with both trials and both traces (2026-11-15); found the cause of the early-service failures; superseded by revision 7",
   "why_the_early_service_failed_so_far": {
-    "found": "blueware's AT console (stdin_process, 0x19c88) loops on fgets(stdin) forever and does not stop at end of input. The r5 early instance had stdin=/dev/null, so that loop spun instead of blocking (the vendor instance inherits the UI's console). blueware's own log goes only to stdout (LOGCAT_TYPE=2), which both launches sent to /dev/null, so the r5 car boot left no record of why the early instance exited.",
+    "found": "blueware's AT console loops on fgets(stdin) forever and does not stop at end of input. The r5 early instance had stdin=/dev/null, so that loop spun instead of blocking (the vendor instance inherits the UI's console). blueware's own log goes only to stdout (LOGCAT_TYPE=2), which both launches sent to /dev/null, so the r5 car boot left no record of why the early instance exited.",
     "not_found": "Nothing in the vendor UI or scripts kills blueware. Why the early instance exited, and why the following vendor start needed four AT+BTEN=1 attempts, is still unknown.",
     "correction": "Wrong in part: the vendor instance also has stdin on /dev/null (checked on the unit), and its console does not run with CONSOLE_ENABLE=0, so the stdin change made no difference."
   },

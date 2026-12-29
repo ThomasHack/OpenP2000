@@ -185,7 +185,7 @@
     "batch_bytes": 640,
     "batch_ms": 20,
     "dsp_frames_per_phone_callback": 2,
-    "evidence": "AudioStreamPrepare RVA0x22f60..0x22fa8, capture accumulation0x21c70..0x21d1c, speex_rec0x21d6c, callback0x21da4",
+    "evidence": "static analysis of the original capture path; code addresses removed 2026-12-29",
     "note": "Individual10ms block maxima are not a native capture-batch deadline measurement."
   },
   "physical_trials": {

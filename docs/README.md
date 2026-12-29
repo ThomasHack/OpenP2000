@@ -35,23 +35,18 @@ Each note says at its top whether it was run on the unit or offline only.
 ## Research on the original system
 
 [docs/vendor-system/](vendor-system/README.md) describes the unit's original
-firmware as it was examined: the platform, the MCU protocol, settings,
-screens, applications, vehicle configuration and the update format. It is
-kept for reference. It does not describe OpenP2000, which contains no vendor
+firmware as far as OpenP2000 needs it: the platform, the MCU protocol, the
+car settings and the update format. It does not describe OpenP2000, which contains no vendor
 software. The MCU protocol still applies, because OpenP2000 talks to the same
 MCU firmware.
 
 | Document | Scope |
 | --- | --- |
 | [System](vendor-system/SYSTEM.md) | Platform, start-up, persistence and application boundaries. |
-| [MCU](vendor-system/MCU.md) | Serial protocol between SoC and MCU, package decoding, CAN and MOST findings. |
+| [MCU](vendor-system/MCU.md) | Serial protocol between SoC and MCU, key codes, reverse gear, CAN messages and MOST. |
 | [Firmware and update format](vendor-system/FIRMWARE.md) | Flash layout, UBI geometry and what the vendor updater does. |
-| [Settings](vendor-system/SETTINGS.md) | Settings, factory and admin controls, keys and side effects. |
-| [Screen map](vendor-system/SCREENS.md) | Entry routes, navigation and control surfaces. |
-| [Applications](vendor-system/APPLICATIONS.md) | Media, Bluetooth, projection and camera applications. |
-| [Vehicle and MCU screens](vendor-system/VEHICLE.md) | Vehicle choices and MCU-backed rows. |
-| [Core and recorder](vendor-system/CORE_RECORDER.md) | Core dialogs and the recorder screens. |
-| [Launcher contract](vendor-system/LAUNCHER_CONTRACT.md) | Events, models and plugin interfaces of the original launcher. |
+| [Settings](vendor-system/SETTINGS.md) | Original settings that explain the hardware or the MCU messages. |
+| [Car settings](vendor-system/VEHICLE.md) | The car settings sent to the MCU. |
 | [Start-up notes](vendor-system/STARTUP_NOTES.md) | What paced start-up and the CarPlay connection on the original system. |
 
 ## Evidence records

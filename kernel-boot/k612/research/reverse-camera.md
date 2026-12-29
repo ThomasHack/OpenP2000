@@ -37,26 +37,26 @@ relative to `.local/research/linux-arkmicro/linux/`.
 
 | Step | Stock behaviour | Evidence |
 | --- | --- | --- |
-| MCU | Decides reverse from CAN or a wire (setting 0x8A); powers the camera (PC10) at once, switches its video mux (PB0/PB1), sends 13/13 bit1 within 100 ms, 16/16 `01` ~400 ms later | `docs/vendor-system/MCU.md:165-175` [V code] |
-| GPIO 5 | Goes low 446–452 ms after 13/13 bit1, back high with the same lag on release; very likely an MCU output | `docs/vendor-system/MCU.md:224-243`, `kernel-boot/README.md:760-771` [V unit] |
+| MCU | Decides reverse from CAN or a wire (setting 0x8A); powers the camera (PC10) at once, switches its video mux (PB0/PB1), sends 13/13 bit1 within 100 ms, 16/16 `01` ~400 ms later | `docs/vendor-system/MCU.md` [V code] |
+| GPIO 5 | Goes low 446–452 ms after 13/13 bit1, back high with the same lag on release; very likely an MCU output | `docs/vendor-system/MCU.md`, `kernel-boot/README.md:760-771` [V unit] |
 | Kernel carback | `/dev/carback`: GPIO 5 both edges, 30 ms debounce, work item; on low: wait ≤ 500 ms for the app's APP_ENTER_DONE, else hide OSD1 (`ark_disp_set_layer_en(0,0)`), then `dvr_enter_carback()`; on high: `dvr_exit_carback()`, wait for APP_EXIT_DONE, else show OSD1 | Limcet `drivers/soc/arkmicro/ark-carback.c:235-292`; stock `carback_int_work` 0x8030f30c (`board_wdt_carback.txt:1969-2330`) [V] |
 | Boot in reverse | `carback_first_enter()` at the end of the ITU probe starts the camera if GPIO 5 is already low | `ark-carback.c:84-98`, called from `ark1668_itu656.c` probe [V] |
 | App | `libCarReversing` reads `/dev/carback` only, sets app state 4, draws radar/track from MCU 16/10, 16/11, 16/12, 16/16 | `validation/mcu-soc-protocol-20261119/reverse.md` Q2 [V code] |
-| Unit log | `dvr_enter_carback`/`dvr_exit_carback`, `ARKFB_HIDE_WINDOW when carback`; camera detected as 720P25 then `CVBS_NTST` | `docs/vendor-system/MCU.md:223-229` [V unit] |
+| Unit log | `dvr_enter_carback`/`dvr_exit_carback`, `ARKFB_HIDE_WINDOW when carback`; camera detected as 720P25 then `CVBS_NTST` | `docs/vendor-system/MCU.md` [V unit] |
 
 ### 1.2 RN6752 video decoder
 
 | Item | Value | Evidence |
 | --- | --- | --- |
 | Bus | i2c-gpio.1: SDA = GPIO 3, SCL = GPIO 2 (gpio0 lines 3/2), 5 µs, timeout 10 jiffies (100 ms at HZ 100), SCL output only | pdata 0x805f64c8, device `i2c-gpio` id 1 at 0x805f4bd0 [V Image] |
-| Address | 0x2c on bus 1 (`1-002c`, driver `rn6752` bound on the unit) | board info 0x805e1e60 entry 4 [V Image]; `docs/evidence/dsp-probe-20261115.json:24-25`, `docs/vendor-system/SETTINGS.md:253` [V unit] |
+| Address | 0x2c on bus 1 (`1-002c`, driver `rn6752` bound on the unit) | board info 0x805e1e60 entry 4 [V Image]; `docs/evidence/dsp-probe-20261115.json:24-25` [V unit] |
 | Reset | GPIO 0 (gpio0 line 0): pad to GPIO mode (`ark_sys_pad_config_gpio_mode(0)`: sys 0x1E4 [1:0] = 0), low 30 ms, high, 60 ms; then reg 0xD3 = channel (0), 0x1A = 0x83 (no blue screen). Soft reset (0x80 = 0x31, 100 ms, 0x30) only without a reset GPIO | `rn6752_init` 0x8030ee6c, `rn6752_reset` 0x8030edd8, reset field = 0 stored at 0x8030ef74 [V Image] |
 | ID | regs 0xFE:0xFD = 0x0401 RN6752, 0x0501 RN6752M, 0x2601 RN6752V1 | `rn6752_check_id` 0x8030e050 [V Image] |
 | Pre-init (M, V1) | 0xE1=0x80, 0xFA=0x81, six reads of 0xFB (ROM), then 0xEF/0xE7/0xFC/0xFF/0x03 writes chosen by ROM bytes 5/6 | `rn6752m_pre_init` 0x8030dbc0 = Limcet `drivers/media/i2c/rn6752.c:1558-1599` [V] |
 | Format tables | 13 tables (3 chips × CVBS PAL/NTSC, 720P25/30, M 1080P). Stock's bytes differ from Limcet's 4.19 at least for the V1 (NTSC: reg 0x28 = 0x92 in stock, 0xB2 in 4.19; 720P25: 4.19 adds 0xF0 = 0x1F), so the port uses stock's bytes (11 tables; 1080P not needed) | byte comparison of the vendor Image with Limcet `drivers/media/i2c/rn6752.c`; `src/revcam/rn6752-tables.h` [V] |
 | Detection | V1/RN6752: write 0x49=0x81, 0x19=0x0A; status reg 0x00 bit4 must read 0 five times 50 ms apart; format from bits 7..4,0 (0x01/0x81 NTSC, 0x00/0x80 PAL, 0x20/0x21 720P25/30, 0x40/0x41 1080P). M: reg 0x00 stable 20 times 15 ms apart | `rn6752v1_input_signal_check` 0x8030deec, Limcet `rn6752.c:1601-1762` [V] |
 | Start sequence | Boot: reset, ID, 720P default table. On reverse: detection; if the format differs, load its table and restart the ITU (`rn6752_test_and_dvr_restart`). Hence the unit's log "720P25 then CVBS_NTST" | strings `----------------->CARBACK_CAMERA_MODE_*`, `rn6752 dvr_restart mode:%d` in `kernel-boot/build/vendor/strings.txt` [V]; order [I] |
-| Static mode | `carback_camera_mode` (U-Boot env, factory menu: Auto, CVBS-PAL, CVBS-NTSC, AHD 720P 25/30) skips detection | `docs/vendor-system/SETTINGS.md:253`; stock reads it from `itu656info_param`+0x48 at 0x8030f06c [V] |
+| Static mode | `carback_camera_mode` (U-Boot env, factory menu: Auto, CVBS-PAL, CVBS-NTSC, AHD 720P 25/30) skips detection | `docs/vendor-system/SETTINGS.md`; stock reads it from `itu656info_param`+0x48 at 0x8030f06c [V] |
 | Output | BT.656 8-bit, embedded syncs (`INPUT_SEL` = 1); NTSC: 720 samples × 240 lines per field, interlaced. Limcet marks the V1's PAL table progressive "only for msn" (MSN = this vendor) | `ark1668_itu656.c:372-460`, `rn6752.c:28` [V]; PAL on this unit [U] |
 
 The unit's camera is analogue NTSC through the RN6752 [V unit]; the chip
@@ -156,8 +156,7 @@ LIVI telemetry `reverse` (`livi-core telemetry set reverse=true`, field
 [V]). LIVI's own camera auto-switch (`projection/screens.rs:8-22, 46-53`) needs
 a V4L2 camera and a `cameraId`, so it stays off and does not compete [V]. No
 "car in reverse" message to CarPlay exists in the fork beyond gear/limited UI
-[V search]. Stock's audio duck in reverse (`ReversingVolumeCut`,
-`docs/vendor-system/SETTINGS.md:391`) is a later userspace step.
+[V search]. Stock's audio duck in reverse (`ReversingVolumeCut`) is a later userspace step.
 
 **Guidelines (later).** Inputs: MCU 16/11 steering, 16/16 overlay enable,
 16/10 radar. Two ways: (a) load the `reversingtrack` images (read-only mtd

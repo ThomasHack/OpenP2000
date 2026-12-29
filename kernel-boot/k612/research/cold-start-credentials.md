@@ -36,9 +36,8 @@ consumes it [V init `net_up`, NAND init lines 110-155; `initramfs/p2000-autostar
 | `wlan0.addr` | `ifconfig wlan0` | fixed `192.168.43.1 255.255.255.0`, the address the stock UI sets (`MsnCoreApp` string `ifconfig wlan0 192.168.43.1`) [V strings] | no |
 | `p2000-seed`, `seed` | `/usr/sbin/p2000-seed`, 512 fresh bytes of `/dev/urandom` | **never** (below) | seed: yes, single use |
 
-**Why the access point cannot come from userdata.** `MsnCoreApp::enableHostApd(int,int)`
-(decompiled from the generic vendor binary `usr/bin/MsnCoreApp` of the original firmware's root,
-Ghidra headless, function at 0x35e38) [V]:
+**Why the access point cannot come from userdata.** The stock UI writes the access point's
+configuration at run time (static analysis of the original firmware) [V]:
 
 - loads `/etc/hostapd/hostapd.conf` (an ini of `key=value` lines), sets `ssid` to `carplay_` +
   the lower-cased right-hand part of tag 0x1101e, sets `wpa_passphrase` to a **string constant

@@ -2,6 +2,8 @@
 
 > **Changed 2026-12-08.** This note is kept as written. Paths under `firmware/`, `launcher/`, `audio/` (other than `audio/aec3-spa`), `scripts/`, `ssh/persistent`, `docs/` files that are no longer there, and `main:` paths name the earlier work on the vendor's firmware. That work and all vendor binaries were removed from the repository on that day. OpenP2000 contains no vendor software; where a command needs the vendor update package, the user supplies a copy (`P2000_STOCK_ZIP`). "Stock" means the original firmware, measured here as the baseline.
 
+> **Shortened 2026-12-29.** Internal details of the original software (function names, addresses, memory and EEPROM layout) were removed. The commands, limits and design are unchanged.
+
 Offline only: no unit access, nothing sent to the MCU, nothing committed.
 This is how the hardware EQ worked on `main` under the stock firmware, and a
 design to bring it to OpenP2000 on 6.12 through the existing MCU transmit gate.
@@ -20,28 +22,13 @@ have no common Git ancestor (main was rewritten for publishing), so code from
 
 ### 1.1 Summary
 
-```
-stock unit without OpenP2000 (main, releases 2026-11-16 r2..r10):
-
-phone page ─HTTP─▶ p2000-dspd ─unix socket─▶ dsp_bridge (in libLauncher-Box.so)
-                                                 │ SettingWindow::sendSoundData(0x11, cmd, data, len)
-vendor Sound page (SetSoundPanel) ───────────────┤
-                                                 ▼  MsnEvent(8,0x193,0xc73d) app-protocol frame
-                                     libMsnSound.so  Sound_MCU::onRecvAppProtocol
-                                                 │  group 0x11 and cmd > 0x4F only:
-                                                 │  wraps the frame as "P$" (0x50/0x24) raw pass-through
-                                                 ▼  MsnEvent(8,0x191,0xc73d)
-                                     libMcuCenter  McuCenterPlugin::customEvent → ProtocolUtils::writeDatas
-                                                 ▼  /dev/ttyS2, 115200 8N1
-                 BMW CIC MCU v3.8: FUN_0800618c stores bytes, sets a per-band dirty bit
-                                                 ▼  main loop FUN_08007db0, one band per pass
-                     EEPROM record (I2C 0xA0)  +  RBJ peaking biquad → ADAU1701 safeload (I2C 0x6E)
-```
+The stock Sound page sends the equalizer settings to the MCU over `/dev/ttyS2`
+(115200 8N1). The MCU keeps them, computes the filters and programs the
+ADAU1701 DSP, one band at a time [C].
 
 - **Who computes coefficients: the MCU.** Linux sends only indexes (gain,
-  frequency in Hz, Q index). The MCU computes an RBJ peaking biquad in double
-  precision at 48 kHz, converts to 5.23 fixed point and writes the five words
-  to the ADAU1701 with one safeload batch per band. **The SoC never writes
+  frequency in Hz, Q index). The MCU computes an RBJ peaking biquad
+  at 48 kHz and writes it to the ADAU1701. **The SoC never writes
   SigmaDSP parameter RAM**: the ADAU1701 is on the MCU's bit-banged I2C, not
   on any SoC bus (no ADAU1701 at 0x34–0x37 on any SoC adapter, nothing
   registered) [C][H read-only probe] (`main:docs/evidence/vendor-eq-path.json`,
@@ -62,11 +49,11 @@ Frame format (same as every SoC→MCU frame; `kernel-boot/k612/tools/p2000-mcu-r
 `FA seq grp cmd len payload… XOR AF`, seq always `00` from the stock SoC,
 XOR over every byte from `FA` to the last payload byte.
 
-| Cmd | Payload (len) | Values | MCU RAM (`0x200028e4+`) | Source |
-| --- | --- | --- | --- | --- |
-| **11/51** gains | 16 bytes (`0x10`) | gain index 0..36 per band, 18 = flat, dB = (i−18)/1.5 (±12 dB, ⅔ dB steps); MCU clamps to 36 at coefficient time | `+0x28+band` | [C] FUN_0800618c (`validation/mcu-soc-protocol-20261119/mcu/ghidra-decomp-resolved.c:2108-2117`) |
-| **11/70** frequencies | 32 bytes (`0x20`), 16 × big-endian u16 Hz | MCU does not clamp; vendor UI and `main` keep 31..18000 | hi `+0x18+band`, lo `+0x08+band` | [C] same, `:2119-2136`; **length must be 0x20 or the frame is ignored** |
-| **11/71** Q indexes | 32 bytes (`0x20`), 16 × big-endian u16 | 1..295; Q = D/(i+C): 142.947/(i+4.946) i≤80, 131.247/(i−2.033) i≤160, 114.02/(i−23.067) i≤240, 97.048/(i−54.356) above; 1→24.0, 81→1.66, 95→1.41, 295→0.40; 0 treated as 1 | hi `+0x48+band`, lo `+0x38+band` | [C] `:2137-2151`; FUN_08008204 [E] |
+| Cmd | Payload (len) | Values |
+| --- | --- | --- |
+| **11/51** gains | 16 bytes (`0x10`) | gain index 0..36 per band, 18 = flat, dB = (i−18)/1.5 (±12 dB, ⅔ dB steps); higher values count as 36 [C] |
+| **11/70** frequencies | 32 bytes (`0x20`), 16 × big-endian u16 Hz | not limited by the MCU; vendor UI and `main` keep 31..18000; **the length must be 0x20 or the frame is ignored** [C] |
+| **11/71** Q indexes | 32 bytes (`0x20`), 16 × big-endian u16 | 1..295; Q = D/(i+C): 142.947/(i+4.946) i≤80, 131.247/(i−2.033) i≤160, 114.02/(i−23.067) i≤240, 97.048/(i−54.356) above; 1→24.0, 81→1.66, 95→1.41, 295→0.40; 0 treated as 1 [C][E] |
 
 Example wire bytes (computed with the `frame()` rule; not captured):
 
@@ -78,58 +65,37 @@ Example wire bytes (computed with the `frame()` rule; not captured):
 11/71 all 81    fa 00 11 71 20 00 51 … 00 51 ba af                                           (39 bytes)
 ```
 
-Important MCU behaviour, all [C] from the same function:
+Important MCU behaviour [C]:
 
-- **Only changed bytes set a dirty bit**, per band. Sending values equal to
-  the MCU's RAM does nothing: no EEPROM write, no DSP write. So a boot resend
-  of unchanged values is free, and a "nudge" to re-write the DSP needs a real
-  change.
-- **11/51 has no length check**: it loops over the frame's own length byte,
-  writing `+0x28+i` and dirty bit `1<<i`. A length above 16 overwrites the Q
-  bytes and beyond (RAM corruption up to 255 bytes). **A sender must send
-  exactly 16.** 11/70 and 11/71 are ignored unless the length is exactly 0x20.
-- The receiver (FUN_080064a6) is length-aware: a frame ends on `AF` only
-  once `len+7` bytes have arrived, so `AF`/`FA` bytes inside a payload (e.g.
-  175 Hz = `00 af`) are safe [C] (`ghidra-decomp-resolved.c:2160-2195`).
-  Bad checksums are dropped silently; **nothing is acknowledged**: there is
-  no reply to 11/51, 11/70 or 11/71 [C]. (The `docs/vendor-system/MCU.md:138` row "11/50,
-  11/51, 11/58, 11/70, 11/71 → 11/10 reply, display text and label buffers"
-  is a coarse summary; the parser above shows no reply for 51/70/71.)
-- Group 0x11 is processed whatever the ready flag `0x20000010` is [C]; only
-  11/58 touches that flag (1.5).
-- The scheduler (FUN_08007db0, `:3585-3650`) services one dirty band per
-  main-loop pass, and only while `*(0x20000008+1) != 0 && *0x2000294a == 0`
-  [C; meaning of those flags U]. Per band: FUN_08009078 → FUN_08008f7a writes
-  a 6-byte EEPROM record (freq lo, freq hi, gain, 0, Q lo, Q hi) at EEPROM
-  offset 8×(band+1) through FUN_08007552, then FUN_08008804 recomputes the
-  biquad (FUN_080086aa/FUN_08007f54) and writes b0, b1, b2, −a1, −a2 to
-  ADAU1701 parameter addresses band×5..band×5+4 as one safeload (core control
-  0x081C, I2C 0x6E/7-bit 0x37) [C][E] (`main:docs/evidence/vendor-eq-path.json`).
-  Between the 11/51, 11/70 and 11/71 frames a band can briefly use the new
-  gain with the old frequency (tens of ms) [I].
+- **Only changed values have an effect**, per band. Sending the values the MCU
+  already has does nothing, so a boot resend is free, and a "nudge" to
+  re-write the DSP needs a real change.
+- **11/51 has no length check** in the MCU: a longer payload would overwrite
+  other settings. **A sender must send exactly 16 bytes.** 11/70 and 11/71 are
+  ignored unless the length is exactly 0x20.
+- The receiver uses the length byte, so `AF`/`FA` bytes inside a payload
+  (e.g. 175 Hz = `00 af`) are safe. Bad checksums are dropped silently, and
+  **nothing is acknowledged**: there is no reply to 11/51, 11/70 or 11/71.
+- These commands work whatever the ready flag is.
+- The MCU works through changed bands one by one, and holds them back in some
+  states whose meaning is not known [U]. Between the 11/51, 11/70 and 11/71
+  frames a band can briefly use the new gain with the old frequency (tens of
+  ms) [I].
 
 ### 1.3 Persistence
 
 Three layers on stock:
 
-1. **MCU EEPROM (I2C 0xA0)** [C]. Byte 0 is a format marker `0xA5`. At MCU
-   init FUN_080092aa (`ghidra-decomp-resolved.c:~4620-4650`) reads it: if
-   `0xA5`, it restores the master level (EEPROM 2, FUN_080090fa), the 16 band
-   records (EEPROM 8/0x30/0x58, FUN_08009150) and 8 bytes at 0x88; otherwise it
-   writes factory defaults (FUN_08008ed2: all gains 18, Q index 95, frequencies
-   31, 63, 80, 160, 375, 600, 800, 1000, 1250, 1600, 2200, 3150, 4400, 6300,
-   8000, **16000** from the RW-data table at 0x200024de, master 0x3C) and the
-   marker. So **every applied change is persistent in the MCU by itself.**
-   This closes the earlier "EEPROM restore not traced" item at code level.
-   Whether the MCU also pushes the restored values into the DSP at its own
-   init (rather than waiting for Linux) was not traced [U].
-2. **Vendor settings (Linux)**: `SetSoundPanel::onSyncTimeEvent` saves
-   `EQMode`, `EQValues`, `UserEQ` (mode 7), `EQFreqList`, `EQQValueList` via
-   `SettingWindow::setSettingValue`; `SettingWindow::initSoundParams` resends
-   11/58, 11/53, 11/51, 11/55, 13/53, 11/50, 11/70, 11/71 at every start
-   [C] (`main:docs/vendor-system/SETTINGS.md:306-317`). Modes 0–6 are presets
-   (Original, Classical, Jazz, Pop, Vocal, Rock, Scene) from `EQPreset%1`;
-   their gain tables were **not** recovered [U].
+1. **The MCU's own EEPROM** [C]. The MCU stores the 16 bands and the master
+   level and restores them when it starts. So **every applied change is
+   persistent in the MCU by itself.** Its factory state is flat (all gains 18),
+   Q index 95, frequencies 31, 63, 80, 160, 375, 600, 800, 1000, 1250, 1600,
+   2200, 3150, 4400, 6300, 8000, **16000**. Whether the MCU also loads the
+   restored values into the DSP at its own start, without waiting for Linux,
+   is not known [U].
+2. **Vendor settings (Linux)**: the stock system saves its EQ and resends it at
+   every start [C]. Its presets (Original, Classical, Jazz, Pop, Vocal, Rock,
+   Scene) were **not** recovered [U].
 3. **`main`'s bridge**: `STORE` writes the applied EQ as the vendor User EQ
    (`EQMode` 7 + the four lists) so the vendor resends it at boot and its own
    Sound page shows it (`main:launcher/src/dsp_bridge.cpp:271-290`);
@@ -152,29 +118,18 @@ bridge), `3e13bb4`/`399bcdd` (r2 on the unit), `8d3a774` (r3, kept EQ).
 
 | Item | Finding | Label |
 | --- | --- | --- |
-| 11/53 sound field, 11/55 subwoofer | forwarded by `Sound_MCU`, but no handler in the MCU's group-0x11 parser | [C] |
-| 13/53 | not forwarded at all (`MsnDecoder::onRecvAppProtocol` is empty for group 0x11/0x13; `Sound_MCU` forwards group 0x11 only) | [C] (`validation/…/linux-side.md:94-95`, `libMsnSound.so` 0xce80) |
-| **11/58** | MCU stores `value+0x1E` at `+0x58` = **DSP master level**: FUN_08008e18 writes a 2-word safeload at DSP parameter 0x50 (curve FUN_08008d82(0x42, v), 0 = mute), saved to EEPROM 2; factory 0x3C. **Side effect:** inside a strap-change window it sets the ready flag (`docs/vendor-system/MCU.md:141`). The value stock sends was not recovered | [C], value [U] |
-| 11/50 | calls FUN_08005a8a(0x10) (likely a reply/report) | [C], meaning [U] |
-| DSP mute | FUN_08008e5c toggles a mux at DSP 0x70 from `+0x59` (set from MCU state, not from a SoC command) | [C] |
-| Fixed filter block | FUN_08008b58 writes three 5-word biquads at DSP 0x61/0x66/0x6B (frequency 20000 Hz, 6000 Hz or (n&0x7F)×100 Hz from `+0x5E/+0x60`) — probably a fixed low-pass/crossover; no SoC command sets `+0x5E` in the analysed parser | [C], setter [U] |
+| 11/53 sound field, 11/55 subwoofer | the stock system can send them, but the MCU has no handler | [C] |
+| 13/53 | not sent on this unit | [C] |
+| **11/58** | sets the **DSP master level** (0 = mute); kept in EEPROM. **Side effect:** in one special case it also sets the ready flag. The value stock sends was not recovered | [C], value [U] |
+| 11/50 | meaning unknown | [U] |
+| DSP mute, fixed filters | the MCU has a mute and a fixed filter block of its own; no SoC command reaches them | [C] |
 | Loudness, delays | none in the MCU's SoC interface | [C] |
 | BD37033 faders/loudness | the SoC's BD37033 path never answered on this unit and stock never drives it with `SoundType=5` | [H read-only][C] (`research/audio-port.md:26,74-82`) |
 | Balance | only possible on the SoC side: the 6.12 `sddac-hifi` codec has Left/Right Playback Volume 0..127, or PipeWire channel volumes; output is stereo | [C] (`research/audio-port.md:37`) |
 | Fader | impossible: one stereo DAC feeds the DSP | [C] |
 
-New in this study (code, not on the unit): the stock route was resolved.
-Before, `vendor-eq-path.json` said "dispatches it to the MCU adapter" while
-`linux-side.md:94-95` showed the MCU adapter ignores group 0x11. Disassembly
-of `libMsnSound.so` (`usr/lib` of the original firmware's root)
-shows `Sound_MCU::onRecvAppProtocol` (0xce80): frame length > 6, byte 2 ==
-0x11, byte 3 > 0x4F → `makeProtocolPackage(0, 0x50, 0x24, frame, len)` sent as
-`MsnEvent(8, 0x191, 0xc73d)`, which `McuCenterPlugin::customEvent`
-(`validation/…/linux/out/mcucenter_all.c:2938-2960`) writes verbatim to ttyS2.
-So the wire bytes are exactly `makeProtocolPackage(0, 0x11, cmd, data, len)`.
-Whether `SoundType=5` instantiates `Sound_MCU` or `Sound_MCU_OnlyEQ` (which
-filters 0x50/0x51/0x53 differently) was not resolved [I: `Sound_MCU`, the
-name `main` already uses].
+The wire bytes are the plain group-0x11 frames of section 1.2 [C]; they were
+not captured on the wire.
 
 ---
 
@@ -493,18 +448,17 @@ Rollback at any step: `openp2000-dsp reset --apply` (flat), delete
    vendor and MCU code only; step 3 is the first time a non-vendor sender
    emits them. A logic-analyser capture of uart2 TX under stock would settle
    it but needs stock firmware running.
-2. **Which `Sound_*` class `SoundType=5` creates** (`Sound_MCU` assumed;
-   `Sound_MCU_OnlyEQ` also forwards gains but differently).
+2. **Whether the stock system changes the gains on the way** for `SoundType=5`
+   (assumed not).
 3. **What EQ is in the MCU EEPROM now** — the last stock User EQ (r3 kept the
    page's EQ as the vendor User EQ). There is no MCU read-back command; only
    the user's memory or a listening test tells.
 4. **Does the MCU load the EEPROM EQ into the DSP at its own init?** The
    restore into RAM is in code; the DSP write at init was not found (step 5).
-5. **Scheduler gating** `*(0x20000008+1)` and `*0x2000294a`: when does the
-   MCU defer DSP/EEPROM writes (ACC states, amplifier off)? A send while
-   gated would apply later, not be lost [I].
-6. **11/58 master level**: value stock sends, curve FUN_08008d82, strap-window
-   ready side effect. Excluded until understood; it is the only further DSP
+5. **When does the MCU hold back DSP/EEPROM writes** (ACC states, amplifier
+   off)? A send in that time would apply later, not be lost [I].
+6. **11/58 master level**: value stock sends, its curve, and the ready side
+   effect. Excluded until understood; it is the only further DSP
    control reachable from the SoC.
 7. **Vendor presets** (`EQPreset%1`, modes 0–6) not recovered from
    `libSetting.so`; OpenP2000 presets are new.

@@ -29,8 +29,8 @@ application, D-Bus and environment initialization. `/etc/profile` must not be
 replayed for each remote shell, or it launches another UI.
 
 Native writable settings and calibration live beneath `/data`; packaged defaults
-and resources are under `/msnprofile` and related system paths. Their exact
-controls and side effects are described in [Settings](SETTINGS.md).
+and resources are under `/msnprofile` and related system paths. The ones
+that matter for OpenP2000 are in [Settings](SETTINGS.md).
 Do not treat a configured default as a hardware observation.
 
 Networking is managed by the native software, which brings up the Wi-Fi access
@@ -46,9 +46,8 @@ The image configures CarPlay at 30 FPS and software echo cancellation. CarLife a
 must not be treated as the same protocol simply because they share an Android
 phone selector in some product configurations.
 
-WLAN/Bluetooth/USB and touch/MCU drivers are present. Refer to the [application](APPLICATIONS.md)
-and [vehicle](VEHICLE.md) references for native
-controls, conditions and known uncertainty.
+WLAN/Bluetooth/USB and touch/MCU drivers are present. The car settings are in
+[VEHICLE.md](VEHICLE.md).
 
 ## CarPlay microphone processing
 

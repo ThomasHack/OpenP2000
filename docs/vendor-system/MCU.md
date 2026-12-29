@@ -1,108 +1,96 @@
 # MCU, CAN and MOST findings
 
-This describes the unit's original MCU firmware, as examined on one unit. It is
-kept as research for reference. OpenP2000 talks to the same original MCU
-firmware, so the protocol facts here still apply. OpenP2000 itself contains no
-vendor software.
+This page holds what OpenP2000 needs to know to work with the unit's vehicle
+MCU: the serial link, the messages on it, the signals around it, and what was
+seen on the unit. OpenP2000 is an independent system and contains no vendor
+software, but it talks to the unit's original MCU firmware.
 
-These findings concern the vehicle-interface MCU and its update package. Nothing
-here shows that a modified MCU package is safe to flash.
+**How this was found.** Partly by watching the unit, partly by static analysis
+of the original software, including its MCU firmware. This is not clean-room
+work. The analysis itself (addresses, internal structure, package handling)
+is not kept here, because OpenP2000 does not need it.
 
-## What is established
-
-| Finding | Evidence and limit |
+| Label | Meaning |
 | --- | --- |
-| Vehicle-interface MCU is identified as GD32F105RBT6 | Board inspection recorded this marking; decoded code independently matches the GD32/STM32F1-compatible peripheral map. This is separate from the ARK Linux SoC. |
-| Linux uses the `ark169` serial adapter | Product configuration and Linux adapter analysis identify `/dev/ttyS2`, 115200 baud, 8N1, `McuType=16`, `CanType=0`, `SoundType=0`, and update name `NSX2000App.bin` for the examined P260 configuration. Other product variants can differ. |
-| The updater sends the packaged MCU file unchanged | `MCUAdapter_BoxP200` in `libMcuCenter.so` reads the file directly and wraps its bytes in YMODEM. There is no Linux-side payload decryption in this path. |
-| The decoded application includes dual-CAN and an external-controller message stack | Driver references, queues and dispatch code are visible. Exact vehicle meanings and all MOST operation fields are not fully mapped. |
-| MOST microphone capture is unproven | Neither an electrical path from the MOST controller into Linux nor the required receive socket configuration has been verified. |
+| **observed** | Seen or measured on the tested unit. |
+| **static** | Read from the original software, not confirmed on a unit unless it says so. |
+| **public** | From a published specification or data sheet. |
+| **inferred** | A conclusion or hypothesis, not verified. |
 
-## Package compatibility
+The static findings are for the BMW CIC version of the MCU firmware (v3.8)
+unless a section names another. Other cars have their own MCU firmware.
 
-The analysis example was the official BMW CIC v3.8 package. Neither the package
-nor a tool or method for decoding it is kept in this repository. Integrity
-checks, the actual flash placement and any changes made by the boot loader
-remain unverified without a physical flash dump.
+## Hardware and port
 
-The examined corpus included eleven BMW CIC releases, v1.5 through v3.8, plus
-other platform packages. Identical decoding behavior across every historical
-and platform package has not been established. A printable header accepted by
-the decoder is a syntax check, not compatibility validation.
+| Finding | Label |
+| --- | --- |
+| The vehicle MCU is marked GD32F105RBT6. It is separate from the ARK SoC that runs Linux. | observed (board inspection) |
+| The SoC reaches it on `/dev/ttyS2` (uart2) at 115200 baud, 8N1. | observed |
+| The examined unit's configuration has `McuType=16` and `CanType=0`. Other product variants can differ. | observed |
+| The MCU has two CAN controllers. | public (GD32F105 data sheet) |
 
-One user-reported test successfully flashed a BMW CIC payload on a
-Mercedes-labeled unit after changing its filename and 16-byte target header.
-This demonstrates acceptance for that particular pair. It does not establish
-vehicle compatibility, equivalent firmware, or universal absence of integrity
-checks. Payload differences remain after the routing header; changing the tag
-does not convert platform-specific application code.
+**Frame format** (observed: 38 frames captured, all checksums valid, see the
+[capture](../evidence/mcu-uart-capture.json)):
 
-## Linux-to-MCU transport
+```
+FA  sequence  group  command  length  payload...  checksum  AF
+```
 
-The updater lives in `libMcuCenter.so` (`sendYModemDatas`, `checkMCUUpdateFile`, `sendUpdateFileInfo`, `sendUpdateFileData`).
+The checksum is the XOR of every byte before it, `FA` included. A frame is
+`length + 7` bytes. This page writes a message as group/command, for example
+13/21.
 
-The metadata frame contains filename and decimal file size in 128 bytes.
-YMODEM frames carry block number/complement and CRC16; data uses 128- or
-1024-byte frames with final zero padding. A capture recovers the packaged
-update, rather than an installed flash image.
+Do not read the live port from a second process to watch the traffic: that
+takes bytes away from the program that needs them.
 
-Do not read the
-live `/dev/ttyS2` from a competing process to sniff traffic: that can consume
-bytes intended for the native adapter. The normal command protocol's complete
-wire framing and checksum are not documented as verified here.
+The original system also updates the MCU firmware over this port. OpenP2000
+does not, and this repository has no tool or instructions for it. MCU firmware
+is specific to a car; nothing here shows that any other package is safe to
+flash.
 
 ## SoC–MCU link (static analysis, 2026-11-19)
 
-Offline analysis of three sides, for running a replacement kernel (Linux 4.19)
-alongside the MCU: the vendor `libMcuCenter.so`/`libMsnCommons.so`, the
-decoded v3.8 MCU application (linked base `0x08004000`), and the stock 3.4
-kernel `Image`. "Code" means read from
-clean code; "inferred" means reasoning or code in the damaged span of the
-decoded image (`0x08004000`..about `0x08004700`, scattered bytes unreadable,
-covering reset/`main` init and ACC power handling).
+Offline analysis of the original Linux side, the stock 3.4 kernel and the MCU
+firmware, for running a replacement kernel alongside the MCU. In this section
+"code" means static, and "inferred" is marked as such. What was later confirmed
+on the unit is in the dated parts below.
 
 **Port.** `/dev/ttyS2` is uart2, PL011-compatible at `0xE8000000` (stock IRQ 44 =
-4.19 `vich` 12), from the stock kernel's own resource table (ttyS0..3 =
-`0xE4200000`, `0xE4E00000`, `0xE8000000`, `0xE8100000`). Limcet's P305 tree
-puts its MCU on uart3; ours is uart2. Userspace opens it
-`O_RDWR|O_NOCTTY|O_NONBLOCK`, `cfmakeraw`, 115200 8N1, no flow control, and
-spaces queued sends 30 ms apart (code). The stock kernel contains MCU-UART
-helpers (`uartx_init_for_mcu` on ttyS2, an animation handshake on ttyS3),
-but nothing calls them, so the kernel itself sends nothing to the MCU (code).
-The encrypted `fa 00 ff ff…` heartbeat every 3 s goes to a separate encryption
-adapter on ttyS1 at 4800 baud, not to the MCU.
+4.19 `vich` 12). Limcet's P305 tree puts its MCU on uart3; ours is uart2. The
+original system opens it raw at 115200 8N1, no flow control, and spaces queued
+sends 30 ms apart (code). The stock kernel itself sends nothing to the MCU
+(code). Another serial port, ttyS1 at 4800 baud, serves a separate encryption
+adapter, not the MCU.
 
-**What the stock SoC sends** (`MCUAdapter_MsnDecoder` → `CarA300` → `MCUAdapter`):
+**What the stock SoC sends** (code):
 
 | When | Frames (group/cmd payload) |
 | --- | --- |
-| 50 ms after the port opens (code) | **13/59 `02 00`** (`sendReadyData`; `fa 00 13 59 02 02 00 b0 af`), retried at 300 ms up to 3 times in all; 16/A0 `00`; settings 16/83, 8A, 84, 87, 93, 94 (one byte each); 16/70 (empty) twice; 16/9B `00 00 00 00`; 16/A1 `00`. About 110 bytes. |
+| 50 ms after the port opens (code) | **13/59 `02 00`** (the ready message; `fa 00 13 59 02 02 00 b0 af`), retried at 300 ms up to 3 times in all; 16/A0 `00`; settings 16/83, 8A, 84, 87, 93, 94 (one byte each); 16/70 (empty) twice; 16/9B `00 00 00 00`; 16/A1 `00`. About 110 bytes. |
 | Runtime (code) | Event-driven 16/xx notifications only: 16/98 app mode, 16/72 audio channel, 16/9A phone-link state, 16/99 call state, 16/97 or 16/71 when an app is shown; settings again on user changes or on MCU 16/17. |
 | Never (code) | No heartbeat, no ACK of received frames, nothing at ACC-off. The SoC never sends 13/54. |
 
-**What the MCU accepts** (code, clean span): RX is interrupt-driven into a
-128-byte ring; bad checksums are dropped silently and nothing is
-acknowledged. Notable commands:
+**What the MCU accepts** (code): frames with bad checksums are dropped
+silently and nothing is acknowledged. Notable commands:
 
 | From SoC | MCU effect |
 | --- | --- |
-| **13/59** | **ready = 1**; replies 13/32 (version `bmwCIC_250707` + strap characters); if ready was 0, restarts its announcement sequence |
+| **13/59** | **ready = 1**; replies 13/32 (version text); if ready was 0, restarts its announcement sequence |
 | 16/70 | ready = 1; replies 16/12 `01 04 00 10` |
 | 13/50 | replies 13/13 status |
-| 13/54 | resets the SoC heartbeat counter |
-| 16/83, 84, 87, 8A, 93, 94, A0 | car-setting bytes, saved to backup registers (survive an MCU reset) |
-| 11/50, 11/51, 11/58, 11/70, 11/71 | 11/10 reply, display text and label buffers |
+| 13/54 | counts as a heartbeat |
+| 16/83, 84, 87, 8A, 93, 94, A0 | car-setting bytes, kept over an MCU reset |
+| 11/51, 11/70, 11/71 | equalizer gains, frequencies and Q; no reply. See the [equalizer note](../../kernel-boot/k612/research/dsp-eq/README.md) |
 
-Key events (13/21) and the other event reports are sent only while the RAM
-ready flag `0x20000010` is 1. Only 13/59, 16/70 (or 11/58 during a strap-change
-window) set it, and only MCU initialisation clears it; SoC silence never does.
+Key events (13/21) and the other event reports are sent only while the MCU's
+ready flag is 1. Only 13/59 and 16/70 set it (11/58 can in one special case),
+and only an MCU restart clears it; SoC silence never does.
 A Linux replacement therefore needs to send 13/59 once after the MCU starts.
 After a kboot jump the MCU has not restarted, so the flag is still 1 from the
 stock session.
 
 **Liveness and power** (code unless noted): after about 20 s without 13/54 the
-MCU re-sends 13/13 and re-applies its video-switch outputs, then repeats about
-every 8 s. Because stock never sends 13/54, this is the recurring 13/13 seen in
+MCU re-sends 13/13, then repeats it about every 8 s. Because stock never sends 13/54, this is the recurring 13/13 seen in
 the live capture. There is no other reaction to SoC silence: no RX timeout,
 no SoC reset line, no input from the SoC. The MCU drives PC0 and PC11 low at
 init and raises them about 200 ms later (probably SoC power enables,
@@ -111,28 +99,24 @@ and no CAN 0x130/0x1D2/0x3F9 for about 5 s, inferred) it sends 13/13 with the
 on bit cleared at 0.4 s and drops PC0/PC11 at 5 s, then enters STOP mode; it
 waits for no SoC reply.
 
-**Watchdog.** The stock kernel's `ark_wdt` (`0xE4B00000`) arms only on open,
-ioctl or `/proc/wdt`; no stock rootfs file references it, and it is also the
-stock kernel's restart path, so a replacement kernel needs its own restart
-handler. The reset about 25 s after all stock userspace was killed during the
-kboot trials is therefore **not explained** by either the MCU or the stock
-watchdog code; it remains open.
+**Watchdog.** The stock kernel's `ark_wdt` (`0xE4B00000`) arms only when a
+program opens it, and none does. It is also the stock kernel's restart path,
+so a replacement kernel needs its own restart handler. A reset seen about 25 s
+after all stock userspace was killed in the kboot trials is **not explained**
+by either the MCU or the stock watchdog; it remains open.
 
-**Reverse gear: several indicators.** Static code on all three sides:
+**Reverse gear: several indicators** (static; GPIO 5 and 13/13 were later observed, see below):
 
 | Layer | Source or signal | Evidence |
 | --- | --- | --- |
 | MCU input | Chosen by car setting 0x8A "Reverse condition" (sent as 16/8A): 0 Parking Key = park-key CAN 0x24A/0x3AF; 1 Reverse State = a dedicated reverse wire, PC3 (variant 2/3) or PC5 (variant 0/1), active low; 2 Gear Position = gear CAN 0x1D2 / 0x3F9 (R). The camera is used only if 0x83 "Reverse camera" is not None. | code (CAN ID meanings inferred) |
 | MCU outputs | PC10 high at once (probably camera power, off 10 s after); PB0/PB1 video-mux select; PA1 and PC7 high about 500 ms after a camera view starts. | code; what each pin is wired to is inferred |
 | MCU → SoC UART | **13/13 bit1** = reverse/camera state, sent within 100 ms of a change; 16/16 `{01}` about 500 ms later; while reversing 16/10 radar and 16/11 steering on change. All need ready = 1; a change while not ready is lost. | code |
-| SoC kernel | `/dev/carback`: GPIO 5, active low, both edges, 30 ms debounce; the kernel starts RN6752 capture to the video layer and hides fb0 if the app does not answer within 500 ms. U-Boot has its own early path (`reversingtrack` partition, GPIO 5 handler). | code |
-| SoC app | `libCarReversing` reads `/dev/carback` only (ioctl 0x9a00 ready, 0x80049a03 status, then one-byte reads) and sets app-state 4. MCU 16/10, 16/11, 16/12, 16/16 feed only the guideline/radar overlay. For McuType 16 the app ignores 13/13 bit1. | code |
+| SoC kernel | `/dev/carback`: GPIO 5, active low, both edges, 30 ms debounce; the kernel shows the RN6752 camera picture itself if the app does not answer within 500 ms. U-Boot has its own early path on GPIO 5. | code |
+| SoC app | Uses GPIO 5 (`/dev/carback`) only. 16/10, 16/11, 16/12 and 16/16 feed the guideline and radar overlay; 13/13 bit1 is ignored. | code |
 
-13/13 **bit0 is headlights**, not reverse: the MCU sets it from CAN 0x21A lamp
-status and the app's only consumer of the resulting app-state 8 is
-`switchHeadLightState()` (code; "headlight" from that consumer). The
-`CarSignalsWatch` sysfs GPIO 30/31 watcher (handbrake, headlight) is off on
-P260 (`EnableWatchIOStatus` defaults to ProductType 1; P260 is 2).
+13/13 **bit0 is headlights**, not reverse: the MCU sets it from the lamp
+status, CAN 0x21A (code).
 Confirmed on the unit under 6.12 (2026-11-23): the status frame arrives about
 every 8 s and on a change, bit0 follows the headlight switch, and CarPlay's
 day/night look follows it through the listener's
@@ -146,10 +130,10 @@ changer in CIC switches back to the unit; neither produced a UART frame under
 
 | Item | Finding | Evidence |
 | --- | --- | --- |
-| Output | PC7 selects the screen: 1 = unit, 0 = OEM CIC (init 0). State `0x20000011`, written only by `FUN_0800f3d6`, copied to PC7 about 500 ms later while no camera is active. | code; polarity inferred |
+| Output | MCU pin PC7 selects the screen: 1 = unit, 0 = OEM CIC (0 at start). It follows a request about 500 ms later while no camera is active. | code; polarity inferred |
 | To OEM | On the unit screen, a short press of any controller button except BACK (CAN 0x267); MOST AudioDiskPlayer Stop/Pause. | code; button layout and DeckStatus mapping inferred |
 | To unit | On the OEM screen, CD while MOST and the emulated-CD source are active; MOST DeckStatus Play. | code; mapping inferred |
-| Input gating | While the unit is shown, the MCU hides controller presses and rotation from the CIC (zeroes Data[3] of 0x264/0x267, drops 0x1B8). | code |
+| Input gating | While the unit is shown, the MCU hides controller presses and rotation from the CIC (CAN 0x264, 0x267, 0x1B8). | code |
 | SoC visibility | No SoC command changes it (16/97 no-op, 16/71 unhandled) and no frame reports it; only emulated-source changes send 13/21 keys `0a` (unit) / `0b` (OEM), when ready. | code |
 | Cameras | An active camera overrides PC7 (1, or 0 for an OE camera via 16/83); afterwards the previous choice returns. A short controller press cancels the camera and selects OEM. | code |
 
@@ -210,27 +194,26 @@ next track `09`, previous track `08`, voice `17`, each as a press and a
 release 4 ms apart. The phone button produced no frame. Volume buttons were
 not tested.
 
-**Limits.** No frame of this was sent or captured on hardware for this
-section. The MCU findings come from the v3.8 package, whose
-version string can be constructed to match the unit (`bmwCIC_250707B000`) but
-which is not a dump of the installed flash. Per-unit `carsetting.ini` values were not read.
+**Limits.** No frame was sent for this section. The static findings come from
+an update package, not from a dump of the installed firmware. This unit's
+`carsetting.ini` values were not read.
 
 ## Touch and panel profile (PCM 3.x, static analysis, 2026-12-21)
 
-From the vendor's PCM 3.x MCU package v3.3 and its Porsche/XF system package
-of 2025-11-21. Offline only: neither frame has been captured on a unit.
+Static analysis of the vendor's PCM 3.x packages (MCU v3.3, system of
+2025-11-21). Offline only: neither frame has been captured on a unit.
 
 **Touch, 13/20.** Five bytes: state, X and Y as big-endian 16-bit values. For
 states below 3 the MCU sends coordinates; from 3 (released) on it sends zeros.
 An all-zero frame with state 0 exists as an announcement. Like the keys, touch
-is sent only while the ready flag is 1. The car delivers 8 bits per axis; the
-MCU multiplies by 255 (0..65025) and inverts one axis. X and Y come from
-swapped source bytes on PCM 3.0 and 3.1, so the frame is the same for both. A
-reader has to calibrate. That state 1 is a press and 2 a move is inferred from
+is sent only while the ready flag is 1. The values
+run from 0 to 65025 in steps of 255, because the car delivers 8 bits per axis,
+and one axis is inverted. The frame is the same on PCM 3.0 and 3.1. A reader
+has to calibrate. That state 1 is a press and 2 a move is inferred from
 the key states. `p2000-mculisten` forwards 13/20 as a `touch` signal line,
 which the UI's small-panel layout reads and calibrates.
 
-**Buttons, 13/21, PCM 3.0 PDK.** Found by running the firmware in an emulator.
+**Buttons, 13/21, PCM 3.0 PDK.** Found offline with the MCU firmware in an emulator.
 The numbers are the panel's; which printed button has which is not known. The
 key codes are those of the iDrive controller above, so the default key map
 fits. Press and release are sent together.
@@ -262,58 +245,51 @@ The kernel in this package is byte-identical to the 2022-11-21 one the stick
 tool knows. The device tree (`k612/ark1668-p2000-spike.dts`) has the 400x240
 values; not yet seen on a unit.
 
-## Decoded CAN and MOST implementation
+## CAN messages
 
-The v3.8 decoded image contains CAN driver references at `0x40006400` and
-`0x40006800`, controller initialization at `0x080092be` and `0x08009a12`, and
-a 20-entry software frame queue at `0x0800a1b2`/`0x0800a264`. Dispatchers at
-`0x08002b18` and `0x08002f7a` handle identifiers including `0x0c8`, `0x130`,
-`0x1b8`, `0x1c2`, `0x1d2`, `0x1d6`, `0x1f6`, `0x1f7`, `0x264`, `0x267`,
-`0x273`, `0x4e2` and `0x5e7`. Their vehicle-specific meanings require further
-mapping; identifiers alone do not establish button or signal semantics.
+The MCU handles these CAN identifiers on a BMW with CIC (static). The meanings
+given are the ones used elsewhere on this page; for the rest no meaning is
+established, and an identifier alone does not prove one.
 
-The I2C/message cluster at `0x080087a0..0x08009207` writes variable-length
-messages using address byte `0x40` and reads through `0x41`. These are the
-write/read address bytes, equivalent to seven-bit address `0x20`. Message
-builders, segmented-message parsing at `0x0800c40a`, and the dispatcher at
-`0x0800f4c0` strongly support an external MOST INIC control stack. An
-OS81050-family MOST25 controller is consistent with this behavior; the exact
-fitted controller is not confirmed by a readable marking or schematic.
+| CAN ID | Meaning |
+| --- | --- |
+| `0x130` | ignition/terminal status, one of the signs that the car is awake (inferred) |
+| `0x1B8`, `0x264` | controller rotation (inferred) |
+| `0x267` | controller buttons (inferred) |
+| `0x1D2`, `0x3F9` | gear, including R (inferred) |
+| `0x24A`, `0x3AF` | parking sensor key (inferred) |
+| `0x21A` | lamp status; the headlight bit in 13/13 follows the switch (observed on the serial side) |
+| `0x0C8`, `0x1C2`, `0x1D6`, `0x1F6`, `0x1F7`, `0x273`, `0x4E2`, `0x5E7` | not established |
 
-Value `0x31` in message construction at `0x0800eeb6` is consistent with MOST's
-`AudioDiskPlayer` FBlock and CD-changer-style emulation. Complete field and
-operation semantics have not been recovered. Linux's P200 adapter sends source
-selection through command group `0x80`, command `0x0a`; this supports high-level
-Linux control with MCU-managed MOST messaging. It does not show PCM traversing
-the MCU, or prove the complete SoC/DSP/INIC sample path.
+The SoC does not see raw CAN: only the serial messages above arrive (observed).
 
-Function addresses refer to this decoded v3.8 import, not other releases.
+## MOST
 
-## MOST microphone capture: remaining gates
+The unit appears to the CIC as a CD changer on the MOST ring: choosing the CD
+changer in the CIC switches to the unit (observed). That fits MOST's public
+`AudioDiskPlayer` function block. The MCU handles the MOST messages through an
+external network controller (static). A MOST25 INIC of the OS81050 family would
+fit, but no marking or schematic confirms the part (inferred).
 
-Current code evidence is insufficient to promise a firmware-only microphone
-feature. The MCU emits `0x4002` with `03 00 03 00`, `0x4032` with
-`03 00 00 00 04 00` and `02 01 00 00 04 00`, and `0x4052` with state-derived
-bytes. Their shape resembles port/socket/connection setup, but exact numeric
-API mappings and socket directions remain unverified. They must not be labeled
-as confirmed receive or transmit configuration.
+Linux chooses the source at a high level and does not need to handle MOST
+messages. The audio path from the SoC through the DSP to MOST is not proven.
 
-The original Linux 3.4 kernel independently contains real ARK audio
-capture and device-to-memory DMA support. Its second DAI link uses
-`ark_i2s_dev.1` and the vendor label `ark_cs4334_dev`/`cs4334`, with MMIO base
-`0xe8200000` and FIFO `0xe8200080`. Those driver labels do not identify a
-physical CS4334 chip or prove that the input is connected to the INIC. This
-known capture interface is not evidence of a spare receive input, arbitrary
-MOST frame access or MediaLB support.
+**Microphone over MOST: not established.** Nothing shows that the MOST
+controller's audio output is wired to the SoC, or that the car's microphone
+could be received. The SoC has a second I2S capture interface (`0xE8200000`),
+which the stock kernel labels `cs4334`; that label does not identify a chip or
+prove a connection. Before any work on this:
 
-Before implementing MOST microphone input, establish the exact controller and
-trace its serial-audio output, clocks and frame sync to the SoC or DSP; identify
-the BMW microphone source and required connection; verify matching controller
-API definitions and capture samples. Only then can Linux format conversion,
-latency/AEC work and CarPlay/Android Auto integration be evaluated. No custom MCU
-functionality or MOST microphone capture has been confirmed.
+1. identify the controller and trace its serial audio, clock and frame sync
+   lines to the SoC or DSP;
+2. identify the car's microphone source and the connection it needs, from
+   public MOST documentation or measurements;
+3. capture samples.
 
-For a future physical dump, preserve the original bytes and hash before
-analysis. An SWD readout-protection unlock commonly entails mass erase; it is
-not a way to recover protected firmware. No direct physical MCU flash dump or
-validated recovery procedure is currently recorded.
+Only then can conversion, latency and echo cancellation be looked at.
+
+## Reading the MCU chip
+
+No dump of the MCU's flash and no tested recovery procedure exist for this
+unit. Lifting the readout protection of this chip family erases the flash
+(public), so it is not a way to save the original firmware.

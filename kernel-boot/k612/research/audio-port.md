@@ -64,14 +64,12 @@ softvol "softmaster*" and "MicBoost" [R].
 This settles the "which sound processor, which bus" question differently from
 the task's starting assumption:
 
-- `libMsnSound.so` (stock, sha256 `3827ed3d…`) `SoundAdapter::getInstance`
-  (0x538c, dispatch at 0x5788..0x5844) creates **`Sound_BD37033` only for
-  `SoundType` 3**, `Sound_PT2312` for 2 and 4, **`Sound_MCU` for 5**,
-  `Sound_MCU_OnlyEQ` for 0x80 [R, disassembly of our copy].
+- The stock sound code uses a **BD37033 only for `SoundType` 3**, a PT2312 for
+  2 and 4, and **the MCU for 5** [R, static analysis].
 - The unit's own `/msnprofile/MsnProductInfo.ini` has `SoundType=5`
   (`docs/evidence/dsp-trial-20261116.json`, `dsp-probe-20261115.json`) [L].
   So on this unit the stock userspace **never** opens `/dev/i2c-2` for a
-  BD37033 and never touches GPIO 34; the `Sound_BD37033` code (I2C bus 2,
+  BD37033 and never touches GPIO 34; the BD37033 code (I2C bus 2,
   address 0x80>>1 = 0x40, GPIO 34 driven low) is dormant [R+L].
 - The stock **kernel** registers `drv_bd37033` at `i2c-2:0x41` and its probe
   sends an init sequence there (section 6); nothing answered on stock
@@ -79,7 +77,7 @@ the task's starting assumption:
 - The vendor EQ goes Linux → MCU UART → BMW CIC MCU v3.8, which writes biquads
   to an **ADAU1701** over the MCU's own bit-banged I2C at 0x6E/0x37; a +12 dB
   band was audible in the car (`docs/evidence/vendor-eq-path.json`,
-  `docs/vendor-system/SYSTEM.md`) [L]. The MCU also drives a MOST INIC (`docs/vendor-system/MCU.md`).
+  `docs/vendor-system/SYSTEM.md`) [L]. What is known about MOST is in `docs/vendor-system/MCU.md`.
 - Today's scan of `i2c-0` found only the MFi chip; 0x34–0x37 (ADAU1701) and
   0x40/0x41 silent [L, task brief]. Consistent with the DSP sitting on the MCU's
   bus [I].

@@ -23,20 +23,20 @@ Wire bytes: **`fa 00 13 59 02 02 00 b0 af`** (9 bytes).
 
 | Byte | Value | Meaning | Source | Confidence |
 | --- | --- | --- | --- | --- |
-| 0 | `fa` | start | `docs/vendor-system/MCU.md:123`; `kernel-boot/k419/tools/mculisten.c:21-22` (format), validated on 63 received frames (`kernel-boot/README.md:750`) | [V] |
-| 1 | `00` | sequence | stock builds every SoC→MCU frame with a literal 0 (`validation/mcu-soc-protocol-20261119/linux-side.md:54-55`, `makeProtocolPackage(...,0,0x13,0x59,buf,2)` in `CarA300::sendReadyData` @0x52364, line 63) | [V] that stock sends 00 (static code); [U] whether the MCU checks it at all (only "bad checksums are dropped", `docs/vendor-system/MCU.md:127-128`). 00 is what stock sends, so it is the safe value either way. |
-| 2 | `13` | group | `docs/vendor-system/MCU.md:123,133` | [V] |
+| 0 | `fa` | start | `docs/vendor-system/MCU.md`; `kernel-boot/k419/tools/mculisten.c:21-22` (format), validated on 63 received frames (`kernel-boot/README.md:750`) | [V] |
+| 1 | `00` | sequence | stock builds every SoC→MCU frame with a literal 0 (`validation/mcu-soc-protocol-20261119/linux-side.md:54-55`, the ready message, line 63) | [V] that stock sends 00 (static code); [U] whether the MCU checks it at all (only "bad checksums are dropped", `docs/vendor-system/MCU.md`). 00 is what stock sends, so it is the safe value either way. |
+| 2 | `13` | group | `docs/vendor-system/MCU.md` | [V] |
 | 3 | `59` | command | same | [V] |
-| 4 | `02` | payload length | `linux-side.md:63` (`makeProtocolPackage(…, buf, 2)`) | [V] |
+| 4 | `02` | payload length | `linux-side.md:63` (static) | [V] |
 | 5 | `02` | ProductType: `(ProductType bit0) ? 01 : 02`; P260 config ProductType = 2 | `linux-side.md:63` | [V] code, [V] config value from the stock config files as read then; [U] whether the MCU reads this byte at all |
 | 6 | `00` | fixed | `linux-side.md:63` | [V] |
-| 7 | `b0` | XOR of bytes 0..6 (`fa^00^13^59^02^02^00`) | rule `linux-side.md:49-50` (`getProtocolCheckSum(buf,0,total-2)`), `mculisten.c:21-22,253-256`; recomputed by the tool | [V] |
+| 7 | `b0` | XOR of bytes 0..6 (`fa^00^13^59^02^02^00`) | rule `linux-side.md:49-50`, `mculisten.c:21-22,253-256`; recomputed by the tool | [V] |
 | 8 | `af` | end | same | [V] |
 
 The tool computes the frame from these fields and refuses to run if the
 result differs from the documented bytes (`p2000-mcu-ready.c`, `frame()` and
-the `documented[]` check). Why one frame is enough: 13/59 sets the MCU's RAM
-ready flag `0x20000010`; only MCU initialisation clears it (`docs/vendor-system/MCU.md:133,140-143`) [V static].
+the `documented[]` check). Why one frame is enough: 13/59 sets the MCU's
+ready flag; only MCU initialisation clears it (`docs/vendor-system/MCU.md`) [V static].
 Stock sends it 2–3 times at 300 ms and is never stopped by a reply
 (`linux-side.md:63`); the tool sends once, as asked. Whether 13/59 alone
 enables key reports on this MCU build is [I] (`linux-side.md:126-131,209-214`).
@@ -45,7 +45,7 @@ enables key reports on this MCU build is [I] (`linux-side.md:126-131,209-214`).
 are unconfirmed on the MCU side. The cheapest proof needs no sniffer: after a
 cold start with the opt-in file, `/var/log/mcu.log` (the listener) should show,
 within about 100 ms of the send, an `rx 13/32` "version" frame
-(`bmwCIC_250707…`, `docs/vendor-system/MCU.md:133`), then the announcement sequence ending
+(`bmwCIC_250707…`, `docs/vendor-system/MCU.md`), then the announcement sequence ending
 in 13/30 "end of announcements", then 13/21 keys on the controller. A 13/32
 reply proves seq 00, length, payload and checksum were all accepted. A
 SoC-TX-line capture under stock (logic analyser on uart2 TX) showing the
@@ -223,7 +223,7 @@ handler (the machine description has no `.restart`,
 
 **What the SoC-only reset means for the MCU.** The watchdog resets the SoC;
 nothing in the MCU analysis shows an input from the SoC or a SoC reset line
-(`docs/vendor-system/MCU.md:150-152`) [V static], so the MCU keeps running [I] and its
+(`docs/vendor-system/MCU.md`) [V static], so the MCU keeps running [I] and its
 ready flag stays as it was: set if stock or our 13/59 set it before, unset
 after a cold start where nothing sent it. Consequences: (1) keys keep working
 across a `reboot` once the flag is set; (2) a `reboot` cannot reproduce the
@@ -231,10 +231,10 @@ cold-start case, so testing the ready sender needs a real MCU restart
 (ignition cycle long enough for the MCU to reinitialise, or an MCU reset);
 (3) sending 13/59 again after a restart is harmless by the static analysis:
 with ready already 1 the MCU only replies 13/32 and does not restart its
-announcements (`docs/vendor-system/MCU.md:133`) [V static]. Open: whether waking from the
+announcements (`docs/vendor-system/MCU.md`) [V static]. Open: whether waking from the
 MCU's STOP mode at ACC-on goes through MCU initialisation (clears the flag)
 [U], and the unexplained reset about 25 s after stock userspace was killed
-(`docs/vendor-system/MCU.md:158-163`); this module does not touch that.
+(`docs/vendor-system/MCU.md`); this module does not touch that.
 
 ## 6. Compile status
 

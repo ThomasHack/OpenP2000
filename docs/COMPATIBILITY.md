@@ -30,15 +30,15 @@ publishes an MCU firmware package, with what I know about it.
 | Platform | Vendor MCU package label | OpenP2000 status | Notes |
 | --- | --- | --- | --- |
 | BMW CIC | `LP2021_bmwCIC` | **Tested: my right-hand-drive BMW with CIC** | MCU firmware v3.8. iDrive knob, no touchscreen, 1280x480. The only platform OpenP2000 has run on. |
-| BMW CCC | `LP2020_bmwCCC` | Untested — testers wanted | Same vendor system configuration as CIC. Own MCU firmware; key codes, CAN messages and screen timing not examined. |
-| BMW NBT | `LP2022_bmwNBT` | Untested — testers wanted | Same vendor system configuration as CIC. Own MCU firmware; key codes, CAN messages and screen timing not examined. |
-| Audi MMI 3G | `LP2012_MMI3G` | Untested — testers wanted | Same vendor system configuration as CIC. Own MCU firmware; not examined. |
-| Audi MMI 2G High | `LP2010_MMI2G` | Untested — testers wanted | The vendor's configuration sets a different screen aspect ratio (`ScreenRatio=1`), so the picture geometry probably differs. Own MCU firmware; not examined. |
-| Mercedes-Benz NTG 3.0 | `LP2030_NTG30` | Untested — testers wanted | Same vendor system configuration as CIC. Own MCU firmware; not examined. |
-| Mercedes-Benz NTG 3.5 | `LP2031_NTG35` | Untested — testers wanted | Same vendor system configuration as CIC. Own MCU firmware; not examined. |
-| Mercedes-Benz NTG 4.5 | `LP2032_NTG45` | Untested — testers wanted | Same vendor system configuration as CIC. Own MCU firmware; not examined. |
+| BMW CCC | `LP2020_bmwCCC` | Untested — testers wanted | Same vendor system configuration as CIC. Own MCU firmware: serial messages compared offline only (below); CAN messages and screen timing not examined. |
+| BMW NBT | `LP2022_bmwNBT` | Untested — testers wanted | Same vendor system configuration as CIC. Own MCU firmware: serial messages compared offline only (below); CAN messages and screen timing not examined. |
+| Audi MMI 3G | `LP2012_MMI3G` | Untested — testers wanted | Same vendor system configuration as CIC. Own MCU firmware: serial messages compared offline only (below); CAN messages not examined. |
+| Audi MMI 2G High | `LP2010_MMI2G` | Untested — testers wanted | The vendor's configuration sets a different screen aspect ratio (`ScreenRatio=1`), so the picture geometry probably differs. Own MCU firmware: serial messages compared offline only (below); CAN messages not examined. |
+| Mercedes-Benz NTG 3.0 | `LP2030_NTG30` | Untested — testers wanted | Same vendor system configuration as CIC. Own MCU firmware: serial messages compared offline only (below); CAN messages not examined. |
+| Mercedes-Benz NTG 3.5 | `LP2031_NTG35` | Untested — testers wanted | Same vendor system configuration as CIC. Own MCU firmware: serial messages compared offline only (below); CAN messages not examined. |
+| Mercedes-Benz NTG 4.5 | `LP2032_NTG45` | Untested — testers wanted | Same vendor system configuration as CIC. Own MCU firmware: serial messages compared offline only (below); CAN messages not examined. |
 | Porsche PCM 3.0 and 3.1 | `LP2050_PCM3x` | Untested — testers wanted | The vendor's configuration switches on touch for Android Auto (`AndroidAutoUseTS=1`), which suggests touchscreen input. The interface has a `pcm30` profile (touch, 400x240) from Thomas Hack's fork, which runs on his PCM 3.0. An image can be built here with `CAR=pcm30` ([BUILDING.md](BUILDING.md#release-build)); one built from this repository has not run on a unit yet, and the releases do not contain it. PCM 3.1: nothing known. Own MCU firmware. |
-| "XF" (vendor label). The vendor's system package for this group names Jaguar XF150 and XF250, Land Rover Discovery 4 and Range Rover. | `LP2060_XF` | Untested — testers wanted | Shares the vendor's configuration with the Porsche group, including the touch setting. The match between this MCU package and those cars is by file name only. Own MCU firmware; not examined. |
+| "XF" (vendor label). The vendor's system package for this group names Jaguar XF150 and XF250, Land Rover Discovery 4 and Range Rover. | `LP2060_XF` | Untested — testers wanted | Shares the vendor's configuration with the Porsche group, including the touch setting. The match between this MCU package and those cars is by file name only. Own MCU firmware: serial messages compared offline only (below); CAN messages not examined. |
 
 How to read this table:
 

@@ -2,7 +2,7 @@
 
 2026-12-28, 2026-12-29. **On the car:** a test image with patch 0553 and MCU build 04 showed the pages, and a
 wheel button changed them (owner's report and log, 2026-12-29). **Simulator only:** all of patch 0554, the wheel
-buttons' settings and the picture settings. The simulator is the UI as built for the unit
+buttons' settings and Settings > Screen. The simulator is the UI as built for the unit
 (another processor), the unit's own MCU listener and sender, and an emulated MCU with the
 [extension](https://github.com/gozmanyoni/openp2000-mcu) (build 04). The phone's picture was a drawing.
 
@@ -69,10 +69,13 @@ as well. Which button is which is not noted; public lists call the first two vol
 
 ## Brightness and contrast
 
-Settings > Car > Telemetry picture, 50 % either way, beside those of the phone's and the camera's picture (patch
-0552). The panel's layer is not known to have such a register, so the colours go through a table as they are written.
-Contrast leaves black and white as they are, so the glass stays dark, and how much shows through does not change.
-At 0 % the pixels are written as before.
+Settings > Screen has brightness, contrast and saturation for the whole screen, the gauges included, and a page
+Camera for the reverse camera's, which come on top. The LCD controller has a colour register for each layer: OSD1
+(this UI, 0x144), OSD3 (the gauges, 0x154), VIDEO2 (the phone, 0x134) and VIDEO1 (the camera, 0x1d8). The driver
+writes all of them from the device tree at its start, the same value for each, and nothing else in it does.
+
+**Not known until a car test:** that the registers act on the two OSD layers, which are RGB, as on the video layers,
+and that the display still finds the layers' key (black) with another brightness. The emulation has no such registers.
 
 ## What it costs
 
@@ -109,7 +112,7 @@ an Apple computer. **The times say how the two compare, not what the unit needs.
 - With the emulated MCU, builds 04 and 05: a button learned through the settings pages from the car's message, six
   presses are six pages; the CIC gets every press from build 04 and none from build 05; the other wheel buttons reach
   it with both and do nothing here; with the gauges away build 05 passes the button on.
-- Patch 0554: 162 tests of the UI pass, 305 of its settings; `--check` at 1280x480 and 400x240.
+- Patch 0554: 161 tests of the UI pass, 305 of its settings; `--check` at 1280x480 and 400x240.
 - `tools/p2000-mcu-ready-test.py`: the two frames as documented, eight rules in frames of 24 bytes at most, and
   no frame at all for a wrong rule or time.
 - Not run: an image with patch 0554, and 0554 on the unit.

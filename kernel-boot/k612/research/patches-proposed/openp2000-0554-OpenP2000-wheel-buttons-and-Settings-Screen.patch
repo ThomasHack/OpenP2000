@@ -2,14 +2,16 @@ From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 10:51:36 +1100
 Subject: [PATCH 554/554] OpenP2000: wheel buttons of the driver's choice,
- brightness and contrast of the gauges
+ Settings > Screen
 
 Settings > Car > Wheel buttons: up to four, learned by pressing them, each with
 an action (telemetry page, track, play or pause, Home) and whether the original
 radio gets the press as well. That needs an MCU application that can hold a
 button back. Source is no longer built in as the button for the next page.
 
-Settings > Car > Telemetry picture: brightness and contrast of the gauges.
+Settings > Screen: brightness, contrast and saturation of the whole screen, the
+menus and gauges too, and on its page Camera those of the camera on top. They
+take the place of the pages Picture and Camera picture.
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 Signed-off-by: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
@@ -17,14 +19,17 @@ Signed-off-by: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
  .../livi-ui-model/src/settings/buttons.rs     | 342 ++++++++++++++++++
  .../livi-ui-model/src/settings/car_setting.rs |   3 +-
  .../crates/livi-ui-model/src/settings/mod.rs  |   1 +
- .../livi-ui-model/src/settings/picture.rs     |  36 +-
- .../livi-ui-model/src/settings/telemetry.rs   |  73 +++-
+ .../livi-ui-model/src/settings/picture.rs     | 106 +++---
+ .../livi-ui-model/src/settings/profile.rs     |  16 +-
+ .../src/settings/schemas/appearance.rs        |   4 +-
+ .../livi-ui-model/src/settings/schemas/car.rs |   1 -
+ .../livi-ui-model/src/settings/telemetry.rs   |  69 +++-
  .../crates/livi-ui/examples/openp2000/bmw.rs  |  71 +---
  .../livi-ui/examples/openp2000/cardata.rs     |  60 ++-
- .../livi-ui/examples/openp2000/telemetry.rs   |  99 ++++-
+ .../livi-ui/examples/openp2000/telemetry.rs   |  21 +-
  .../livi-ui/examples/openp2000/wheel.rs       | 142 ++++++++
- .../livi-ui/examples/openp2000_simulator.rs   | 115 +++++-
- 10 files changed, 814 insertions(+), 128 deletions(-)
+ .../livi-ui/examples/openp2000_simulator.rs   | 136 +++++--
+ 13 files changed, 785 insertions(+), 187 deletions(-)
  create mode 100644 native/crates/livi-ui-model/src/settings/buttons.rs
  create mode 100644 native/crates/livi-ui/examples/openp2000/wheel.rs
 
@@ -410,131 +415,309 @@ index ce82a8f..28e4e0d 100644
  pub mod camera_format;
  pub mod camera_view;
 diff --git a/native/crates/livi-ui-model/src/settings/picture.rs b/native/crates/livi-ui-model/src/settings/picture.rs
-index 81b07de..7babf7d 100644
+index 81b07de..9548983 100644
 --- a/native/crates/livi-ui-model/src/settings/picture.rs
 +++ b/native/crates/livi-ui-model/src/settings/picture.rs
-@@ -4,7 +4,8 @@
+@@ -2,19 +2,20 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ // Additional terms: see NOTICE
  //
- // OpenP2000 (fork only): brightness, contrast and saturation of the phone's
- // picture (Settings > Android Auto & Apple CarPlay > Picture) and of the
+-// OpenP2000 (fork only): brightness, contrast and saturation of the phone's
+-// picture (Settings > Android Auto & Apple CarPlay > Picture) and of the
 -// reverse camera's (Settings > Car > Camera picture). LIVI's own Contrast /
-+// reverse camera's (Settings > Car > Camera picture), and brightness and contrast
-+// of the gauges (Settings > Car > Telemetry picture). LIVI's own Contrast /
- // Gamma and Color pages are for its compositor, which the unit does not run.
+-// Gamma and Color pages are for its compositor, which the unit does not run.
++// OpenP2000 (fork only): Settings > Screen, the brightness, contrast and saturation
++// of everything on the screen, and on its page Camera those of the reverse camera's
++// picture. The camera's are on top of the screen's: the one makes up for the panel,
++// the other for the camera. LIVI's own Contrast / Gamma and Color pages are for its
++// compositor, which the unit does not run.
  //
- //   /var/lib/openp2000/picture.conf   `PHONE_BRIGHTNESS=-20` and so on, percent,
-@@ -16,6 +17,8 @@
- // alone. 0 % is what the device tree sets. The UI writes both registers when it
- // starts and at every change (`registers`).
+-//   /var/lib/openp2000/picture.conf   `PHONE_BRIGHTNESS=-20` and so on, percent,
++//   /var/lib/openp2000/picture.conf   `SCREEN_BRIGHTNESS=-20` and so on, percent,
+ //                                     -50 to 50; kept in the NAND state
+ //                                     (NAND_STATE_COPY)
  //
-+// The gauges have no register: their thread changes the colours it draws with.
-+//
+-// The LCD controller has one colour register for each layer: the phone (and
+-// films) are on VIDEO2, the camera is on VIDEO1. This UI's own layer is left
+-// alone. 0 % is what the device tree sets. The UI writes both registers when it
+-// starts and at every change (`registers`).
++// The LCD controller has one colour register for each layer: this UI is on OSD1, the
++// gauges on OSD3, the phone (and films) on VIDEO2, the camera on VIDEO1. 0 % is what the
++// device tree sets for all of them. The UI writes them when it starts and at every
++// change (`registers`). OSD2 is not used.
+ //
  // The file's path can be moved: OPENP2000_PICTURE_FILE.
  
- use std::path::PathBuf;
-@@ -33,20 +36,23 @@ pub const CONFIG_KEY: &str = "openp2000Picture";
- /// The pages' route keys.
- pub const PHONE: &str = "phonePicture";
+@@ -30,30 +31,29 @@ pub const FILE: &str = "/newroot/var/lib/openp2000/picture.conf";
+ pub const FILE_ENV: &str = "OPENP2000_PICTURE_FILE";
+ /// The config object of the rows (never sent to core).
+ pub const CONFIG_KEY: &str = "openp2000Picture";
+-/// The pages' route keys.
+-pub const PHONE: &str = "phonePicture";
++/// The camera's page.
  pub const CAMERA: &str = "cameraPicture";
-+pub const GAUGES: &str = "gaugesPicture";
  /// Percent either way.
  pub const MOST: i8 = 50;
  /// A file longer than this is not ours.
  const MAX_BYTES: usize = 1024;
  
- /// (key in the file, key under `CONFIG_KEY`, path, label, icon); the phone's, then the
--/// camera's, each in the order brightness, contrast, saturation.
--const ROWS: [(&str, &str, &str, &str, &str); 6] = [
-+/// camera's, each in the order brightness, contrast, saturation; then the gauges'.
-+const ROWS: [(&str, &str, &str, &str, &str); 8] = [
-     ("PHONE_BRIGHTNESS", "phoneBrightness", "openp2000Picture.phoneBrightness", "Brightness", "displayBrightness"),
-     ("PHONE_CONTRAST", "phoneContrast", "openp2000Picture.phoneContrast", "Contrast", "contrastGamma"),
-     ("PHONE_SATURATION", "phoneSaturation", "openp2000Picture.phoneSaturation", "Saturation", "displayColor"),
+-/// (key in the file, key under `CONFIG_KEY`, path, label, icon); the phone's, then the
++/// (key in the file, key under `CONFIG_KEY`, path, label, icon); the screen's, then the
+ /// camera's, each in the order brightness, contrast, saturation.
+ const ROWS: [(&str, &str, &str, &str, &str); 6] = [
+-    ("PHONE_BRIGHTNESS", "phoneBrightness", "openp2000Picture.phoneBrightness", "Brightness", "displayBrightness"),
+-    ("PHONE_CONTRAST", "phoneContrast", "openp2000Picture.phoneContrast", "Contrast", "contrastGamma"),
+-    ("PHONE_SATURATION", "phoneSaturation", "openp2000Picture.phoneSaturation", "Saturation", "displayColor"),
++    ("SCREEN_BRIGHTNESS", "screenBrightness", "openp2000Picture.screenBrightness", "Brightness", "displayBrightness"),
++    ("SCREEN_CONTRAST", "screenContrast", "openp2000Picture.screenContrast", "Contrast", "contrastGamma"),
++    ("SCREEN_SATURATION", "screenSaturation", "openp2000Picture.screenSaturation", "Saturation", "displayColor"),
      ("CAMERA_BRIGHTNESS", "cameraBrightness", "openp2000Picture.cameraBrightness", "Brightness", "displayBrightness"),
      ("CAMERA_CONTRAST", "cameraContrast", "openp2000Picture.cameraContrast", "Contrast", "contrastGamma"),
      ("CAMERA_SATURATION", "cameraSaturation", "openp2000Picture.cameraSaturation", "Saturation", "displayColor"),
-+    ("GAUGES_BRIGHTNESS", "gaugesBrightness", "openp2000Picture.gaugesBrightness", "Brightness", "displayBrightness"),
-+    ("GAUGES_CONTRAST", "gaugesContrast", "openp2000Picture.gaugesContrast", "Contrast", "contrastGamma"),
  ];
  
- /// `ARK1668_LCDC_VIDEO2_VP_REG_1` (the phone) and `ARK1668_LCDC_VIDEO_VP_REG_1` (the camera).
-@@ -60,7 +66,7 @@ const SATURATION: u32 = 0x40;
- 
- /// Percent, in the order of `ROWS`.
- #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
--pub struct Picture([i8; 6]);
-+pub struct Picture([i8; 8]);
+-/// `ARK1668_LCDC_VIDEO2_VP_REG_1` (the phone) and `ARK1668_LCDC_VIDEO_VP_REG_1` (the camera).
+-const PHONE_REGISTER: u32 = 0xe050_0134;
++/// The colour registers (`VP_REG_1`) of the layers: this UI, the gauges, the phone.
++const SCREEN_REGISTERS: [u32; 3] = [0xe050_0144, 0xe050_0154, 0xe050_0134];
+ const CAMERA_REGISTER: u32 = 0xe050_01d8;
+-/// `video1-vp` and `video2-vp` of the device tree, 0x0040807b: from the low byte up contrast,
+-/// brightness, saturation, hue (0).
++/// `osd1-vp`, `osd3-vp`, `video1-vp` and `video2-vp` of the device tree, 0x0040807b: from the
++/// low byte up contrast, brightness, saturation, hue (0).
+ const BRIGHTNESS: u32 = 0x80;
+ const CONTRAST: u32 = 0x7b;
+ const SATURATION: u32 = 0x40;
+@@ -64,13 +64,18 @@ pub struct Picture([i8; 6]);
  
  impl Picture {
      /// The registers (physical address, value) that show it.
-@@ -69,9 +75,14 @@ impl Picture {
-             let part = |base: u32, percent: i8| (base * (100 + i32::from(percent)) as u32 + 50) / 100;
-             part(CONTRAST, contrast) | part(BRIGHTNESS, brightness) << 8 | part(SATURATION, saturation) << 16
+-    pub fn registers(&self) -> [(u32, u32); 2] {
+-        let word = |[brightness, contrast, saturation]: [i8; 3]| {
+-            let part = |base: u32, percent: i8| (base * (100 + i32::from(percent)) as u32 + 50) / 100;
+-            part(CONTRAST, contrast) | part(BRIGHTNESS, brightness) << 8 | part(SATURATION, saturation) << 16
++    pub fn registers(&self) -> [(u32, u32); 4] {
++        // (what both together ask for may be more than a register holds)
++        let word = |camera: [i8; 3]| {
++            let part = |base: u32, i: usize| {
++                let of = |percent: i8| (100 + i32::from(percent)) as u32;
++                ((base * of(self.0[i]) * of(camera[i]) + 5000) / 10_000).min(0xff)
++            };
++            part(CONTRAST, 1) | part(BRIGHTNESS, 0) << 8 | part(SATURATION, 2) << 16
          };
 -        let [a, b, c, d, e, f] = self.0;
-+        let [a, b, c, d, e, f, ..] = self.0;
-         [(PHONE_REGISTER, word([a, b, c])), (CAMERA_REGISTER, word([d, e, f]))]
+-        [(PHONE_REGISTER, word([a, b, c])), (CAMERA_REGISTER, word([d, e, f]))]
++        let screen = word([0; 3]);
++        let [ui, gauges, phone] = SCREEN_REGISTERS.map(|r| (r, screen));
++        [ui, gauges, phone, (CAMERA_REGISTER, word([self.0[3], self.0[4], self.0[5]]))]
      }
-+
-+    /// The gauges' brightness and contrast.
-+    pub fn gauges(&self) -> (i8, i8) {
-+        (self.0[6], self.0[7])
-+    }
  }
  
- pub fn file_path() -> PathBuf {
-@@ -98,7 +109,7 @@ pub fn parse(text: &str) -> Picture {
+@@ -98,14 +103,14 @@ pub fn parse(text: &str) -> Picture {
  
  fn render(picture: Picture) -> String {
      let lines: String = ROWS.iter().zip(picture.0).map(|(r, v)| format!("{}={v}\n", r.0)).collect();
 -    format!("# Written by Settings: Picture (the phone's) and Camera picture; percent, -50 to 50.\n{lines}")
-+    format!("# Written by Settings: Picture (the phone's), Camera picture and Telemetry picture; percent, -50 to 50.\n{lines}")
++    format!("# Written by Settings > Screen; percent, -50 to 50.\n{lines}")
  }
  
  pub fn current() -> Picture {
-@@ -131,6 +142,11 @@ pub fn camera() -> Option<Node> {
-     (!cfg!(test) && car_setting::available()).then(|| page(CAMERA, "Camera picture", 3..6))
+     parse(&std::fs::read_to_string(file_path()).unwrap_or_default())
  }
  
-+/// The gauges' page, for the rows of the telemetry (which are there only with the gauges).
-+pub fn gauges() -> Node {
-+    page(GAUGES, "Telemetry picture", 6..8)
-+}
-+
- pub fn is_row(node: &Node) -> bool {
-     ROWS.iter().any(|r| r.2 == node.path)
+-fn page(route: &'static str, title: &'static str, rows: std::ops::Range<usize>) -> Node {
++fn sliders(rows: std::ops::Range<usize>) -> Vec<Node> {
+     let slider = |&(_, _, path, label, icon): &(&str, &str, &'static str, &'static str, &'static str)| {
+         Node::slider(Label::plain(label), path)
+             .icon(icon)
+@@ -113,22 +118,19 @@ fn page(route: &'static str, title: &'static str, rows: std::ops::Range<usize>)
+             .shown(Shown::Around)
+             .page(Label::plain(label))
+     };
+-    Node::route(route, Label::plain(title), ROWS[rows].iter().map(slider).collect()).icon("appearance")
++    ROWS[rows].iter().map(slider).collect()
  }
-@@ -226,7 +242,7 @@ mod tests {
+ 
+-/// The phone's page; `None` where this is not the unit.
+-pub fn phone() -> Option<Node> {
++/// What `profile` puts on the page Screen; nothing where this is not the unit.
++pub fn nodes() -> Vec<Node> {
+     // (not in this crate's own tests: the tree they compare is LIVI's)
+-    (!cfg!(test) && car_setting::available()).then(phone_page)
+-}
+-
+-pub(crate) fn phone_page() -> Node {
+-    page(PHONE, "Picture", 0..3)
++    if cfg!(test) || !car_setting::available() { Vec::new() } else { rows() }
+ }
+ 
+-/// The camera's page, likewise.
+-pub fn camera() -> Option<Node> {
+-    (!cfg!(test) && car_setting::available()).then(|| page(CAMERA, "Camera picture", 3..6))
++pub(crate) fn rows() -> Vec<Node> {
++    let mut out = sliders(0..3);
++    out.push(Node::route(CAMERA, Label::plain("Camera"), sliders(3..6)).icon("camera"));
++    out
+ }
+ 
+ pub fn is_row(node: &Node) -> bool {
+@@ -212,25 +214,24 @@ mod tests {
+ 
+     #[test]
+     fn nothing_chosen_is_the_device_trees_picture() {
+-        assert_eq!(Picture::default().registers(), [(0xe050_0134, 0x0040_807b), (0xe050_01d8, 0x0040_807b)]);
++        let all = [0xe050_0144, 0xe050_0154, 0xe050_0134, 0xe050_01d8];
++        assert_eq!(Picture::default().registers(), all.map(|r| (r, 0x0040_807b)));
+     }
+ 
+     #[test]
+-    fn the_phone_and_the_camera_have_their_own_register() {
+-        let phone = parse("PHONE_BRIGHTNESS=-20\nPHONE_CONTRAST=20\nPHONE_SATURATION=30\n");
+-        assert_eq!(phone.registers(), [(0xe050_0134, 0x0053_6694), (0xe050_01d8, 0x0040_807b)]);
+-        let camera = parse("CAMERA_BRIGHTNESS=40\nCAMERA_CONTRAST=40\n");
+-        assert_eq!(camera.registers(), [(0xe050_0134, 0x0040_807b), (0xe050_01d8, 0x0040_b3ac)]);
++    fn the_screens_is_for_all_and_the_cameras_on_top() {
++        let words = |text: &str| parse(text).registers().map(|r| r.1);
++        assert_eq!(words("SCREEN_BRIGHTNESS=-20\nSCREEN_CONTRAST=20\nSCREEN_SATURATION=30\n"), [0x0053_6694; 4]);
++        assert_eq!(words("CAMERA_BRIGHTNESS=40\nCAMERA_CONTRAST=40\n"), [0x0040_807b, 0x0040_807b, 0x0040_807b, 0x0040_b3ac]);
++        assert_eq!(words("SCREEN_BRIGHTNESS=-20\nCAMERA_BRIGHTNESS=25\n"), [0x0040_667b, 0x0040_667b, 0x0040_667b, 0x0040_807b]);
+     }
+ 
      #[test]
      fn no_value_runs_into_the_next_byte() {
          for v in [-MOST, MOST] {
 -            for (_, word) in Picture([v; 6]).registers() {
-+            for (_, word) in Picture([v; 8]).registers() {
-                 let [contrast, brightness, saturation, hue] = word.to_le_bytes();
-                 assert!(contrast > 0 && brightness > 0 && saturation > 0 && hue == 0, "{word:#x}");
-                 assert_eq!(brightness, if v > 0 { 0xc0 } else { 0x40 });
-@@ -236,7 +252,7 @@ mod tests {
+-                let [contrast, brightness, saturation, hue] = word.to_le_bytes();
+-                assert!(contrast > 0 && brightness > 0 && saturation > 0 && hue == 0, "{word:#x}");
+-                assert_eq!(brightness, if v > 0 { 0xc0 } else { 0x40 });
+-            }
++            let words = Picture([v; 6]).registers().map(|r| r.1.to_le_bytes());
++            assert!(words.iter().all(|w| w[..3].iter().all(|b| *b > 0) && w[3] == 0), "{words:x?}");
++            assert_eq!((words[0][1], words[3][1]), if v > 0 { (0xc0, 0xff) } else { (0x40, 0x20) });
+         }
+     }
  
-     #[test]
-     fn the_file_says_what_was_saved() {
--        let picture = Picture([-50, 50, 0, 5, -5, 30]);
-+        let picture = Picture([-50, 50, 0, 5, -5, 30, 50, -45]);
+@@ -239,10 +240,10 @@ mod tests {
+         let picture = Picture([-50, 50, 0, 5, -5, 30]);
          assert_eq!(parse(&render(picture)), picture);
          assert!(render(picture).len() < MAX_BYTES);
-         for bad in ["", "PHONE_BRIGHTNESS=51", "PHONE_BRIGHTNESS=-51", "PHONE_BRIGHTNESS=x", "BRIGHTNESS=5"] {
-@@ -257,8 +273,8 @@ mod tests {
-     fn a_change_is_not_passed_on_and_leaves_the_others() {
-         let other = Change::Config(json!({"hand": 0}));
+-        for bad in ["", "PHONE_BRIGHTNESS=51", "PHONE_BRIGHTNESS=-51", "PHONE_BRIGHTNESS=x", "BRIGHTNESS=5"] {
++        for bad in ["", "SCREEN_BRIGHTNESS=51", "SCREEN_BRIGHTNESS=-51", "SCREEN_BRIGHTNESS=x", "BRIGHTNESS=5"] {
+             assert_eq!(parse(bad), Picture::default(), "{bad}");
+         }
+-        assert_eq!(parse("PHONE_CONTRAST=5\r\nPHONE_CONTRAST=90\r\n").0[1], 5, "a bad line does not undo a good one");
++        assert_eq!(parse("SCREEN_CONTRAST=5\r\nSCREEN_CONTRAST=90\r\n").0[1], 5, "a bad line does not undo a good one");
+     }
+ 
+     #[test]
+@@ -259,6 +260,7 @@ mod tests {
          let ours = Change::Config(json!({ CONFIG_KEY: { "cameraContrast": 0.9 } }));
--        let (rest, picture) = split(vec![other.clone(), ours], Picture([1, 2, 3, 4, 5, 6]));
--        assert_eq!((rest, picture), (vec![other], Picture([1, 2, 3, 4, 40, 6])));
-+        let (rest, picture) = split(vec![other.clone(), ours], Picture([1, 2, 3, 4, 5, 6, 7, 8]));
-+        assert_eq!((rest, picture), (vec![other], Picture([1, 2, 3, 4, 40, 6, 7, 8])));
-         assert!(is_page(&page(PHONE, "Picture", 0..3)) && !is_row(&page(PHONE, "Picture", 0..3)));
+         let (rest, picture) = split(vec![other.clone(), ours], Picture([1, 2, 3, 4, 5, 6]));
+         assert_eq!((rest, picture), (vec![other], Picture([1, 2, 3, 4, 40, 6])));
+-        assert!(is_page(&page(PHONE, "Picture", 0..3)) && !is_row(&page(PHONE, "Picture", 0..3)));
++let rows = rows();
++        assert!(rows[..3].iter().all(is_row) && is_page(&rows[3]) && !is_row(&rows[3]));
      }
  }
+diff --git a/native/crates/livi-ui-model/src/settings/profile.rs b/native/crates/livi-ui-model/src/settings/profile.rs
+index ebf62aa..60ce5bf 100644
+--- a/native/crates/livi-ui-model/src/settings/profile.rs
++++ b/native/crates/livi-ui-model/src/settings/profile.rs
+@@ -24,7 +24,7 @@
+ // The tree the unit shows (2026-12-09, research/settings-simplify-and-persist.md
+ // in the P2000 tree; the driving side since 2026-12-16): Connections (LIVI's Devices); CarPlay (auto
+ // connect, phone appearance, four volumes, driving side); Car (camera on reverse gear, then the six rows of the stock Car
+-// Setting page); Media (since 2026-12-23: the AirPlay switch); Audio (Equalizer, where the unit has it); System (About, Web interface, SSH access,
++// Setting page); Media (since 2026-12-23: the AirPlay switch); Audio (Equalizer, where the unit has it); Screen (brightness, contrast, saturation, and the camera's); System (About, Web interface, SSH access,
+ // Restart). The Call quality page of r5 is gone: echo cancellation is fixed to the light profile.
+ //
+ // Everything else stays where it is. A hidden row's configuration key is
+@@ -58,7 +58,7 @@ pub const DROP: &[&str] = &[
+     "general/keyBindings:bindings.clusterContent",
+     "video/clusterVideo",
+     "general:uiZoomPercent",
+-    // The panel's brightness and colour are the MCU's, not this UI's.
++    // For LIVI's own compositor; the unit has the page Screen (settings::picture).
+     "appearance:displayBrightness",
+     "appearance:displayBrightnessAuto",
+     "appearance/display-contrast-gamma",
+@@ -142,6 +142,7 @@ pub const DEVELOPER: &[&str] = &[
+ pub const PAGES: &[(&str, &str, &str, &str)] = &[
+     ("carplay", "Android Auto & Apple CarPlay", "wirelessCp", "devices"),
+     ("media", "Media", "media", "car"),
++    ("screen", "Screen", "appearance", "audio"),
+ ];
+ 
+ /// Shown elsewhere: (row, the top-level page it goes to). The rows come first
+@@ -160,7 +161,10 @@ pub const MOVE: &[(&str, &str)] = &[
+     // the session (core's restart list); the phone connects again.
+     ("car:hand", "carplay"),
+     // OpenP2000's own (settings::picture).
+-    ("appearance/phonePicture", "carplay"),
++    ("appearance:openp2000Picture.screenBrightness", "screen"),
++    ("appearance:openp2000Picture.screenContrast", "screen"),
++    ("appearance:openp2000Picture.screenSaturation", "screen"),
++    ("appearance/cameraPicture", "screen"),
+     ("general/tabSettings/camera:autoSwitchOnReverse", "car"),
+     // The stock Car Setting rows, all of them, in the stock order.
+     ("car/carSetting:mcuCar.reverseCamera", "car"),
+@@ -264,6 +268,8 @@ pub fn apply_as(mut root: Node, profile: Profile) -> Node {
+                 children.insert(0, node);
+             }
+         }
++        // (its rows are there only on the unit)
++        children.retain(|c| c.route_key() != Some("screen") || !c.children().is_empty());
+         if profile.developer && !developer.is_empty() {
+             children.push(
+                 Node::route(DEVELOPER_ROUTE, Label::plain("Developer"), developer)
+@@ -445,7 +451,7 @@ mod tests {
+         "system/restart:page=Restart",
+     ];
+ 
+-    /// LIVI's tree with the Car Setting page and the phone's Picture page (there only where the
++    /// LIVI's tree with the Car Setting page and the rows of Screen (there only where the
+     /// tool is).
+     fn raw_with_car_setting() -> Node {
+         let mut raw = raw_schema();
+@@ -460,7 +466,7 @@ mod tests {
+             && let Some(look) = children.iter_mut().find(|c| c.route_key() == Some("appearance"))
+             && let Kind::Route { children, .. } = &mut look.kind
+         {
+-            children.push(crate::settings::picture::phone_page());
++            children.extend(crate::settings::picture::rows());
+         }
+         raw
+     }
+diff --git a/native/crates/livi-ui-model/src/settings/schemas/appearance.rs b/native/crates/livi-ui-model/src/settings/schemas/appearance.rs
+index 4944ef8..d57ca0e 100644
+--- a/native/crates/livi-ui-model/src/settings/schemas/appearance.rs
++++ b/native/crates/livi-ui-model/src/settings/schemas/appearance.rs
+@@ -135,9 +135,9 @@ pub fn schema() -> Node {
+         ],
+     )
+     .icon("appearance");
+-    // The colours of the phone's picture: only on the unit, whose tree has it on the CarPlay page.
++    // The screen's colours: only on the unit, whose tree has them on the page Screen.
+     if let Kind::Route { children, .. } = &mut page.kind {
+-        children.extend(crate::settings::picture::phone());
++        children.extend(crate::settings::picture::nodes());
+     }
+     page
+ }
+diff --git a/native/crates/livi-ui-model/src/settings/schemas/car.rs b/native/crates/livi-ui-model/src/settings/schemas/car.rs
+index ca3bdee..c96a736 100644
+--- a/native/crates/livi-ui-model/src/settings/schemas/car.rs
++++ b/native/crates/livi-ui-model/src/settings/schemas/car.rs
+@@ -298,7 +298,6 @@ pub fn schema() -> Node {
+     // How its picture lies on the screen.
+     if let Kind::Route { children, .. } = &mut page.kind {
+         children.extend(crate::settings::camera_view::nodes());
+-        children.extend(crate::settings::picture::camera());
+         children.extend(crate::settings::reverse_volume::node());
+     }
+     // Which picture of the car Home shows: only where the build has both.
 diff --git a/native/crates/livi-ui-model/src/settings/telemetry.rs b/native/crates/livi-ui-model/src/settings/telemetry.rs
-index c43c343..d1caf20 100644
+index c43c343..37d0d6e 100644
 --- a/native/crates/livi-ui-model/src/settings/telemetry.rs
 +++ b/native/crates/livi-ui-model/src/settings/telemetry.rs
 @@ -30,6 +30,7 @@
@@ -545,16 +728,14 @@ index c43c343..d1caf20 100644
  //     telemetry=on|off         the switch; without the file: off
  //
  // The file's path can be moved: OPENP2000_TELEMETRY_FILE.
-@@ -40,7 +41,8 @@ use std::sync::Mutex;
+@@ -40,6 +41,7 @@ use std::sync::Mutex;
  use livi_core_proto::message::Action;
  use serde_json::{Value, json};
  
--use crate::settings::{car_setting, engines};
 +use crate::settings::buttons::{self, Buttons};
-+use crate::settings::{car_setting, engines, picture};
+ use crate::settings::{car_setting, engines};
  use crate::settings::node::{Condition, Kind, Label, Node, text_choice};
  use crate::settings::view::Change;
- 
 @@ -166,7 +168,10 @@ struct State {
      beside: Option<Side>,
      /// The file is an earlier build's: its room has another width.
@@ -631,12 +812,9 @@ index c43c343..d1caf20 100644
  /// The car's warnings are to be shown over the phone's picture.
  pub fn warnings() -> bool {
      with(|s| s.mcu == Mcu::Ready && !s.quiet)
-@@ -354,8 +386,9 @@ fn rows(state: &State) -> Vec<Node> {
-     if !fitted(state) {
-         return state.mcu.why_not().map(|_| note_row()).into_iter().collect();
+@@ -356,6 +388,7 @@ fn rows(state: &State) -> Vec<Node> {
      }
--    let mut out = vec![row(), engine_row(), blower_row(), boost_row()];
-+    let mut out = vec![row(), picture::gauges(), engine_row(), blower_row(), boost_row()];
+     let mut out = vec![row(), engine_row(), blower_row(), boost_row()];
      if state.mcu == Mcu::Ready {
 +        out.push(buttons::node(state.holds));
          out.push(warnings_row());
@@ -704,7 +882,7 @@ index c43c343..d1caf20 100644
          }
          assert!(set_mcu(Mcu::Ready) && !set_mcu(Mcu::Ready));
 -        assert_eq!(labels(), [PATH, ENGINE_NAME_PATH, BLOWER_PATH, BOOST_PATH, WARNINGS_PATH]);
-+        assert_eq!(labels(), [PATH, "", ENGINE_NAME_PATH, BLOWER_PATH, BOOST_PATH, "", WARNINGS_PATH]);
++        assert_eq!(labels(), [PATH, ENGINE_NAME_PATH, BLOWER_PATH, BOOST_PATH, "", WARNINGS_PATH]);
          assert!(on());
          assert_eq!(areas(arrange(&config(1, 0, 384))), Some((0, 392)), "an earlier build's room is not enough");
          assert_eq!(areas(arrange(&config(1, 0, 392))), None);
@@ -1022,7 +1200,7 @@ index 89f8056..ade2152 100644
          assert_eq!(turn.rest(t + s(12)), s(2));
          assert!(holds(&json!({"signal": "mcu", "format": 2, "minor": 1})));
 diff --git a/native/crates/livi-ui/examples/openp2000/telemetry.rs b/native/crates/livi-ui/examples/openp2000/telemetry.rs
-index bcf462d..788c90e 100644
+index bcf462d..8502b7a 100644
 --- a/native/crates/livi-ui/examples/openp2000/telemetry.rs
 +++ b/native/crates/livi-ui/examples/openp2000/telemetry.rs
 @@ -10,8 +10,8 @@
@@ -1036,7 +1214,7 @@ index bcf462d..788c90e 100644
  //! what power and boost are worked out from.
  //!
  //! With the ignition or the engine off the car goes on sending for a while: 0 rpm
-@@ -170,6 +170,44 @@ impl View {
+@@ -170,6 +170,11 @@ impl View {
              Self::Trip => Self::Engine,
          }
      }
@@ -1045,66 +1223,10 @@ index bcf462d..788c90e 100644
 +    fn before(self) -> Self {
 +        self.next().next()
 +    }
-+}
-+
-+/// The driver's brightness and contrast, percent either way (Settings > Car >
-+/// Telemetry picture).
-+static TONE: Mutex<(i8, i8)> = Mutex::new((0, 0));
-+
-+pub fn set_tone(tone: (i8, i8)) {
-+    *TONE.lock().unwrap_or_else(|e| e.into_inner()) = tone;
-+}
-+
-+/// What each strength of a colour becomes. Brightness is a factor. Contrast bends
-+/// the middle and leaves black and white where they are, so the glass stays dark.
-+/// Never as dark as the layer's key.
-+fn tone_table((brightness, contrast): (i8, i8)) -> [u8; 256] {
-+    std::array::from_fn(|v| {
-+        let x = v as f32 / 255.0;
-+        let x = x + f32::from(contrast) / 50.0 * x * (1.0 - x) * (2.0 * x - 1.0);
-+        let x = x * (1.0 + f32::from(brightness) / 100.0);
-+        ((x * 255.0).round() as u8).max(4.min(v as u8))
-+    })
-+}
-+
-+/// A page whose pixels go through [`tone_table`]; how much shows through stays.
-+struct Toned<'a, P>(&'a [u8; 256], &'a mut P);
-+impl<P: Page> Page for Toned<'_, P> {
-+    fn put(&mut self, x: usize, y: usize, pixels: &[u32]) {
-+        let mut line = [0; W];
-+        for (to, p) in line.iter_mut().zip(pixels) {
-+            let [b, g, r, a] = p.to_le_bytes();
-+            *to = u32::from_le_bytes([self.0[usize::from(b)], self.0[usize::from(g)], self.0[usize::from(r)], a]);
-+        }
-+        self.1.put(x, y, &line[..pixels.len()]);
-+    }
  }
  
  /// What the panel looks like: the page, the driver's choices and the edge it is at.
-@@ -181,17 +219,20 @@ struct Look {
-     blower: Option<(Blower, u8)>,
-     /// The chosen engine's redline, rpm, if one is known.
-     red: Option<u16>,
-+    /// Brightness and contrast.
-+    tone: (i8, i8),
- }
- 
- impl Default for Look {
-     fn default() -> Self {
--        Self { view: View::Engine, side: Side::Right, blower: None, red: None }
-+        Self { view: View::Engine, side: Side::Right, blower: None, red: None, tone: (0, 0) }
-     }
- }
- 
- impl Look {
-     fn chosen(view: View, side: Side) -> Self {
--        Self { view, side, blower: fitted_blower(), red: chosen_engine().and_then(|e| e.red) }
-+        let tone = *TONE.lock().unwrap_or_else(|e| e.into_inner());
-+        Self { view, side, blower: fitted_blower(), red: chosen_engine().and_then(|e| e.red), tone }
-     }
- }
- 
-@@ -874,13 +915,13 @@ impl Panel {
+@@ -874,13 +879,13 @@ impl Panel {
          }
      }
  
@@ -1121,73 +1243,7 @@ index bcf462d..788c90e 100644
                  shared.changed.notify_one();
              }
          }
-@@ -941,6 +982,7 @@ fn run(shared: &Shared) {
-     };
-     println!("[telemetry] the pictures: {} KiB", art.bytes() / 1024);
-     let mut drawn = [Drawn::default(), Drawn::default()];
-+    let mut tones = ((0, 0), tone_table((0, 0)));
-     let mut page = 0;
-     let begun = Instant::now();
-     let step = Duration::from_secs(1) / HZ;
-@@ -967,7 +1009,14 @@ fn run(shared: &Shared) {
-         let demo_time = made_up().then(|| begun.elapsed().as_secs_f32());
-         let (live, values) = shown(&shared.heard, from, demo_time);
-         let values = values.with_boost(look);
--        let wrote = art.draw(live, look, &values, &mut drawn[next], &mut Mapped(&shared.layer, next));
-+        if tones.0 != look.tone {
-+            tones = (look.tone, tone_table(look.tone));
-+        }
-+        let mut to = Mapped(&shared.layer, next);
-+        let wrote = match look.tone {
-+            (0, 0) => art.draw(live, look, &values, &mut drawn[next], &mut to),
-+            _ => art.draw(live, look, &values, &mut drawn[next], &mut Toned(&tones.1, &mut to)),
-+        };
-         let took = from.elapsed();
-         if wrote >= W * H {
-             println!("[telemetry] {:?}: a whole page, {wrote} pixels, in {} us", look.view, took.as_micros());
-@@ -1051,7 +1100,7 @@ mod tests {
- 
-     /// Every page as it can be.
-     fn looks() -> [Look; 5] {
--        let look = |view, side, blower| Look { view, side, blower, red: Some(8300) };
-+        let look = |view, side, blower| Look { view, side, blower, red: Some(8300), tone: (0, 0) };
-         [
-             look(View::Engine, Side::Right, FLAT),
-             look(View::Performance, Side::Left, FLAT),
-@@ -1104,6 +1153,32 @@ mod tests {
-         assert!(glass > 70 && page.0.iter().any(|p| p >> 24 == 255), "{glass} %");
-     }
- 
-+    /// Whatever the driver chooses, the glass stays dark, the text readable and no
-+    /// pixel becomes the layer's key; without a choice nothing changes.
-+    #[test]
-+    fn brightness_and_contrast() {
-+        assert!((0..=255u8).eq(tone_table((0, 0))));
-+        for tone in [(-50, -50), (-50, 50), (50, -50), (50, 50), (0, 50), (0, -50), (-50, 0), (50, 0)] {
-+            let t = tone_table(tone);
-+            assert!(t.is_sorted() && t[4..].iter().all(|v| *v >= 4), "{tone:?}");
-+            assert!(t[14] <= 40 && t[236] >= 110, "{tone:?}: {} {}", t[14], t[236]);
-+        }
-+        let (dim, bright) = (tone_table((-50, 0)), tone_table((50, 0)));
-+        assert!(dim[240] == 120 && bright[84] == 126 && bright[240] == 255);
-+        let (soft, hard) = (tone_table((0, -50)), tone_table((0, 50)));
-+        assert!(hard[64] < 64 && hard[192] > 192 && soft[64] > 64 && soft[192] < 192);
-+        // An update is the whole picture here too, and the glass is as see-through.
-+        let art = Art::load().expect("the pictures");
-+        let look = Look { tone: (-20, 30), ..looks()[1] };
-+        let t = tone_table(look.tone);
-+        let (mut page, mut whole, mut drawn) = (Memory(vec![0; W * H]), Memory(vec![0; W * H]), Drawn::default());
-+        for v in [demo(2.0), demo(9.0)] {
-+            art.draw(true, look, &v.with_boost(look), &mut drawn, &mut Toned(&t, &mut page));
-+        }
-+        art.draw(true, look, &demo(9.0).with_boost(look), &mut Drawn::default(), &mut Toned(&t, &mut whole));
-+        assert!(page.0 == whole.0 && page.0.iter().all(|p| p >> 24 >= GLASS >> 24 && p & 0xff_ffff >= 0x04_0404));
-+    }
-+
-     /// In a drive, with the heading as it is: what an update costs, a page.
-     #[test]
-     fn an_update_is_small() {
-@@ -1384,9 +1459,9 @@ mod tests {
+@@ -1384,9 +1389,9 @@ mod tests {
                  std::thread::sleep(Duration::from_millis(5));
              }
          }
@@ -1199,7 +1255,7 @@ index bcf462d..788c90e 100644
              while mark() != Some(page) {
                  assert!(begun.elapsed() < Duration::from_secs(5), "page {page}: {:?}", mark());
                  std::thread::sleep(Duration::from_millis(1));
-@@ -1394,7 +1469,7 @@ mod tests {
+@@ -1394,7 +1399,7 @@ mod tests {
          }
          panel.follow(None);
          assert_eq!(words()[0], 0, "down before this returns");
@@ -1357,7 +1413,7 @@ index 0000000..633f211
 +    }
 +}
 diff --git a/native/crates/livi-ui/examples/openp2000_simulator.rs b/native/crates/livi-ui/examples/openp2000_simulator.rs
-index 53e2c8c..3b398ef 100644
+index 53e2c8c..a6656cb 100644
 --- a/native/crates/livi-ui/examples/openp2000_simulator.rs
 +++ b/native/crates/livi-ui/examples/openp2000_simulator.rs
 @@ -22,6 +22,7 @@ use livi_core_proto::state::Screen as CoreScreen;
@@ -1377,15 +1433,25 @@ index 53e2c8c..3b398ef 100644
  #[path = "openp2000/bmw.rs"]
  mod bmw;
  #[path = "openp2000/notice.rs"]
-@@ -934,6 +937,7 @@ fn tell_reverse_volume(core: Option<&livi_core_client::Client>, gear: bool, told
- /// Writes the colours of the phone's and the camera's layers. Only on the real
+@@ -931,7 +934,7 @@ fn tell_reverse_volume(core: Option<&livi_core_client::Client>, gear: bool, told
+     }
+ }
+ 
+-/// Writes the colours of the phone's and the camera's layers. Only on the real
++/// Writes the colours of all layers: the menus, the gauges, the phone and the camera. Only on the real
  /// display; one that refuses them keeps the picture it has.
  fn show_picture(picture: picture::Picture) {
-+    telemetry::set_tone(picture.gauges());
      FRAMEBUFFER.with(|fb| {
-         if let Some(fb) = fb.borrow().as_ref()
-             && let Err(e) = fb.set_registers(&picture.registers())
-@@ -1608,6 +1612,10 @@ impl Controller {
+@@ -1140,7 +1143,7 @@ impl Controller {
+         let changes = mic_boost::take(changes);
+         // Settings > Car > Music in reverse: a file; core hears of it in `tell_reverse_volume`.
+         let changes = reverse_volume::take(changes);
+-        // The phone's and the camera's brightness, contrast and saturation: a file and the display's registers.
++        // Settings > Screen, brightness, contrast and saturation: a file and the display's registers.
+         let (changes, colours) = picture::take(changes);
+         if let Some(colours) = colours {
+             show_picture(colours);
+@@ -1608,6 +1611,10 @@ impl Controller {
          if !self.settings().node(&self.route).is_some_and(web_setting::is_page) {
              web_setting::forget_wifi();
          }
@@ -1396,7 +1462,7 @@ index 53e2c8c..3b398ef 100644
          let on_phones = self.on_phones();
          let on_media = self.settings().node(&self.route).and_then(livi_ui_model::settings::node::Node::route_key)
              == Some(media_ui::SETTINGS_ROUTE);
-@@ -1946,6 +1954,7 @@ impl Controller {
+@@ -1946,6 +1953,7 @@ impl Controller {
              // Web interface, is forgotten.
              ssh_access::forget();
              web_setting::forget_wifi();
@@ -1404,18 +1470,77 @@ index 53e2c8c..3b398ef 100644
          }
          self.enter_main(ui);
          if page == Page::Media {
-@@ -4520,7 +4529,9 @@ fn picture_page_checks(
+@@ -3326,7 +3334,7 @@ fn kept_checks(
+     };
+     let index_of = |label: &str| c.borrow().rows.iter().position(|r| r.label == label);
+     let labels: Vec<String> = c.borrow().rows.iter().map(|r| r.label.clone()).collect();
+-    assert_eq!(labels, ["Wireless Android Auto", "Wireless CarPlay", "Auto Connect", "Phone Appearance", "Music volume", "Navigation volume", "Voice assistant volume", "Call volume", "Driving side", "Picture"]);
++    assert_eq!(labels, ["Wireless Android Auto", "Wireless CarPlay", "Auto Connect", "Phone Appearance", "Music volume", "Navigation volume", "Voice assistant volume", "Call volume", "Driving side"]);
+     assert!(kept::wait_idle(Duration::from_secs(5)));
+     let on = c.borrow().rows[auto].checked;
+     assert_eq!(lines(), [format!("autoConn={on}")], "the four pushes, one line");
+@@ -3782,7 +3790,7 @@ fn profile_checks(
+     let full = tree(Profile::FULL);
+     let p2000 = tree(Profile { p2000: true, developer: false });
+     let developer = tree(Profile { p2000: true, developer: true });
+-    let sections = ["Connections", "Android Auto & Apple CarPlay", "Car", "Media", "Audio", "System"];
++    let sections = ["Connections", "Android Auto & Apple CarPlay", "Car", "Media", "Audio", "Screen", "System"];
+     assert_eq!(root_labels(&full), ["Devices", "General", "Car", "Audio", "Video", "Appearance", "System"]);
+     assert!(full.find(&["general", "screenSettings"]).is_some());
+     assert!(full.find(&["video", "clusterVideo"]).is_some());
+@@ -3792,7 +3800,7 @@ fn profile_checks(
+         assert!(p2000.find(&["carplay", key]).is_some(), "{key} is on the CarPlay page");
+     }
+     assert!(p2000.find(&["car", "autoSwitchOnReverse"]).is_some());
+-    for at in [["carplay", picture::PHONE], ["car", picture::CAMERA], ["car", "openp2000ReverseVolume.music"]] {
++    for at in [["screen", "openp2000Picture.screenBrightness"], ["screen", picture::CAMERA], ["car", "openp2000ReverseVolume.music"]] {
+         assert!(p2000.find(&at).is_some(), "{at:?}");
+     }
+     assert!(p2000.find(&["car", "carType"]).is_none() && p2000.find(&["car", "speedUnit"]).is_none());
+@@ -3827,15 +3835,17 @@ fn profile_checks(
+         ("Android Auto & Apple CarPlay", "settings-carplay"),
+         ("Car", "settings-car"),
+         ("Audio", "settings-audio"),
++        ("Screen", "settings-screen"),
+         ("System", "settings-system"),
+     ] {
+         down_enter(ui, 1 + index_of(label).ok_or(label)?)?;
+         assert_eq!(ui.global::<SettingsState>().get_title().as_str(), label);
+         capture(name)?;
+-        if label.starts_with("Android") {
+-            let node = c.borrow().rows.iter().find(|r| r.label == "Picture").ok_or("no Picture row")?.node;
++        if label == "Screen" {
++            picture_page_checks(ui, c, "Screen", "SCREEN", capture)?;
++            let node = c.borrow().rows.iter().find(|r| r.label == "Camera").ok_or("no Camera row")?.node;
+             c.borrow_mut().open_touch(ui, node);
+-            picture_page_checks(ui, c, "Picture", "PHONE", capture)?;
++            picture_page_checks(ui, c, "Camera", "CAMERA", capture)?;
+             c.borrow_mut().back(ui);
+             assert_eq!(ui.global::<SettingsState>().get_title().as_str(), label);
+         }
+@@ -4504,7 +4514,7 @@ fn car_setting_checks(
+     Ok(())
+ }
+ 
+-/// The Picture page and the Camera picture page: three rows at 0 %, 5 % a detent, clamped at
++/// The page Screen and its page Camera: three rows at 0 %, 5 % a detent, clamped at
+ /// 50 % either way, written to the file. Begins and ends on the page.
+ fn picture_page_checks(
+     ui: &AppWindow,
+@@ -4520,7 +4530,11 @@ fn picture_page_checks(
      let shown = || -> Vec<(String, String)> { c.borrow().rows.iter().map(|r| (r.label.clone(), r.value.clone())).collect() };
      let row = |label: &str, value: &str| (label.to_string(), value.to_string());
      assert_eq!(title(), page);
 -    assert_eq!(shown(), [row("Brightness", "0 %"), row("Contrast", "0 %"), row("Saturation", "0 %")]);
 +    let mut rows = vec![row("Brightness", "0 %"), row("Contrast", "0 %"), row("Saturation", "0 %")];
-+    rows.truncate(if keys == "GAUGES" { 2 } else { 3 });
++    if keys == "SCREEN" {
++        rows.push(row("Camera", ""));
++    }
 +    assert_eq!(shown(), rows);
      capture(&format!("picture-{slug}"))?;
      ui.global::<Focus>().set_main_index(2);
      tap(ui, "Enter")?;
-@@ -4613,10 +4624,12 @@ fn car_rows_checks(
+@@ -4613,6 +4627,7 @@ fn car_rows_checks(
      let mut labels: Vec<String> = c.borrow().rows.iter().map(|r| r.label.clone()).collect();
      let stops = labels.len() as i32;
      assert_eq!(labels.pop().as_deref(), Some("Car warnings"));
@@ -1423,30 +1548,32 @@ index 53e2c8c..3b398ef 100644
      for (row, value) in [("Maximum boost", "6 psi"), ("Supercharger", "None"), ("Engine", "Not chosen")] {
          assert_eq!(labels.pop().as_deref(), Some(row));
          assert_eq!(value_of(row).as_deref(), Some(value), "the choice without a file");
+@@ -4624,7 +4639,6 @@ fn car_rows_checks(
      }
-+    assert_eq!(labels.pop().as_deref(), Some("Telemetry picture"));
-     assert_eq!(labels.pop().as_deref(), Some("Telemetry"));
-     if tyres::available() {
-         assert_eq!(labels.pop().as_deref(), Some("Tyres"));
-@@ -4654,8 +4667,8 @@ fn car_rows_checks(
+     assert_eq!(labels.pop().as_deref(), Some("Music in reverse"));
+     assert_eq!(value_of("Music in reverse").as_deref(), Some("Not changed"), "the choice without a file");
+-    assert_eq!(labels.pop().as_deref(), Some("Camera picture"));
+     assert_eq!(labels.pop().as_deref(), Some("Camera shape"));
+     assert_eq!(value_of("Camera shape").as_deref(), Some("Stretched"), "the choice without a file");
+     if car::current().parking_sensors() {
+@@ -4654,8 +4668,8 @@ fn car_rows_checks(
      capture("car-setting-last-row")?;
      // The demo gauges: a switch and its file.
      assert!(!telemetry_setting::on(), "off without a file");
 -    for _ in 0..4 {
 -        tap(ui, "Up")?; // Car warnings, Maximum boost, Supercharger, Engine
-+    for _ in 0..6 {
-+        tap(ui, "Up")?; // Car warnings, Wheel buttons, the picture between, Maximum boost, Supercharger, Engine
++    for _ in 0..5 {
++        tap(ui, "Up")?; // Car warnings, Wheel buttons, Maximum boost, Supercharger, Engine
      }
      let switch = || c.borrow().rows.iter().find(|r| r.label == "Telemetry").map(|r| r.checked);
      for on in [true, false] {
-@@ -4692,6 +4705,55 @@ fn car_rows_checks(
-     tap(ui, "Escape")?;
-     assert_eq!(title(), "Car");
-     assert!(!file.exists() && calls().is_empty(), "neither is the car's");
-+    let node = c.borrow().rows.iter().find(|r| r.label == "Telemetry picture").ok_or("Telemetry picture")?.node;
-+    c.borrow_mut().open_touch(ui, node);
-+    picture_page_checks(ui, c, "Telemetry picture", "GAUGES", capture)?;
-+    tap(ui, "Escape")?;
+@@ -4686,12 +4700,51 @@ fn car_rows_checks(
+         assert!(std::fs::read_to_string(reverse_volume::file_path())?.ends_with(&format!("\nvolume={percent}\n")));
+         assert_eq!((reverse_volume::level(true), reverse_volume::level(false)), (f64::from(percent) / 100.0, 1.0));
+     }
+-    let node = c.borrow().rows.iter().find(|r| r.label == "Camera picture").ok_or("Camera picture")?.node;
+-    c.borrow_mut().open_touch(ui, node);
+-    picture_page_checks(ui, c, "Camera picture", "CAMERA", capture)?;
 +    // The wheel's buttons: pressed for the row, then what it does and who else gets it.
 +    let open = |label: &str| -> Result<(), Box<dyn std::error::Error>> {
 +        let node = c.borrow().rows.iter().find(|r| r.label == label).ok_or_else(|| label.to_string())?.node;
@@ -1489,13 +1616,15 @@ index 53e2c8c..3b398ef 100644
 +    choose("Button", 1)?;
 +    assert_eq!((value_of("Button").as_deref(), value_of("Action").as_deref()), (Some("Not set"), Some("Nothing")));
 +    tap(ui, "Escape")?;
-+    tap(ui, "Escape")?;
+     tap(ui, "Escape")?;
+-    assert_eq!(title(), "Car");
+-    assert!(!file.exists() && calls().is_empty(), "neither is the car's");
 +    telemetry_setting::set_holds(false);
 +    c.borrow_mut().telemetry_fitted(ui);
      // The engine: a list for each kind, all of them one choice.
      let node = c.borrow().rows.iter().find(|r| r.label == "Engine").ok_or("Engine")?.node;
      c.borrow_mut().open_touch(ui, node);
-@@ -6793,6 +6855,7 @@ fn run_with_core(
+@@ -6793,6 +6846,7 @@ fn run_with_core(
      let mut asker = cardata::Asker::default();
      // the MCU can keep a button from the car's own head unit
      let mut holds = false;
@@ -1503,7 +1632,7 @@ index 53e2c8c..3b398ef 100644
      let mut warnings = notice::Notice::default();
      // The MCU says what it can do when the unit starts, and the listener again to
      // each UI; one that has not by then has no car data.
-@@ -7031,6 +7094,9 @@ fn run_with_core(
+@@ -7031,6 +7085,9 @@ fn run_with_core(
                          car = decoder;
                      }
                      holds = cardata::holds(&event);
@@ -1513,7 +1642,7 @@ index 53e2c8c..3b398ef 100644
                      // (the panel is drawn for the wide screen only)
                      if ui.window().size().width == 1280 && telemetry_setting::set_mcu(mcu) {
                          println!("[ui] telemetry: the MCU and the car's messages: {mcu:?} ({event})");
-@@ -7047,6 +7113,21 @@ fn run_with_core(
+@@ -7047,6 +7104,21 @@ fn run_with_core(
                      let (Some(decoder), Some(message)) = (&mut car, message) else {
                          continue;
                      };
@@ -1535,7 +1664,7 @@ index 53e2c8c..3b398ef 100644
                      let news = decoder.hear(&message, now);
                      // (what it needs next may follow from what it heard)
                      ask_car(&mut asker, &car, &gauges, holds);
-@@ -7057,10 +7138,6 @@ fn run_with_core(
+@@ -7057,10 +7129,6 @@ fn run_with_core(
                          continue;
                      }
                      // (which they draw themselves, if they are up)
@@ -1546,7 +1675,7 @@ index 53e2c8c..3b398ef 100644
                      // The gauges draw it on their own layer: no frame here.
                      gauges.hear(car.readings());
                      if news == cardata::News::Gauges {
-@@ -7400,16 +7477,34 @@ fn nothing_over_page(ui: &AppWindow, c: &Controller, reversing: bool) -> bool {
+@@ -7400,16 +7468,34 @@ fn nothing_over_page(ui: &AppWindow, c: &Controller, reversing: bool) -> bool {
          && c.pairing.is_none()
  }
  

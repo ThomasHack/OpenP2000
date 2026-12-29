@@ -26,6 +26,18 @@ are from the simulator. The values and the map are made up, boost is an estimate
 | --- | --- |
 | <img src="images/ui-pages-home.png" width="420" alt="Home screen with the Performance page at the right"> | <img src="images/ui-pages-flat-tyre.png" width="420" alt="Flat tyre in red in place of the page title"> |
 
+### Wheel buttons and Screen (next version)
+
+In Settings > Car and in Settings. From the simulator.
+
+| Wheel buttons | One button |
+| --- | --- |
+| <img src="images/ui-settings-wheel-buttons.png" width="420" alt="Wheel buttons: four buttons, the first set to Next telemetry page, and Clear all buttons"> | <img src="images/ui-settings-wheel-button.png" width="420" alt="One button: Button, Action and Clear this button"> |
+
+| Screen | Screen > Camera |
+| --- | --- |
+| <img src="images/ui-settings-screen.png" width="420" alt="Screen settings: Brightness, Contrast, Saturation and Camera"> | <img src="images/ui-settings-screen-camera.png" width="420" alt="Camera page with its own Brightness, Contrast and Saturation"> |
+
 ### Telemetry and car warnings (0.10.0, experiment)
 
 These need a vehicle MCU that reports car data. The original MCU firmware does

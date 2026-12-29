@@ -29,14 +29,14 @@ Signed-off-by: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
  .../livi-ui-model/src/settings/first_setup.rs |   8 +-
  .../crates/livi-ui-model/src/settings/mod.rs  |   8 +-
  .../crates/livi-ui-model/src/settings/view.rs |  15 +-
- .../livi-ui/examples/openp2000/faults.rs      | 403 +++++++++++++
+ .../livi-ui/examples/openp2000/faults.rs      | 425 +++++++++++++
  .../livi-ui/examples/openp2000/setup.rs       |   1 +
  .../livi-ui/examples/openp2000_simulator.md   |   5 +-
  .../livi-ui/examples/openp2000_simulator.rs   | 190 +++++-
  native/crates/livi-ui/src/lib.rs              |   1 +
  native/crates/livi-ui/ui/app.slint            |   5 +-
  native/crates/livi-ui/ui/home.slint           |  22 +-
- 13 files changed, 1656 insertions(+), 26 deletions(-)
+ 13 files changed, 1678 insertions(+), 26 deletions(-)
  create mode 100644 native/crates/livi-ui-model/src/settings/fault_texts.tsv
  create mode 100644 native/crates/livi-ui-model/src/settings/faults.rs
  create mode 100644 native/crates/livi-ui/examples/openp2000/faults.rs
@@ -1206,10 +1206,10 @@ index 030a2e04..adea49a0 100644
          } else if dsp_eq::is_page(node) {
 diff --git a/native/crates/livi-ui/examples/openp2000/faults.rs b/native/crates/livi-ui/examples/openp2000/faults.rs
 new file mode 100644
-index 00000000..ed0239de
+index 00000000..a1f8fc31
 --- /dev/null
 +++ b/native/crates/livi-ui/examples/openp2000/faults.rs
-@@ -0,0 +1,403 @@
+@@ -0,0 +1,425 @@
 +// SPDX-FileCopyrightText: 2026 Yoni Gozman
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +// Additional terms: see NOTICE
@@ -1245,6 +1245,8 @@ index 00000000..ed0239de
 +/// How long a unit may take for its answer, for each next part, and if it asks for time.
 +const UNIT_ANSWERS: Duration = Duration::from_millis(1500);
 +const UNIT_WAITS: Duration = Duration::from_secs(6);
++/// The MCU's bus controller tries a message once; on a busy bus one can be lost, ours or its go-on.
++const TRIES: usize = 3;
 +/// No unit is waited for longer than this, whatever it says.
 +const LONGEST: Duration = Duration::from_secs(20);
 +
@@ -1393,7 +1395,14 @@ index 00000000..ed0239de
 +
 +/// Reads one unit's list into the page. Whether to go on.
 +fn read(at: usize, send: Send, lines: &Receiver<Line>) -> Result<(), &'static str> {
-+    let found = match ask(UNITS[at].address, READ, send, lines) {
++    let mut answer = Outcome::Silence;
++    for _ in 0..TRIES {
++        answer = ask(UNITS[at].address, READ, send, lines);
++        if !matches!(answer, Outcome::Silence | Outcome::Broken) {
++            break;
++        }
++    }
++    let found = match answer {
 +        Outcome::Answer(answer) => codes(&answer).map_or(Found::Unreadable, Found::Codes),
 +        Outcome::Broken => Found::Unreadable,
 +        Outcome::Silence => Found::NoAnswer,
@@ -1604,6 +1613,19 @@ index 00000000..ed0239de
 +        let fault = |code, status| Fault { code, status };
 +        assert_eq!(faults::get(0), Found::Codes(vec![fault(0x279e, 0x24), fault(0x29f4, 0xa0)]));
 +        assert_eq!((faults::get(4), faults::get(6), faults::get(1)), (Found::Unreadable, Found::Codes(Vec::new()), Found::NotRead));
++        // the first request is lost on the bus, then the go-on: the third one brings the list
++        let tried = std::cell::Cell::new(0);
++        let mut lossy = |unit: u8, job: u8| {
++            tried.set(tried.get() + 1);
++            tx.send(line(unit, job, 0, &[])).unwrap();
++            match tried.get() {
++                1 => true,
++                2 => tx.send(line(unit, job, 0, &["0810085802279e24"])).is_ok(),
++                _ => tx.send(line(unit, job, 0, &["04025800"])).is_ok(),
++            }
++        };
++        read(6, &mut lossy, &rx).unwrap();
++        assert_eq!((faults::get(6), tried.get()), (Found::Codes(Vec::new()), 3));
 +        faults::end(None);
 +        assert_eq!(faults::value()["status"], "3 faults, 3 units answered");
 +        car.borrow_mut().1.clear();

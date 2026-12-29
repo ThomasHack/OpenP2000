@@ -4,7 +4,7 @@
 build 06 of the MCU extension, a separate project
 ([openp2000-mcu](https://github.com/gozmanyoni/openp2000-mcu)), which is not published
 and which nobody has run on a unit. Its first version needed one flash page more than the
-vendor's application; since the evening of 2026-12-29 it fits into the same pages (1620
+vendor's application; since the evening of 2026-12-29 it fits into the same pages (1636
 bytes of 1680). Most of its code was rewritten for that, the relay and the buttons
 that run on a car since builds 04 and 05 included.
 
@@ -18,6 +18,9 @@ that run on a car since builds 04 and 05 included.
   units are read again afterwards, so a fault that is still there shows again.
 - The airbags' codes are shown and not cleared. The MCU refuses that too, and it refuses
   clearing while the engine runs, and both jobs while another tester is on the bus.
+- The MCU's bus controller tries a message once, so on a busy bus one can be lost. A unit
+  that gives no answer, or half of one, is asked up to three times. "Cleared" is what the
+  unit says and the second reading shows, never that the request was sent.
 - Tyre pressures would be the second page. Not built: they need sensors in the wheels.
 
 ## The way of a request
@@ -54,7 +57,7 @@ that run on a car since builds 04 and 05 included.
 ## Checks that ran
 
 - The two C programs: `p2000-mcu-ready-test.py`, `p2000-mculisten-test.py`, no failure.
-- UI: 313 tests of the settings model, 172 of the UI; the screen checks at 1280x480 (CIC)
+- UI: 314 tests of the settings model, 174 of the UI; the screen checks at 1280x480 (CIC)
   and 400x240 (PCM).
 - All together, in a private simulator: the vendor's MCU application with build 06, the
   two programs, the UI and made-up units. Read, clear with the engine running (refused)
@@ -63,7 +66,14 @@ that run on a car since builds 04 and 05 included.
 - The same application with and without build 06 on the same traffic, a recorded M3
   drive included: what the vendor's code sends stays the same.
 
-Not run: the build for the unit, an image, the unit, a car.
+- A second look at the MCU's code found one fault, fixed the same day: a tester that started
+  while a unit was still listened to had its answers taken for ours, and the MCU sent `30`
+  frames beside it. Now it stops at the first frame of another tester.
+
+The listener is in the start-up kernel, so both cars' `BASE` changed. In the CIC's, that
+program is the only one of 87 files that differs from the pinned one before.
+
+Not run: the unit, a car.
 
 ## Not known
 

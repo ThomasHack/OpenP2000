@@ -611,6 +611,29 @@ static void forward_messages(const uint8_t *p, unsigned n, double t)
 		forward_line(all, out);
 }
 
+/* 16/44: one unit's fault codes, because Linux asked for them (p2000-mcu-ready
+ * --fault-codes; openp2000-mcu project, minor number 2). Format, unit, job, result
+ * (0: the request is on the car's bus), then up to six of the unit's own messages, 8
+ * bytes each: the length, then what follows its first byte. Putting them together and
+ * reading them is the UI's matter. */
+static void forward_faults(const uint8_t *p, unsigned n)
+{
+	char line[512];
+	unsigned i;
+	int out;
+
+	if (n < 4 || (n - 4) % 8 || n > 4 + 6 * 8 || p[0] != CAR_FORMAT)
+		return;
+	out = snprintf(line, sizeof line, "{\"signal\":\"faults\",\"unit\":%u,\"job\":%u,\"result\":%u,\"parts\":[",
+		       p[1], p[2], p[3]);
+	for (i = 4; i < n; i++)
+		out += snprintf(line + out, sizeof line - out, "%s%u%s", i % 8 != 4 ? "," : i > 4 ? ",[" : "[",
+				p[i], i % 8 == 3 ? "]" : "");
+	out += snprintf(line + out, sizeof line - out, "]}\n");
+	printf("  fault codes: unit %02x, job %u, result %u", p[1], p[2], p[3]);
+	forward_line(line, out);
+}
+
 static void decode(const uint8_t *f, unsigned len)
 {
 	unsigned grp = f[2], cmd = f[3], n = f[4], i;
@@ -646,6 +669,8 @@ static void decode(const uint8_t *f, unsigned len)
 	}
 	else if (grp == 0x16 && cmd == 0x41)
 		forward_mcu(p, n);
+	else if (grp == 0x16 && cmd == 0x44)
+		forward_faults(p, n);
 	else if (grp == 0x13 && cmd == 0x20 && n >= 5) {
 		printf("  touch state=%u x=%u y=%u", p[0], p[1] << 8 | p[2], p[3] << 8 | p[4]);
 		forward_touch(p);

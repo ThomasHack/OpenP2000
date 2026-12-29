@@ -31,6 +31,15 @@
  *       (ignition, gear, warnings...) and stops by itself. Only an MCU whose 16/41
  *       says minor number 1 or more knows it (openp2000-mcu, build 05).
  *
+ *   p2000-mcu-ready --fault-codes read|clear --unit HH [--send]   only 16/c4, nothing
+ *       else: the MCU asks one unit of the car (its address, 2 hex digits) for its
+ *       fault codes, or to clear them. This is the one thing here that puts a message
+ *       on the car's bus. Which bytes that are is fixed in the MCU, and it has the
+ *       last word: it clears only while the car says that the engine stands still,
+ *       and does neither while another tester is at work. The UI calls it when the
+ *       driver asks for it, never by itself, and only with an MCU whose 16/41 says
+ *       minor number 2 or more (openp2000-mcu, build 06: simulator only).
+ *
  * After a cold start the MCU reports keys (13/21) and its other events only
  * once its RAM ready flag is set, and only a 13/59, a 16/70 or (in a
  * strap-change window) an 11/58 from the SoC sets it (docs/vendor-system/MCU.md, "What the
@@ -125,7 +134,8 @@ static void usage(void)
 			"       p2000-mcu-ready --send [--tty PATH] [--gate-file PATH] [--settings-file PATH]\n"
 			"       p2000-mcu-ready --settings-only [--send] [same options]\n"
 			"       p2000-mcu-ready --car-data 0..255 [--listen HEX14,...] [--send] [--tty PATH] [--gate-file PATH]\n"
-			"       p2000-mcu-ready --hold 0..10 [--rules HEX14,...] [--send] [--tty PATH] [--gate-file PATH]\n");
+			"       p2000-mcu-ready --hold 0..10 [--rules HEX14,...] [--send] [--tty PATH] [--gate-file PATH]\n"
+			"       p2000-mcu-ready --fault-codes read|clear --unit HH [--send] [--tty PATH] [--gate-file PATH]\n");
 }
 
 /*
@@ -500,7 +510,7 @@ int main(int argc, char **argv)
 	const char *tty = NULL, *gate = NULL, *sfile = NULL;
 	struct termios tio;
 	size_t len, i;
-	int send = 0, fd, r, node, nset, rc, sent_ready = 0, only = 0, sent_any = 0, car = -1, hold = -1, nentries = -1, nrules = -1, nlist = 0;
+	int send = 0, fd, r, node, nset, rc, sent_ready = 0, only = 0, sent_any = 0, car = -1, hold = -1, nentries = -1, nrules = -1, nlist = 0, codes = 0, unit = -1;
 
 	for (r = 1; r < argc; r++) {
 		if (!strcmp(argv[r], "--send"))
@@ -537,6 +547,19 @@ int main(int argc, char **argv)
 				usage();
 				return 2;
 			}
+		} else if (!strcmp(argv[r], "--fault-codes") && r + 1 < argc) {
+			r++;
+			codes = !strcmp(argv[r], "read") ? 1 : !strcmp(argv[r], "clear") ? 2 : 0;
+			if (!codes) {
+				usage();
+				return 2;
+			}
+		} else if (!strcmp(argv[r], "--unit") && r + 1 < argc) {
+			if (strlen(argv[++r]) != 2 || strspn(argv[r], "0123456789abcdefABCDEF") != 2) {
+				usage();
+				return 2;
+			}
+			unit = strtoul(argv[r], NULL, 16);
 		} else if (!strcmp(argv[r], "--dry-run") || !strcmp(argv[r], "-n"))
 			send = 0;
 		else if (!strcmp(argv[r], "--tty") && r + 1 < argc)
@@ -562,6 +585,10 @@ int main(int argc, char **argv)
 	}
 	/* The two requests go alone; a hold needs its buttons, and buttons a hold. */
 	if ((hold >= 0 && (car >= 0 || only || nentries >= 0)) || (nrules >= 0 && hold < 0) || (hold > 0 && nrules < 0)) {
+		usage();
+		return 2;
+	}
+	if (!codes != (unit < 0) || (codes && (car >= 0 || hold >= 0 || only))) {
 		usage();
 		return 2;
 	}
@@ -597,14 +624,19 @@ int main(int argc, char **argv)
 
 		len = frame(f, 0x00, 0x16, 0xc3, p, 2);
 		print_frame("16/c3 hold", f, len);
+	} else if (codes) {	/* likewise */
+		unsigned char p[3] = { CAR_FORMAT, unit, codes };
+
+		len = frame(f, 0x00, 0x16, 0xc4, p, 3);
+		print_frame("16/c4 fault codes", f, len);
 	} else if (!only)
 		print_frame("13/59 ready", f, len);
 
 	/* The settings: validated before anything is opened or sent. */
 	if (!sfile)
 		sfile = access(SETTINGS_VAR, F_OK) == 0 ? SETTINGS_VAR : SETTINGS_ETC;
-	nset = car >= 0 || hold >= 0 ? 0 : load_settings(sfile);
-	if (car >= 0 || hold >= 0)
+	nset = car >= 0 || hold >= 0 || codes ? 0 : load_settings(sfile);
+	if (car >= 0 || hold >= 0 || codes)
 		;
 	else if (nset < 0)
 		printf("car settings: %s invalid or unreadable: none will be sent\n", sfile);

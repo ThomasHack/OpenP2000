@@ -12,9 +12,7 @@
  * one interrupt per field and one per frame; no pixel is copied. Userspace is
  * not involved: the camera picture appears even if the UI is dead.
  *
- * Differences to stock: the picture goes to VIDEO1 (layer 3; priority 4 =
- * topmost with the firmware priorities, inferred; a 4.19 test on 2026-11-18
- * saw nothing on VIDEO1 at that priority) instead of VIDEO2, so CarPlay's
+ * Differences to stock: the picture goes to VIDEO1 (layer 3) instead of VIDEO2, so CarPlay's
  * decoder can keep writing VIDEO2 meanwhile; only every
  * second field is deinterlaced (30 frames/s for NTSC); the reverse input is
  * polled (our GPIO driver has no interrupts); the RN6752 tables are stock's
@@ -29,8 +27,8 @@
  *        frame for the "field" and "frame" sysfs files. No display change.
  * mode=2 DISPLAY: on reverse shows the camera on VIDEO1 until reverse ends,
  *        in the camera area of the UI's reverse view (out_*), with VIDEO1
- *        moved under the UI's layer (prio=1) so the UI's guide lines stay on
- *        top, and VIDEO2 (CarPlay) hidden until reverse ends (hide_video2).
+ *        moved under the UI's layer (prio=1) so the UI's guide lines and
+ *        sensors stay on top, and VIDEO2 (CarPlay) hidden until reverse ends (hide_video2).
  *        Never a frozen frame: the picture is hidden while the decoder
  *        reports no video (status bit 4, polled every status_ms) and when no
  *        new frame came for frame_timeout_ms; it shows again with fresh
@@ -122,8 +120,8 @@ MODULE_PARM_DESC(layer, "LCD layer: 3 VIDEO1 (default), 4 VIDEO2 (stock's, CarPl
 
 static int prio = 1;
 module_param(prio, int, 0444);
-MODULE_PARM_DESC(prio, "layer 3 only: 1 (default) VIDEO1 and OSD1 swap places in the layer order while the picture shows "
-		 "(camera under the UI's guide lines, over VIDEO2), 0 the firmware's order (VIDEO1 above the UI, inferred)");
+MODULE_PARM_DESC(prio, "layer 3 only: 1 (default) the UI's layer goes over VIDEO1 while the picture shows "
+		 "(camera under the UI's guide lines and sensors), 0 the firmware's order (VIDEO1 above the UI, inferred)");
 
 static bool hide_video2 = true;
 module_param(hide_video2, bool, 0444);
@@ -303,8 +301,8 @@ struct revcam {
 	bool no_video;			/* decoder status bit 4 at the last poll */
 	bool busy;			/* layer 4 refused: CarPlay shows on VIDEO2 */
 	bool v2_hidden;			/* VIDEO2 hidden by us until reverse ends */
-	bool prio_set;			/* LCDC 0x60 swapped by us; prio0_saved restores it */
-	u32 prio0_saved;
+	bool prio_set;			/* layer order (LCDC 0x60, 0x64) set by us; the saved values restore it */
+	u32 prio0_saved, prio1_saved;
 	unsigned long last_shown;	/* jiffies of the last frame put on the layer */
 	unsigned long n_shows, n_hides, n_lost_timeout, n_lost_decoder, n_v2_rehide, n_v2_left;
 	struct timer_list watch_timer;	/* frozen-frame watchdog */
@@ -536,33 +534,41 @@ static void layer_setup(struct revcam *rc)
 
 #define CTL_VIDEO1		BIT(5)
 #define CTL_VIDEO2		BIT(6)
-#define PRIO_VIDEO1(v)		((v) & 0x7)		/* LCDC 0x60 [2:0] */
-#define PRIO_OSD1(v)		(((v) >> 8) & 0x7)	/* LCDC 0x60 [10:8] */
+#define PRIO0_MASK		0x07070707	/* LCDC 0x60: VIDEO1 [2:0], OSD1 [10:8], OSD2 [18:16], OSD3 [26:24] */
+#define PRIO1_MASK		0x7		/* LCDC 0x64: VIDEO2 [2:0]; the rest is blending, the LCD driver's */
+#define PRIO0_CAMERA		0x04000301	/* VIDEO1 1, OSD1 3, OSD2 0, OSD3 4 */
+#define PRIO1_CAMERA		0x2		/* VIDEO2 2 */
+
+static void prio_write(struct revcam *rc, u32 p0, u32 p1)
+{
+	wr(rc->lcdc, LCDC_PRIO0, (rd(rc->lcdc, LCDC_PRIO0) & ~PRIO0_MASK) | (p0 & PRIO0_MASK));
+	wr(rc->lcdc, LCDC_PRIO1, (rd(rc->lcdc, LCDC_PRIO1) & ~PRIO1_MASK) | (p1 & PRIO1_MASK));
+}
 
 /*
  * Before the first picture of a reverse (layer 3 only): VIDEO1 under the UI's
- * layer (prio=1) and VIDEO2 hidden (hide_video2). The firmware's priorities
- * (0x60 = 03000204: VIDEO1 4, OSD1 2, OSD2 0, OSD3 3; 0x64 [2:0] VIDEO2 1) put
- * VIDEO1 on top if a higher number is higher up, which is inferred from
- * CarPlay's VIDEO2 (1) showing only through transparent OSD1 (2) pixels. The
- * swap gives VIDEO1 2 and OSD1 4: from the bottom OSD2, VIDEO2, VIDEO1, OSD3,
- * OSD1. The LCD driver never writes 0x60. Called with rc->lock held.
+ * layer (prio=1) and VIDEO2 hidden (hide_video2).
+ *
+ * The five fields of 0x60 and 0x64 are a permutation of 0..4. That each is its
+ * layer's height is not so: this driver first only swapped VIDEO1 and OSD1 of
+ * the firmware's 03000204/1, and on the car the camera covered the UI. The
+ * fields may be places that hold layer numbers. The values here put the UI over
+ * VIDEO1 in every such reading that fits what was seen on the car
+ * (tests/test_revcam_layers.py). VIDEO2 may end up over the UI, but is hidden;
+ * OSD2 and OSD3 are not up in reverse.
+ * The LCD driver never writes these fields. Called with rc->lock held.
  */
 static void display_take(struct revcam *rc)
 {
-	u32 p;
-
 	if (layer != 3)
 		return;
 	if (prio && !rc->prio_set) {
-		p = rd(rc->lcdc, LCDC_PRIO0);
-		if (PRIO_VIDEO1(p) > PRIO_OSD1(p)) {
-			rc->prio0_saved = p;
-			wr(rc->lcdc, LCDC_PRIO0, (p & ~0x707) | PRIO_OSD1(p) | PRIO_VIDEO1(p) << 8);
-			rc->prio_set = true;
-			dev_info(rc->dev, "layer order: VIDEO1 under the UI (0x60 %08x -> %08x)\n",
-				 p, rd(rc->lcdc, LCDC_PRIO0));
-		}
+		rc->prio0_saved = rd(rc->lcdc, LCDC_PRIO0);
+		rc->prio1_saved = rd(rc->lcdc, LCDC_PRIO1);
+		prio_write(rc, PRIO0_CAMERA, PRIO1_CAMERA);
+		rc->prio_set = true;
+		dev_info(rc->dev, "layer order: VIDEO1 under the UI (0x60 %08x -> %08x, 0x64 %08x -> %08x)\n",
+			 rc->prio0_saved, rd(rc->lcdc, LCDC_PRIO0), rc->prio1_saved, rd(rc->lcdc, LCDC_PRIO1));
 	}
 	if (hide_video2 && !rc->v2_hidden && (rd(rc->lcdc, LCDC_CONTROL) & CTL_VIDEO2)) {
 		ark168vin_set_display(4, VIN_HIDE_WINDOW, NULL);
@@ -620,9 +626,10 @@ static void layer_hide(struct revcam *rc, const char *why)
 		dev_info(rc->dev, "picture hidden (%s)\n", why);
 	}
 	if (rc->prio_set) {
-		wr(rc->lcdc, LCDC_PRIO0, rc->prio0_saved);
+		prio_write(rc, rc->prio0_saved, rc->prio1_saved);
 		rc->prio_set = false;
-		dev_info(rc->dev, "layer order restored (0x60 %08x)\n", rd(rc->lcdc, LCDC_PRIO0));
+		dev_info(rc->dev, "layer order restored (0x60 %08x, 0x64 %08x)\n",
+			 rd(rc->lcdc, LCDC_PRIO0), rd(rc->lcdc, LCDC_PRIO1));
 	}
 }
 

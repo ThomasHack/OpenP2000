@@ -276,6 +276,10 @@ fake; stick; mkstate var/lib/bluetooth/../../../etc/x 2>/dev/null; run
 	ok "NAND_STATE_COPY keeps var/lib/openp2000/call-audio.conf (allowed by state_path_ok)" || bad "call-audio.conf not in NAND_STATE_COPY"
 (. "$K/install/nand-root.sh"; case " $NAND_STATE_COPY " in *" var/lib/openp2000/mic-boost.conf "*) state_path_ok var/lib/openp2000/mic-boost.conf ;; *) false ;; esac) &&
 	ok "NAND_STATE_COPY keeps var/lib/openp2000/mic-boost.conf (allowed by state_path_ok)" || bad "mic-boost.conf not in NAND_STATE_COPY"
+(. "$K/install/nand-root.sh"; case " $NAND_STATE_COPY " in *" var/lib/openp2000/picture.conf "*) state_path_ok var/lib/openp2000/picture.conf ;; *) false ;; esac) &&
+	ok "NAND_STATE_COPY keeps var/lib/openp2000/picture.conf (allowed by state_path_ok)" || bad "picture.conf not in NAND_STATE_COPY"
+(. "$K/install/nand-root.sh"; case " $NAND_STATE_COPY " in *" var/lib/openp2000/reverse-volume.conf "*) state_path_ok var/lib/openp2000/reverse-volume.conf ;; *) false ;; esac) &&
+	ok "NAND_STATE_COPY keeps var/lib/openp2000/reverse-volume.conf (allowed by state_path_ok)" || bad "reverse-volume.conf not in NAND_STATE_COPY"
 (. "$K/install/nand-root.sh"; case " $NAND_STATE_COPY " in *" var/lib/openp2000/telemetry.conf "*) state_path_ok var/lib/openp2000/telemetry.conf ;; *) false ;; esac) &&
 	ok "NAND_STATE_COPY keeps var/lib/openp2000/telemetry.conf (allowed by state_path_ok)" || bad "telemetry.conf not in NAND_STATE_COPY"
 (. "$K/install/nand-root.sh"; case " $NAND_STATE_COPY " in *" var/lib/openp2000/webui.conf "*) state_path_ok var/lib/openp2000/webui.conf ;; *) false ;; esac) &&

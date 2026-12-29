@@ -337,6 +337,27 @@ def main():
                  ["--car-data"], ["--car-data", "2", "--settings-only"]):
         rc, out, err, got = run_reading(tool, [*args, "--send", "--tty", name] if len(args) > 1 else ["--send", *args], master)
         check(rc == 2 and got == b"", "%s: usage error, nothing written (rc %d)" % (args, rc))
+
+    # 5c buttons that the CIC shall not see (minor number 1): the rules, then for how long
+    source = "000001d6814000"
+    rc, out, err, got = run_reading(tool, ["--hold", "3", "--rules", source, "--send", "--tty", name], master)
+    documented = bytes.fromhex("fa 00 16 c2 0a 02 01 00 00 00 01 d6 81 40 00"), bytes.fromhex("fa 00 16 c3 02 02 03")
+    check(rc == 0 and got == wire(0xc2, documented[0][5:]) + wire(0xc3, documented[1][5:]) and got.startswith(documented[0]) and documented[1] in got,
+          "--hold 3 writes the rule and the time as documented, nothing else (got %s)" % got.hex(" "))
+    rc, out, err, got = run_reading(tool, ["--hold", "3", "--rules", source, "--tty", name], master)
+    check(rc == 0 and got == b"" and "16/c3 hold" in out, "--hold dry run: printed, nothing written")
+    rc, out, err, got = run_reading(tool, ["--hold", "0", "--send", "--tty", name], master)
+    check(rc == 0 and got == wire(0xc3, b"\x02\x00"), "--hold 0 stops it (got %s)" % got.hex(" "))
+    eight = ["000001d681%02x00" % (1 << n) for n in range(8)]
+    rc, out, err, got = run_reading(tool, ["--hold", "10", "--rules", ",".join(eight), "--send", "--tty", name], master)
+    parts = [wire(0xc2, bytes([2, 8, at]) + bytes.fromhex("".join(eight[at:at + 2]))) for at in range(0, 8, 2)]
+    check(rc == 0 and got == b"".join(parts) + wire(0xc3, b"\x02\x0a") and max(map(len, parts)) <= 24, "--hold with 8 buttons: 4 frames of 24 bytes at most")
+    for args in (["--hold", "11", "--rules", source], ["--hold", "-1", "--rules", source], ["--hold", "3x", "--rules", source], ["--hold", "3"],
+                 ["--rules", source], ["--hold", "3", "--rules", ""], ["--hold", "3", "--rules", ",".join(eight + [source])], ["--hold", "3", "--rules", source[:-1]],
+                 ["--hold", "3", "--rules", source, "--car-data", "30"], ["--hold", "3", "--rules", source, "--listen", two[0]],
+                 ["--hold", "0", "--settings-only"]):
+        rc, out, err, got = run_reading(tool, [*args, "--send", "--tty", name], master)
+        check(rc == 2 and got == b"", "%s: usage error, nothing written (rc %d)" % (" ".join(args)[:60], rc))
     os.close(master)
     os.close(slave)
 

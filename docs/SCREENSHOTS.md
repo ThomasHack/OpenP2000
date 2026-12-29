@@ -8,6 +8,36 @@ works on the car is in [STATUS.md](STATUS.md).
 
 ## The unit's screen
 
+### Telemetry in three pages (0.11.0)
+
+A button of the steering wheel, chosen in Settings, goes to the next page. The pictures
+are from the simulator. The values and the map are made up, boost is an estimate, and the gauges need
+[the MCU extension](https://github.com/gozmanyoni/openp2000-mcu).
+
+| Engine | Performance, with a supercharger chosen |
+| --- | --- |
+| <img src="images/ui-pages-engine.png" width="420" alt="Panel beside a map: coolant 88 °C in large numbers, oil and battery below"> | <img src="images/ui-pages-performance.png" width="420" alt="Panel beside a map: estimated boost 2.5 psi with a bar, power, torque and pedal below"> |
+
+| Trip | Performance, any other engine |
+| --- | --- |
+| <img src="images/ui-pages-trip.png" width="420" alt="Panel beside a map: range 380 km, fuel and outside temperature below"> | <img src="images/ui-pages-power.png" width="420" alt="Panel beside a map: power 355 hp, torque and pedal below"> |
+
+| On Home | Flat tyre |
+| --- | --- |
+| <img src="images/ui-pages-home.png" width="420" alt="Home screen with the Performance page at the right"> | <img src="images/ui-pages-flat-tyre.png" width="420" alt="Flat tyre in red in place of the page title"> |
+
+### Wheel buttons and Screen (0.11.0)
+
+In Settings > Car and in Settings. From the simulator.
+
+| Wheel buttons | One button |
+| --- | --- |
+| <img src="images/ui-settings-wheel-buttons.png" width="420" alt="Wheel buttons: four buttons, the first set to Next telemetry page, and Clear all buttons"> | <img src="images/ui-settings-wheel-button.png" width="420" alt="One button: Button, Action and Clear this button"> |
+
+| Screen | Screen > Camera |
+| --- | --- |
+| <img src="images/ui-settings-screen.png" width="420" alt="Screen settings: Brightness, Contrast, Saturation and Camera"> | <img src="images/ui-settings-screen-camera.png" width="420" alt="Camera page with its own Brightness, Contrast and Saturation"> |
+
 ### Telemetry and car warnings (0.10.0, experiment)
 
 These need a vehicle MCU that reports car data. The original MCU firmware does

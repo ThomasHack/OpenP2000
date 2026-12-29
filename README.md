@@ -131,7 +131,7 @@ never run on a unit.
 | Wired CarPlay (iPhone in the USB port), music and Siri | Confirmed on the car |
 | iDrive knob, keys and steering wheel buttons | Confirmed on the car |
 | Call echo cancellation (WebRTC, 2024) | Confirmed on the car |
-| Reverse view with steering guide lines and parking sensors | Confirmed on the car, also when the unit starts in reverse (0.7.1) |
+| Reverse view with steering guide lines and parking sensors | Confirmed on the car, also when the unit starts in reverse (0.7.1) and over the live camera picture (0.11.0) |
 | Live reverse camera picture | Worked well on the car with a 0.9.2 test image; on by default since 0.7.1. Size and shape are in Settings (0.9.2) |
 | 16-band graphic equalizer, on the screen and in the web interface | Confirmed on the car |
 | Settings and phone pairing kept across power-offs | Confirmed on the car |
@@ -141,6 +141,8 @@ never run on a unit.
 | 5 GHz Wi-Fi access point on the mainline `rtw88` driver | Confirmed on the car (20 MHz; 80 MHz not yet) |
 | UI and CarPlay on upstream LIVI 11.0.0 (0.9.1) | A test image worked well on the car; its new parts were not each tried |
 | Telemetry beside CarPlay and car warnings (0.10.0, experiment), only with [an extended MCU](https://github.com/gozmanyoni/openp2000-mcu) | Live gauges confirmed on my car; the warnings with an earlier test build |
+| Telemetry in three pages and wheel buttons of your choice (0.11.0), only with the extended MCU | Confirmed on my car |
+| Screen and camera brightness, contrast and saturation, music in reverse (0.11.0) | In a test image that worked well on the car; not each setting was noted |
 | Per-unit Wi-Fi passphrase | Built |
 | U-Boot boot logo, signed over-the-air updates | Offline |
 | Android Auto; touch input (PCM 3.0 profile only) | Built, not confirmed on my car |

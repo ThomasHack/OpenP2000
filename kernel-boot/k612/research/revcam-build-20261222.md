@@ -238,3 +238,22 @@ stock kernel did detect it as NTSC (`docs/vendor-system/MCU.md`).
 
 Checks (offline): `ark-revcam.c` builds with W=1 and `-Werror` against the spike tree. No image was
 built from this change alone.
+
+## 8. The UI over the picture (2026-12-29)
+
+**On the car [owner's report, no log read].** BMW with CIC: the guide lines and the sensor display show in reverse until
+the camera's picture comes, then the picture covers them. The same was seen on 2026-12-24.
+
+**So the reading of section 1 is wrong [I].** Were each field of 0x60/0x64 its layer's height, the swap to `03000402`
+would have put the UI on top. The UI itself draws them on: only pixels it draws nothing on are holes [V code].
+The fields may be places that hold layer numbers.
+
+**Now `04000301`/`2`** (VIDEO1 1, OSD1 3, OSD2 0, OSD3 4, VIDEO2 2). Of all ways to number the layers, from the bottom up
+or the top down, 30 fit what was seen: CarPlay (VIDEO2) under the UI (OSD1) and under the gauges (OSD3) with the firmware's
+values, the camera (VIDEO1) over the UI with the first swap. These values put the UI over the camera in all 30
+(`tests/test_revcam_layers.py`). Only the order fields are written, and restored after; the blend bits of 0x64 stay.
+
+- VIDEO2 may lie over the UI in some of them: with `REVCAM_HIDE_VIDEO2=0` CarPlay could cover the reverse view.
+- `ark-revcam.c` builds with W=1 and `-Werror` against the spike tree.
+- **On the car, 2026-12-29 [owner's report, no log read]:** test image overlay1; the guide lines and sensors stay on the
+  picture.

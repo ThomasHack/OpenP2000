@@ -13,7 +13,15 @@ To release, add bullets under "Unreleased" and run
 
 ## Unreleased
 
-- Home > Vehicle > Fault codes reads the fault codes of six of the car's units and clears them if you choose it, with a text for 458 codes from the Klemme15 project, not each checked on a car. It says for each unit what clearing did. Engine, gearbox and stability control cannot be reached from the unit; airbag codes are only shown. Clearing erases what a workshop would look for, so note the codes first, and use it parked. It needs build 06 of the separate [openp2000-mcu](https://github.com/ygoz88/openp2000-mcu), which sends on the car's bus; without it Home is as before. *On the car,* one car on one day. The notice about a modified MCU has to be accepted again.
+Nothing yet.
+
+## 0.13.0 (2026-12-29)
+
+- New on Home: Vehicle > Fault codes. It reads the car's fault codes and clears them if you choose to, and says for each unit what clearing did. 458 codes have a text, from the Klemme15 project, not each checked on a car. *On the car,* one car on one day, in a test image without 0.12.1's change to the warnings.
+- It needs build 06 of the separate [openp2000-mcu](https://github.com/ygoz88/openp2000-mcu), which sends on the car's bus. Without it Home is as before.
+- Not from here: engine, gearbox and stability control, and clearing airbag codes.
+- Use it parked, and note the codes first: clearing erases what a workshop would look for.
+- With a modified MCU, the notice about it has to be accepted again after this update.
 
 ## 0.12.1 (2026-12-29)
 

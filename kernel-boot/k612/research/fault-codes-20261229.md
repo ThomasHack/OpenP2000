@@ -13,7 +13,7 @@ that run on a car since builds 04 and 05 included.
 
 - Home gets a fourth entry, Vehicle, only with an MCU that says it can ask the car
   (`16/41`, minor number 2) and whose notice was accepted. Wide screen only.
-- Fault codes > Read asks 11 units of a BMW E9x, one after the other, and shows the
+- Fault codes > Read asks 8 units of a BMW E9x (11 before patch 0560), one after the other, and shows the
   codes of each. One that gives no answer is not in the car or not reached.
 - Clear, for one unit or all with codes, is a page of its own that asks first. The
   units are read again afterwards, so a fault that is still there shows again.
@@ -91,7 +91,7 @@ program is the only one of 87 files that differs from the pinned one before.
 | Read | `18 02 FF FF` | the same in Klemme15 |
 | Session | none | none: the published job descriptions of junction box and footwell module say default session |
 
-**What others do and we do not:**
+**What others do and we did not** (the first three are in patch 0560):
 
 - After `7F xx 21` (busy) Klemme15 asks again, for clearing as well: the unit did nothing.
   We take it for a refusal.
@@ -114,3 +114,23 @@ one test, three tries each. So: not reached from here, as far as known, with the
 The OBD socket (D-CAN) reaches them; that would take an adapter there.
 
 **Open:** which of three it was with the clearing: present faults, a refusal, or a lost request.
+
+### Patch 0560 (built, not on a car)
+
+- Each unit says what its last clearing did: cleared, how many codes are still there, refused
+  and why, no answer.
+- A lost request is sent again, up to three times, clearing too; a busy unit is asked up to
+  five times. The list is read one second after the unit's yes.
+- The status is in words, with the byte beside it.
+- The log has each answer as it came: `[ui] fault codes: Junction box, clear: Answer([54, ff, ff])`.
+- Engine, gearbox and stability control are not asked any more. A line on the page says so.
+
+### Tyre pressures
+
+[bmw-cic-tpms](https://github.com/mr-perfekt/bmw-cic-tpms) (GPL-3.0) reports, from two cars
+(E63, E84), that the unit with wheel sensors (address 20) puts the pressures on the bus by itself: `31C`,
+bytes 2 to 6 for front left, front right, rear left, rear right and spare, 25 mbar each, FF for
+none; standing still they are those of the last drive. The UI reads the first four already
+(`bmw.rs`), in the same form. So a page of them needs no request and no other MCU build.
+Temperatures are not on the bus and need a request (`21 ..` to unit 20), which the MCU
+extension does not have. Whether this car sends `31C` is not known.

@@ -212,6 +212,7 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0557 | Settings > Screen > Camera > Sharpness: how much the camera's decoder sharpens, 0 (default, as the original firmware) to 100 %; `REVCAM_SHARPNESS` in `revcam.conf`, and at once the driver's `sharpness` file. Needs that driver. Offline only |
 | 0558 | The notice of 0556 is accepted for one build of the MCU (`mcu_build=` in `setup.conf`: platform, format, minor number, build); with another it shows again, the engine stays. Simulator only |
 | 0559 | Home > Vehicle > Fault codes: reads and clears the fault codes of the car's units, with texts for 458 codes from Klemme15 (GPL-3.0-or-later), only with an MCU of minor number 2 (build 06 of openp2000-mcu, not for a unit yet); `MCU_NOTICE` 2. Needs `--fault-codes` of `p2000-mcu-ready` and the listener's `faults` line. `../fault-codes-20261229.md`. Simulator only |
+| 0560 | Vehicle > Fault codes: what clearing did, for each unit; lost and busy requests are sent again; status in words; every answer in the log; engine, gearbox and stability control are not asked any more |
 
 On Thomas Hack's PCM 3.0, as he reports: 0501 to 0523 ran on a unit on top of 0125 (2026-12-23). On top of 0133, 0501 to 0535 run on a unit since 2026-12-24; the faults found there are fixed in 0536, which has not run on one; the tests on the Mac pass (2026-12-24).
 

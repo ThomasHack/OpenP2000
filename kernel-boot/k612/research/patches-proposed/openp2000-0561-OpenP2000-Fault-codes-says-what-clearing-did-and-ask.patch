@@ -597,10 +597,10 @@ index a1f8fc31..207eb36d 100644
      }
  }
 diff --git a/native/crates/livi-ui/examples/openp2000_simulator.rs b/native/crates/livi-ui/examples/openp2000_simulator.rs
-index a8545f94..0c81f97d 100644
+index d0ed05ab..fc8a82fa 100644
 --- a/native/crates/livi-ui/examples/openp2000_simulator.rs
 +++ b/native/crates/livi-ui/examples/openp2000_simulator.rs
-@@ -4957,23 +4957,23 @@ fn car_rows_checks(
+@@ -4959,23 +4959,23 @@ fn car_rows_checks(
          open("Fault codes")?;
          let there = || c.borrow().rows.iter().map(|r| r.label.clone()).collect::<Vec<_>>();
          let asked = || c.borrow_mut().faults_ask.take();
@@ -630,7 +630,7 @@ index a8545f94..0c81f97d 100644
                  0x78 => Found::Unreadable,
                  _ => Found::Codes(Vec::new()),
              });
-@@ -4982,49 +4982,60 @@ fn car_rows_checks(
+@@ -4984,49 +4984,60 @@ fn car_rows_checks(
          }
          faults_setting::end(None);
          c.borrow_mut().redraw_settings(ui);
@@ -709,7 +709,7 @@ index a8545f94..0c81f97d 100644
          c.borrow_mut().redraw_settings(ui);
          open("Junction box")?;
          let row = there()[0].clone();
-@@ -5034,7 +5045,7 @@ fn car_rows_checks(
+@@ -5036,7 +5047,7 @@ fn car_rows_checks(
              tap(ui, "Down")?;
          }
          capture("fault-code-long-end")?;
@@ -718,7 +718,7 @@ index a8545f94..0c81f97d 100644
          c.borrow_mut().redraw_settings(ui);
          assert_ne!(title(), "Code A731");
          while title() != "Fault codes" {
-@@ -5043,7 +5054,7 @@ fn car_rows_checks(
+@@ -5045,7 +5056,7 @@ fn car_rows_checks(
          choose("Clear all units", 0)?;
          assert_eq!((title().as_str(), asked()), ("Fault codes", Some(faults_setting::Ask::ClearAll)));
          tap(ui, "Escape")?;

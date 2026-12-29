@@ -13,15 +13,34 @@ To release, add bullets under "Unreleased" and run
 
 ## Unreleased
 
-- First-start setup follows the vehicle. With a modified MCU it shows a notice to accept, and on the BMW it then asks for the engine and a supercharger. Nothing is asked of such an MCU before that. Another build of the MCU has to be accepted again; the engine stays as chosen. A unit that is already set up shows only these steps, once. With the original MCU firmware nothing changes (*offline*, simulator only).
-- Settings > Screen > Camera > Sharpness: how much the reverse camera's picture is sharpened by the camera decoder. 0 %, the default, is as before. It is meant to make edges crisper, at the price of more visible noise; it adds no detail (*offline*).
-- Home > Vehicle > Fault codes: reads the fault codes of the car's units and clears them if you choose it, with a text for 458 of them from the Klemme15 project. Not usable yet: it needs a build of the separate MCU extension that is not published. Without it Home is as before. Reading ran on one car once, without engine, gearbox and stability control; clearing is not confirmed.
+- Home > Vehicle > Fault codes reads the fault codes of six of the car's units and clears them if you choose it, with a text for 458 codes from the Klemme15 project, not each checked on a car. It says for each unit what clearing did. Engine, gearbox and stability control cannot be reached from the unit; airbag codes are only shown. Clearing erases what a workshop would look for, so note the codes first, and use it parked. It needs build 06 of the separate [openp2000-mcu](https://github.com/ygoz88/openp2000-mcu), which sends on the car's bus; without it Home is as before. *On the car,* one car on one day. The notice about a modified MCU has to be accepted again.
+
+## 0.12.1 (2026-12-29)
+
+- Warnings of the car, only with the modified MCU, show on every page. Before, they showed over the phone's picture only, and going to Home or Settings took them down. While reversing there are none; they come up afterwards. *Offline.*
+
+## 0.12.0 (2026-12-29)
+
+A test image with these changes worked well *on the car* (BMW M3 with CIC, 29 December 2026, by my own report).
+
+- First-start setup follows the vehicle. With a modified MCU it shows a notice to accept, and on the BMW it then asks for the engine and a supercharger. Nothing is asked of such an MCU before that. Another build of the MCU has to be accepted again; the engine stays as chosen (this part *offline*). A unit that is already set up shows only these steps, once. With the original MCU firmware nothing changes. *On the car.* If you have the gauges now, they stay off after the update until you accept.
+- Settings > Screen > Camera > Sharpness: how much the reverse camera's picture is sharpened by the camera decoder. 0 %, the default, is as before. It is meant to make edges crisper, at the price of more visible noise; it adds no detail. *On the car.*
+
+Known issues:
+
+- An install can write the kernel but not the system: CarPlay then does not connect and the screen can freeze. Seen once, cause not known; installing again with the same stick fixed it. If the stick still has a file named `update` after the unit has started, the install is not complete.
+- With an old `p2000-revcam.conf` on a stick that is plugged in at the start, that file replaces the camera choices made on the screen. Take the stick out.
+- USB drives formatted as NTFS do not work.
+- One user reports a very low volume on 0.8.0, cause not known. Settings > Audio > Overall volume may help: move it down a step, then up to 30.
+- After pairing again, CarPlay can show the connecting spinner with no picture until Bluetooth or Wi-Fi is switched off and on at the phone. Cause not known yet.
+- Music starts a few seconds after the picture, by design.
+- The connecting spinner is not perfectly steady.
 
 ## 0.11.0 (2026-12-29)
 
 A test image with these changes worked well *on the car* (BMW M3 with CIC, 29 December 2026, by my own report). Not every setting below was noted there.
 
-The telemetry pages and the wheel buttons need a vehicle MCU with a separate extension, [openp2000-mcu](https://github.com/gozmanyoni/openp2000-mcu), as in 0.10.0. With the original MCU firmware those settings do not show; the rest works without it. [Pictures](docs/SCREENSHOTS.md).
+The telemetry pages and the wheel buttons need a vehicle MCU with a separate extension, [openp2000-mcu](https://github.com/ygoz88/openp2000-mcu), as in 0.10.0. With the original MCU firmware those settings do not show; the rest works without it. [Pictures](docs/SCREENSHOTS.md).
 
 - Settings > Car > Telemetry in three pages with larger numbers and metal icons: Engine, Performance and Trip. The pages and their change by a button of the steering wheel worked on the car.
 - Settings > Car > Wheel buttons: up to four buttons of the steering wheel, chosen by pressing them, each with an action: next or previous telemetry page, next or previous track, play or pause, or the Home screen. Needed to change the telemetry page: no button is set at first. Each can be cleared, or all at once. *On the car.* An MCU that can hold buttons back keeps such a button from the original radio, and all of them while you choose one (*on the car*, with build 05 of the extension); with any other the radio gets the press too.
@@ -46,7 +65,7 @@ Known issues:
 
 ## 0.10.0 (2026-12-28)
 
-**With the original MCU firmware nothing changes in this release.** The new parts are an experiment and need a vehicle MCU with a separate extension, [openp2000-mcu](https://github.com/gozmanyoni/openp2000-mcu), which is not part of OpenP2000. [Pictures with and without it](https://github.com/gozmanyoni/OpenP2000/blob/v0.10.0-alpha/docs/SCREENSHOTS.md).
+**With the original MCU firmware nothing changes in this release.** The new parts are an experiment and need a vehicle MCU with a separate extension, [openp2000-mcu](https://github.com/ygoz88/openp2000-mcu), which is not part of OpenP2000. [Pictures with and without it](https://github.com/ygoz88/OpenP2000/blob/v0.10.0-alpha/docs/SCREENSHOTS.md).
 
 - Settings > Car > Telemetry: gauges beside CarPlay and Android Auto and on Home. Live values ran *on the car* (BMW M3 with CIC, 28 December 2026), but were not each compared with the car's own displays; beside Android Auto is *offline*.
 - Warnings of the car over the phone's picture. Seen *on the car* with an earlier test build.

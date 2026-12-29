@@ -1,10 +1,11 @@
 # Fault codes: Home > Vehicle (2026-12-29)
 
-**First run on a car: 2026-12-29** (the owner's report, no log). Reading works: every unit
-answered except engine, gearbox and stability control. After clearing, the codes were still
-there. See "After the first run" below. It needs
+**On the car twice, 2026-12-29.** First by the owner's report only: reading worked, the codes
+stayed after clearing. Then with patch 0561 and a log: six units answer, and two codes of the
+junction box were cleared and did not come back. Engine, gearbox and stability control do not
+answer. See the end of this note. It needs
 build 06 of the MCU extension, a separate project
-([openp2000-mcu](https://github.com/gozmanyoni/openp2000-mcu)), which is not published. Its first version needed one flash page more than the
+([openp2000-mcu](https://github.com/ygoz88/openp2000-mcu)). Its first version needed one flash page more than the
 vendor's application; since the evening of 2026-12-29 it fits into the same pages (1636
 bytes of 1680). Most of its code was rewritten for that, the relay and the buttons
 that run on a car since builds 04 and 05 included.
@@ -13,7 +14,7 @@ that run on a car since builds 04 and 05 included.
 
 - Home gets a fourth entry, Vehicle, only with an MCU that says it can ask the car
   (`16/41`, minor number 2) and whose notice was accepted. Wide screen only.
-- Fault codes > Read asks 8 units of a BMW E9x (11 before patch 0560), one after the other, and shows the
+- Fault codes > Read asks 8 units of a BMW E9x (11 before patch 0561), one after the other, and shows the
   codes of each. One that gives no answer is not in the car or not reached.
 - Clear, for one unit or all with codes, is a page of its own that asks first. The
   units are read again afterwards, so a fault that is still there shows again.
@@ -91,7 +92,7 @@ program is the only one of 87 files that differs from the pinned one before.
 | Read | `18 02 FF FF` | the same in Klemme15 |
 | Session | none | none: the published job descriptions of junction box and footwell module say default session |
 
-**What others do and we did not** (the first three are in patch 0560):
+**What others do and we did not** (the first three are in patch 0561):
 
 - After `7F xx 21` (busy) Klemme15 asks again, for clearing as well: the unit did nothing.
   We take it for a refusal.
@@ -115,7 +116,7 @@ The OBD socket (D-CAN) reaches them; that would take an adapter there.
 
 **Open:** which of three it was with the clearing: present faults, a refusal, or a lost request.
 
-### Patch 0560 (built, not on a car)
+### Patch 0561 (on the car 2026-12-29)
 
 - Each unit says what its last clearing did: cleared, how many codes are still there, refused
   and why, no answer.
@@ -133,4 +134,13 @@ bytes 2 to 6 for front left, front right, rear left, rear right and spare, 25 mb
 none; standing still they are those of the last drive. The UI reads the first four already
 (`bmw.rs`), in the same form. So a page of them needs no request and no other MCU build.
 Temperatures are not on the bus and need a request (`21 ..` to unit 20), which the MCU
-extension does not have. Whether this car sends `31C` is not known.
+extension does not have. This car has no such sensors: no `31C` was seen, and the unit does not answer.
+
+### Second run on the car (2026-12-29, image fault2, MCU build 06, from the log)
+
+- Airbags, car access, junction box, cluster, footwell module and climate answered to the first request;
+  parking sensors and tyre pressure not in three.
+- Junction box: `A6D1` status 61 and `C914` status 24. Clearing: `54 FF FF` at the first try,
+  none a second later, none at the next reading of all units.
+- So the codes went although `A6D1` read as "present now". Why they stayed on the first run is not
+  known: that build did not log what the units said.

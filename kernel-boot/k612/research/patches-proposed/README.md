@@ -11,7 +11,7 @@ them by hand.
 <https://github.com/ThomasHack/OpenP2000> (2026-12-24), with his authorship; since 2026-12-25 fitted to LIVI 11
 where it conflicted. 0520 is left out: LIVI 11 does the same itself. `0537` to `0539` are this repository's own;
 `0538` puts the PCM 3.0's values behind a car profile. `0540` to `0543` fit the
-series to LIVI 11. New patches continue from 0557.
+series to LIVI 11. New patches continue from 0558.
 
 ```bash
 git clone https://github.com/f-io/LIVI && cd LIVI && git checkout 85a9bd23
@@ -209,6 +209,7 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0554 | Settings > Car > Wheel buttons: four rows, each learned from a press (one bit that rises in a message the decoder names, 1D6 on a BMW), with an action, cleared one by one or all at once; an MCU of minor number 1 holds those with an action back from the original radio; `button1=` to `button4=` in `telemetry.conf`. Replaces 0553's built-in Source button. Settings > Screen, a top-level page, takes the place of 0552's two picture pages: `SCREEN_*` for all layers (OSD1 0x144, OSD3 0x154, VIDEO2 0x134, VIDEO1 0x1d8) and `CAMERA_*` on top of it for VIDEO1, in `picture.conf`; no kernel change. It ran on the car on 2026-12-29, not each part was noted: `../telemetry-pages-20261228.md` |
 | 0555 | While a row of Wheel buttons waits, every button of the wheel is held back from the original radio (all bits of 1D6 that are 0 at rest, as two rules), and the pressed one until it is let go. Needs an MCU of minor number 1; no new MCU build. On the car 2026-12-29 |
 | 0556 | The first-start setup follows the vehicle and its MCU: a plan of steps for each car; with a modified MCU a notice to accept (nothing is asked of it before) and, on the CIC, engine and supercharger. `../first-start-setup-20261215.md` section 8. Simulator only |
+| 0557 | Settings > Screen > Camera > Sharpness: how much the camera's decoder sharpens, 0 (default, as the original firmware) to 100 %; `REVCAM_SHARPNESS` in `revcam.conf`, and at once the driver's `sharpness` file. Needs that driver. Offline only |
 
 On Thomas Hack's PCM 3.0, as he reports: 0501 to 0523 ran on a unit on top of 0125 (2026-12-23). On top of 0133, 0501 to 0535 run on a unit since 2026-12-24; the faults found there are fixed in 0536, which has not run on one; the tests on the Mac pass (2026-12-24).
 

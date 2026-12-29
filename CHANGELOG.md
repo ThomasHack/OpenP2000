@@ -14,6 +14,7 @@ To release, add bullets under "Unreleased" and run
 ## Unreleased
 
 - First-start setup follows the vehicle. With a modified MCU it shows a notice to accept, and on the BMW it then asks for the engine and a supercharger. Nothing is asked of such an MCU before that. A unit that is already set up shows only these steps, once. With the original MCU firmware nothing changes (*offline*, simulator only).
+- Settings > Screen > Camera > Sharpness: how much the reverse camera's picture is sharpened by the camera decoder. 0 %, the default, is as before. It is meant to make edges crisper, at the price of more visible noise; it adds no detail (*offline*).
 
 ## 0.11.0 (2026-12-29)
 

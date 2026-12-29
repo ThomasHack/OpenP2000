@@ -186,24 +186,21 @@ Stock rootfs (UBIFS of `mtd6.a.bin` extracted to scratch, deleted afterwards),
 [V] unless marked.
 
 - **The popup is the factory-configuration dialog, not a firmware flasher.**
-  `MsnCoreApp::checkFactoryConfig(DiskDeviceType)` (0x3e694) is called from
-  `onDiskDeviceStatusChange` / `onMediaFileChange` when a disk appears. It looks
-  for the directory `msn_factory_configs/` on the stick (partition paths from
-  `FileSystemService::getDiskPartitionPaths`, `/media/udisk*`, `/media/sdisk*`) and
+  It runs when a disk appears. It looks
+  for the directory `msn_factory_configs/` on the stick (`/media/udisk*`, `/media/sdisk*`) and
   the files `IRKey.config`, `VirKey.config`, `FactoryConfig.ini`,
   `MsnProductInfo.ini`, `carplay_120x120.png`, `FangKong.config`. The vendor package
   contains `msn_factory_configs/{FactoryConfig.ini, MsnProductInfo.ini,
   carplay_120x120.png}`.
   Text: "Find the factory configuration file, do you upgrade it?"
-  (`CopyFactoryConfigDialog`). It does **not** look for `update`, `zImage`,
+  It does **not** look for `update`, `zImage`,
   `rootfs.img` or a version.
-- **On Yes** (0x3ec60-0x3f5xx): `mount -o remount,rw /`, `cp -f` the files to
+- **On Yes**: `mount -o remount,rw /`, `cp -f` the files to
   `/msnprofile/` (icon to `/etc/icon_120x120.png`), `rm -f` matching overrides in
   `/data/msncfg/`, optional `source <msnexport script>` branch, `sync && mount -o
   remount,ro /`; then the dialog "Factory configuration upgrade is successful, is
-  it restarted?" and, if accepted, `RequestRebootSystem()` (0x3f0e8).
-  `RequestRebootSystem` (libMsnCommons 0x6dd88) is only
-  `system("sync && sleep 1 && reboot")` (unless reboot is locked). **No
+  it restarted?" and, if accepted, a restart, which is only
+  `sync && sleep 1 && reboot` (unless reboot is locked). **No
   `fw_setenv`, no `/dev/mem` or `devmem`, no MCU message, no RTC/watchdog write, no
   RESTART2 argument, no `update` file handling** appears in that path. The only
   other `fw_setenv` users in the image are `rcS` (`factory_reset`),

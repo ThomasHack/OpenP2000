@@ -38,7 +38,7 @@ The HID descriptor is **not** the problem: LIVI's knob descriptor is byte-identi
 
 How the pieces connect:
 
-1. The Qt plugin `usr/lib/libMsnCarPlay.so` (`CarPlayWindow::keyPressEvent` @0xc96c) calls the D-Bus service
+1. The Qt plugin `usr/lib/libMsnCarPlay.so` (`CarPlayWindow::keyPressEvent`) calls the D-Bus service
    `com.arkmicro.carplay` (`requestWheelStatus`, `requestKeyValue`, `requestTouchStatus`).
 2. `usr/bin/carplay` (unstripped) receives those calls.
 3. `usr/lib/libcarplay.so` (Apple PlatformPOSIX `HIDKnob.c` / `HIDTouchScreen.c` code) builds the reports.
@@ -49,11 +49,9 @@ How the pieces connect:
 Hashes, stock vs the r10 package:
 
 - `carplay`, `libcarplay.so` and `libAirPlay.so` are the same in both.
-- `libMsnCarPlay.so` differs. Stock is `7cf3c44b…da25`; r10 is `819b494d…4a91`, the opt-in CIC swipe hook at
-  0xc96c, which branches to added code at 0x10850.
+- `libMsnCarPlay.so` differs. Stock is `7cf3c44b…da25`; r10 is `819b494d…4a91`, with the opt-in CIC swipe hook.
 
-Configuration comes from `/etc/profile` environment variables, read in `Util::init_var` (`carplay`
-0x18354-0x1874c):
+Configuration comes from `/etc/profile` environment variables, read in `Util::init_var`:
 
 - `CARPLAY_HAVE_KNOB=1`
 - `CARPLAY_HIFI_TOUCH=1`
@@ -69,15 +67,15 @@ static pass over the extracted vendor rootfs (trees deleted afterwards).
 
 | Item | Stock (`libcarplay.so` / `libAirPlay.so`) | LIVI fork, P2000 knob profile |
 |---|---|---|
-| Display `features` | 0x0A (knob 0x02, hi-fi touch 0x08), `carplay_plugin_set_info` @0x6158-0x6180 | 0x02 (knob only) when `carPlayPrimaryInput=knob` (`livi-cp/src/info.rs:217-219`, `display()` `:221`); 0x0A with `touch` |
-| `primaryInputDevice` | 1, hard-coded (`mov r3,#1` @0x61ac) | 3 with knob, 1 with touch (`livi-core/src/carplay.rs:406`, `info.rs:12-13`) |
-| Other display keys | uuid, maxFPS, width/heightPixels, width/heightPhysical only (`AirPlayInfoArrayAddScreenDisplay`, libAirPlay 0x1ebe4) | plus `type`, `cornerMasks=false`, `adjacentViewAreas=[]`, appearance modes (`info.rs:221-268`) |
+| Display `features` | 0x0A (knob 0x02, hi-fi touch 0x08), `carplay_plugin_set_info` | 0x02 (knob only) when `carPlayPrimaryInput=knob` (`livi-cp/src/info.rs:217-219`, `display()` `:221`); 0x0A with `touch` |
+| `primaryInputDevice` | 1, hard-coded | 3 with knob, 1 with touch (`livi-core/src/carplay.rs:406`, `info.rs:12-13`) |
+| Other display keys | uuid, maxFPS, width/heightPixels, width/heightPhysical only (`AirPlayInfoArrayAddScreenDisplay`) | plus `type`, `cornerMasks=false`, `adjacentViewAreas=[]`, appearance modes (`info.rs:221-268`) |
 | `viewAreas`, `viewAreaSupportsFocusTransfer`, `initialViewArea` | absent; no such string in the rootfs | only when view-area insets are set (`info.rs:179-208,262-265`); then `focusTransfer=false`. `carplay-config.sh` defaults to 0,0,0,0 [I: none sent] |
-| `extendedFeatures` | `["vocoderInfo"]`; `enhancedRequestCarUI` only with `CARPLAY_HAVE_ENHANCED_REQCARUI=1`, stock 0 (@0x66d8-0x6704) | `["vocoderInfo","enhancedRequestCarUI"]` (`info.rs:325-331`) |
-| Touch HID | "Touch Screen", uuid "0", VID/PID 0x0525/0xA4A1, single contact, 5-byte report (@0xb1e5) | 2-contact multitouch, declared only in touch mode (`info.rs:334-340`, `hid.rs:16-34`) |
-| Knob HID | "Knob & Buttons", uuid "1", 0x0526/0xA4A2, descriptor @0xb35c | "LIVI Knob", uuid 2a2a2a2b, VID/PID 2/1, `hid.rs:36-42`. **Same 70 bytes as stock.** |
-| Media HID | uuid "3", 5 usages (@0xb4fb) | 6 usages, plus 0x029E (`hid.rs:44-48`) |
-| Telephony HID | uuid "2" (@0xb439) | byte-identical (`hid.rs:50-55`) |
+| `extendedFeatures` | `["vocoderInfo"]`; `enhancedRequestCarUI` only with `CARPLAY_HAVE_ENHANCED_REQCARUI=1`, stock 0 | `["vocoderInfo","enhancedRequestCarUI"]` (`info.rs:325-331`) |
+| Touch HID | "Touch Screen", uuid "0", VID/PID 0x0525/0xA4A1, single contact, 5-byte report | 2-contact multitouch, declared only in touch mode (`info.rs:334-340`, `hid.rs:16-34`) |
+| Knob HID | "Knob & Buttons", uuid "1", 0x0526/0xA4A2, descriptor | "LIVI Knob", uuid 2a2a2a2b, VID/PID 2/1, `hid.rs:36-42`. **Same 70 bytes as stock.** |
+| Media HID | uuid "3", 5 usages | 6 usages, plus 0x029E (`hid.rs:44-48`) |
+| Telephony HID | uuid "2" | byte-identical (`hid.rs:50-55`) |
 | `hidCountryCode` | 33 | 0 (`hid.rs:61`) |
 | `displayUUID` of the HIDs | the main display GUUID | the main display UUID |
 
@@ -101,28 +99,28 @@ Generic Desktop / Multi-axis Controller, Application collection, no report ID. T
 | 2 | Y | −127..127, **Abs** (the nudge) |
 | 3 | Wheel 0x38 | −127..127, **Rel** (the rotation) |
 
-The fill functions are `HIDKnobFillReport` @0x9450 (stock) and `hid::knob_report` (`hid.rs:178-181`).
+The fill functions are `HIDKnobFillReport` (stock) and `hid::knob_report` (`hid.rs:178-181`).
 
 ### Touch descriptor
 
-Stock touch @0xb1e5 is 62 bytes: Digitizer / Touch Screen, Finger collection with one Tip Switch bit, 7 bits of
+Stock touch is 62 bytes: Digitizer / Touch Screen, Finger collection with one Tip Switch bit, 7 bits of
 padding, then X and Y as u16 Abs. The logical maxima are patched to width and height at bytes 0x27/0x34 at run
-time (@0x9248).
+time.
 
 ## Key-to-HID mapping
 
-The stock column is `CarPlayWindow::keyPressEvent` (libMsnCarPlay @0xc96c; auto-repeat dropped). The stock
-launcher key map (`libMcuCenter.so` @0x26a54) gives rotation → Qt Left/Right and tilt up/down → Qt Up/Down
+The stock column is `CarPlayWindow::keyPressEvent` (libMsnCarPlay; auto-repeat dropped). The stock
+launcher key map (`libMcuCenter.so`) gives rotation → Qt Left/Right and tilt up/down → Qt Up/Down
 [I: not traced from the raw MCU codes; consistent with the swipe hook treating Up/Down/0xa7/0xa8 as the four
 nudges].
 
 | Control (MCU code) | Stock sends | LIVI on the unit today | LIVI with knob-0001 |
 |---|---|---|---|
-| Rotate left/right (03/04) | **Wheel −1/+1**, one report (@0xcb14 / @0xcab0) | **X −127/+127 then 0** (fallback to `left`/`right`) | **Wheel −1/+1** then 0 (`input.rs:152-156`) |
+| Rotate left/right (03/04) | **Wheel −1/+1**, one report | **X −127/+127 then 0** (fallback to `left`/`right`) | **Wheel −1/+1** then 0 (`input.rs:152-156`) |
 | Tilt up/down (01/02) | Wheel −1/+1 (same as rotation) [I] | Y −127/+127 then 0 | unchanged (Y nudge) |
-| Tilt left/right (0c/0d) | Qt 0xa7/0xa8: not handled, dropped (@0xca94) | X −127/+127 then 0 | unchanged (X nudge) |
-| Push (05) | Button 1 = 1 on press, 0 on the real release (@0xcbd0) | Button 1 on press, auto-release after 200 ms (`input.rs:148,170-176`) | unchanged |
-| Back (06) | AC Back, press + release (`carplay` @0x1a204) | short: AC Back press+release, sent on key release; held 0.7 s: back to OpenP2000 (`core_link.rs:29`) | unchanged |
+| Tilt left/right (0c/0d) | Qt 0xa7/0xa8: not handled, dropped | X −127/+127 then 0 | unchanged (X nudge) |
+| Push (05) | Button 1 = 1 on press, 0 on the real release | Button 1 on press, auto-release after 200 ms (`input.rs:148,170-176`) | unchanged |
+| Back (06) | AC Back, press + release | short: AC Back press+release, sent on key release; held 0.7 s: back to OpenP2000 (`core_link.rs:29`) | unchanged |
 | Home | AC Home, press + release (launcher Home key; the BMW controller has no MCU code for it) | no MCU code; Home/Menu names leave to OpenP2000 | unchanged |
 | Next/Prev (09/08) | Media index 4/5 (sent twice), then 0 | Media NEXT/PREV, then 0 | unchanged |
 | Voice (17) | Siri ButtonDown, 100 ms, ButtonUp | `requestSiri` 2 then 3 (`commands.rs:235-245`) | unchanged |

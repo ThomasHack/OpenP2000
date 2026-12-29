@@ -38,7 +38,7 @@
     "Keep carplay's output off the serial console permanently (small gain)."
   ],
   "iap_connect_trial": {
-    "idea": "send AT+IAPCONN=<phone address> through the UI's own BlueToothAdapter_Blueware::writeCommand (vtable slot 0x74, as onConnectDevice uses for HFPCONN) right after BlueToothAdapter::blueToothConnected, so the unit opens the iAP2 channel instead of waiting ~5 s for the phone; switch /data/p2000-tuning/bt-iap-connect",
+    "idea": "send AT+IAPCONN=<phone address> through the UI's own command channel to blueware right after BlueToothAdapter::blueToothConnected, so the unit opens the iAP2 channel instead of waiting ~5 s for the phone; switch /data/p2000-tuning/bt-iap-connect",
     "r3_incident_2026_11_15": {
       "symptom": "Bluetooth and Wi-Fi came up, the phone connected over Bluetooth (phone type AppleInc. at 20.10 s), but the UI never logged \"Bluetooth connected\" and CarPlay did not start.",
       "cause": "The preload interposes BlueToothAdapter::blueToothConnected and forwarded it with dlsym(RTLD_NEXT). libBlueTooth is a plugin loaded with dlopen, outside the global scope, so RTLD_NEXT returned NULL and the signal was silently dropped, on every boot, whether or not the trial was armed.",

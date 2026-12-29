@@ -3,17 +3,18 @@
 These files describe the unit's original firmware, as examined on one unit. They
 are kept as research for reference. They do not describe OpenP2000, which
 contains no vendor software. The one exception is the MCU: OpenP2000 talks to
-the same original MCU firmware, so the protocol facts in `MCU.md` still apply.
+the same original MCU firmware, so the messages in `MCU.md` still apply.
+
+The findings come from watching the unit and from static analysis of the
+original software, so this is not clean-room work. Only what OpenP2000 needs to
+work with the hardware is kept here. Notes on the original user interface and
+on the inside of its programs were removed on 2026-12-29.
 
 | File | Scope |
 | --- | --- |
 | [SYSTEM.md](SYSTEM.md) | Platform overview: SoC, memory, storage, startup, phone integration, original microphone processing. |
-| [MCU.md](MCU.md) | Vehicle-interface MCU: update package format, SoC to MCU UART protocol, reverse gear, screen switching, iDrive key codes, CAN and MOST findings. |
-| [SCREENS.md](SCREENS.md) | Map of the original launcher, Settings and factory screens at 800x480. |
-| [SETTINGS.md](SETTINGS.md) | Every identified Settings, factory, admin and calibration panel, with keys and visibility rules. |
-| [APPLICATIONS.md](APPLICATIONS.md) | Media, Bluetooth, phone projection, camera, radio and help applications opened from the launcher. |
-| [VEHICLE.md](VEHICLE.md) | Car Setting rows, MCU-backed choices and product-specific vehicle windows. |
-| [CORE_RECORDER.md](CORE_RECORDER.md) | Core dialogs, touch calibration and the packaged recorder screens. |
-| [LAUNCHER_CONTRACT.md](LAUNCHER_CONTRACT.md) | Internals of the vendor launcher plugin: events, tile IDs, shared dialogs. |
+| [MCU.md](MCU.md) | Vehicle MCU: serial protocol, reverse gear, screen switching, key codes, touch, CAN messages and what is known about MOST. |
+| [SETTINGS.md](SETTINGS.md) | Original settings that explain the hardware or the messages to the MCU. |
+| [VEHICLE.md](VEHICLE.md) | The car settings sent to the MCU: IDs, choices and defaults. |
 | [FIRMWARE.md](FIRMWARE.md) | Flash layout, UBI and UBIFS geometry, the vendor update package and what the vendor updater does. |
 | [STARTUP_NOTES.md](STARTUP_NOTES.md) | What paced start-up and the wireless CarPlay connection on the original system; controller input findings. |

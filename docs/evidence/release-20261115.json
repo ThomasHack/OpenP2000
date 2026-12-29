@@ -138,7 +138,7 @@
     }
   },
   "r11": {
-    "vendor_code": "MsnCoreApp::timerEvent (0x396e4): on the first expiry of timer +0x168 (static IsFirstEnable) enableHostApd(0,100) then a 1000 ms timer; on its expiry (static SecondStartAp) enableHostApd(1,100); later expiries do nothing. +0x168 is 0 from the constructor; enableHostApd, enableWLAN and onPowerOff only cancel it when non-zero. /etc/hostapd.sh, not the restart, sets 192.168.43.1 and starts udhcpd.",
+    "vendor_code": "The original UI stops the access point on the first timer expiry and starts it again 1000 ms later; later expiries do nothing. /etc/hostapd.sh, not the restart, sets 192.168.43.1 and starts udhcpd.",
     "checks": {
       "rootfs_manifest_vs_r10": "only usr/lib/libp2000-ui-startup.so and etc/p2000-release-label differ",
       "owner_ssh_two_boot_proof": "all 8 checks PASS on the exact r11 USB archive"

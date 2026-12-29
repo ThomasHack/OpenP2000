@@ -40,7 +40,7 @@ unit and its audio became slow and choppy.
   initializations 1, destroys 1, renders 8072, captures 8072` (`aec3-prototype.json:298-315`), i.e. one epoch of
   80.7 s of audio. **The engine did not exist while music or video played without a microphone stream.**
 - **[I]** The selection is by instance and rate, not by call type, so a 16 kHz Siri microphone stream would have
-  created it too (`docs/vendor-system/SETTINGS.md:66-67` speaks of "the next native microphone stream").
+  created it too (an earlier `docs/vendor-system/SETTINGS.md` spoke of "the next native microphone stream").
 - **[V]** Thread and priority: the native capture thread was SCHED_RR priority 61, the video thread priority 60
   (`docs/evidence/rnnoise-live-test.json:97-100`; `audio/rnnoise/README.md:41-42`). The benchmarks were run at
   RR 61 for that reason.

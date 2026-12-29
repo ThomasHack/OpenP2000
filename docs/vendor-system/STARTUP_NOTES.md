@@ -6,9 +6,7 @@ These findings come from profiling the vendor UI (`MsnCoreApp`, Qt 4) in an
 emulator and from timed boots of one unit in a car. The experimental changes
 used to take the measurements are no longer in this repository. Times are
 seconds since kernel start and mostly come from one boot each, so treat them
-as indications. The interfaces named here are described in
-[LAUNCHER_CONTRACT.md](LAUNCHER_CONTRACT.md), [SYSTEM.md](SYSTEM.md) and
-[MCU.md](MCU.md).
+as indications. See also [SYSTEM.md](SYSTEM.md) and [MCU.md](MCU.md).
 
 ## Why the vendor UI is unresponsive after the home screen appears
 

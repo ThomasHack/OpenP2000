@@ -82,12 +82,7 @@
       "Left": 9,
       "Right": 7
     },
-    "physical_direction_mapping_isolated_by_action": false,
-    "static_key_map_addresses": {
-      "MsnCoreApp_key03": "0x20674",
-      "MsnCoreApp_key04": "0x20694",
-      "MsnCoreApp_state_handler": "0x3e344"
-    }
+    "physical_direction_mapping_isolated_by_action": false
   },
   "cleanup": {
     "observer_detached": true,

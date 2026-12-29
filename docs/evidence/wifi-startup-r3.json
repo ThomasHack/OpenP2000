@@ -3,7 +3,7 @@
   "date": "2026-11-14",
   "status": "flashed_by_user, reported working with smoother CarPlay, and 80 MHz confirmed over SSH on 2026-11-15",
   "recovered_vendor_behaviour": {
-    "driver_chain": "MsnCoreApp::onSecondInit -> loadDriver starts /etc/all.sh (QProcess); onLoadDriverFinished links /tmp/wlan.ko by product tag 0x11021 (4 = RTL8821CU) and runs /etc/hostapd.sh [rtw_vht_enable=2]",
+    "driver_chain": "MsnCoreApp::onSecondInit -> loadDriver starts /etc/all.sh (QProcess); onLoadDriverFinished links /tmp/wlan.ko by product setting (4 = RTL8821CU) and runs /etc/hostapd.sh [rtw_vht_enable=2]",
     "marker": "/tmp/msnloaddriver skips all.sh on a UI restart and starts Wi-Fi at once",
     "access_point": "enableHostApd writes /tmp/hostapd.conf from /etc/hostapd/hostapd.conf: 2.4 GHz ch 11 or 5 GHz ch 36, 802.11n, 20 MHz; starts hostapd /tmp/hostapd.conf in the foreground",
     "hostapd": "v2.3 with 802.11ac support (ieee80211ac, vht_oper_chwidth, [HT40+])",

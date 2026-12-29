@@ -214,7 +214,12 @@ drive follow the phone only at the next session.
 - **A unit that is set up** gets only the new steps, once core is there. Behind CarPlay they wait, as the setup does.
 - **Before it is accepted** the UI asks nothing of the MCU, and Settings > Car > Telemetry says "See System > Setup".
   So a unit that has the gauges now shows none until the notice is accepted. "Not now" shows it at the next start.
-- **The record** (`setup.conf`): `done=`, `mcu=` (the wording that was accepted, `MCU_NOTICE`) and `engine=`. An MCU
+- **Accepted for one build** (patch 0558): the MCU names its platform, format, minor number and build in `16/41`
+  ("bmw-cic 2.1.5"). With another one the notice shows again and nothing is asked before; the engine is not asked for
+  again. The maker's software in between changes nothing. A changed MCU that keeps the number, or does not announce
+  itself, cannot be told apart. The text under MCU firmware in Settings is not used: it is `bmwCIC_OPTEST` for every
+  package made with `patch.py --untested`.
+- **The record** (`setup.conf`): `done=`, `mcu=` (the wording that was accepted, `MCU_NOTICE`), `mcu_build=` and `engine=`. An MCU
   that may do more, such as sending on the car's bus, needs a new wording and a higher number: then all are asked again.
 - **Checks that ran:** 167 unit tests of the UI and 307 of the settings model; the screen checks at 1280x480 (CIC)
   and 400x240 (PCM); a live run with a pretend core and MCU. `ui-0003-setup-smoke.py` fails 13 of its 25 checks with

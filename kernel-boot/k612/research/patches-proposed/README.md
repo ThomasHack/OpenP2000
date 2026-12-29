@@ -11,7 +11,7 @@ them by hand.
 <https://github.com/ThomasHack/OpenP2000> (2026-12-24), with his authorship; since 2026-12-25 fitted to LIVI 11
 where it conflicted. 0520 is left out: LIVI 11 does the same itself. `0537` to `0539` are this repository's own;
 `0538` puts the PCM 3.0's values behind a car profile. `0540` to `0543` fit the
-series to LIVI 11. New patches continue from 0558.
+series to LIVI 11. New patches continue from 0559.
 
 ```bash
 git clone https://github.com/f-io/LIVI && cd LIVI && git checkout 85a9bd23
@@ -210,6 +210,7 @@ git am /path/to/patches-proposed/openp2000-*.patch
 | 0555 | While a row of Wheel buttons waits, every button of the wheel is held back from the original radio (all bits of 1D6 that are 0 at rest, as two rules), and the pressed one until it is let go. Needs an MCU of minor number 1; no new MCU build. On the car 2026-12-29 |
 | 0556 | The first-start setup follows the vehicle and its MCU: a plan of steps for each car; with a modified MCU a notice to accept (nothing is asked of it before) and, on the CIC, engine and supercharger. `../first-start-setup-20261215.md` section 8. Simulator only |
 | 0557 | Settings > Screen > Camera > Sharpness: how much the camera's decoder sharpens, 0 (default, as the original firmware) to 100 %; `REVCAM_SHARPNESS` in `revcam.conf`, and at once the driver's `sharpness` file. Needs that driver. Offline only |
+| 0558 | The notice of 0556 is accepted for one build of the MCU (`mcu_build=` in `setup.conf`: platform, format, minor number, build); with another it shows again, the engine stays. Simulator only |
 
 On Thomas Hack's PCM 3.0, as he reports: 0501 to 0523 ran on a unit on top of 0125 (2026-12-23). On top of 0133, 0501 to 0535 run on a unit since 2026-12-24; the faults found there are fixed in 0536, which has not run on one; the tests on the Mac pass (2026-12-24).
 

@@ -8,7 +8,7 @@ works on the car is in [STATUS.md](STATUS.md).
 
 ## The unit's screen
 
-### Telemetry in three pages (next version)
+### Telemetry in three pages (0.11.0)
 
 A button of the steering wheel, chosen in Settings, goes to the next page. The pictures
 are from the simulator. The values and the map are made up, boost is an estimate, and the gauges need
@@ -26,7 +26,7 @@ are from the simulator. The values and the map are made up, boost is an estimate
 | --- | --- |
 | <img src="images/ui-pages-home.png" width="420" alt="Home screen with the Performance page at the right"> | <img src="images/ui-pages-flat-tyre.png" width="420" alt="Flat tyre in red in place of the page title"> |
 
-### Wheel buttons and Screen (next version)
+### Wheel buttons and Screen (0.11.0)
 
 In Settings > Car and in Settings. From the simulator.
 

@@ -255,4 +255,5 @@ values, the camera (VIDEO1) over the UI with the first swap. These values put th
 
 - VIDEO2 may lie over the UI in some of them: with `REVCAM_HIDE_VIDEO2=0` CarPlay could cover the reverse view.
 - `ark-revcam.c` builds with W=1 and `-Werror` against the spike tree.
-- **[U]** the order on the unit. If the picture still covers the UI, the order registers are not what decides.
+- **On the car, 2026-12-29 [owner's report, no log read]:** test image overlay1; the guide lines and sensors stay on the
+  picture.

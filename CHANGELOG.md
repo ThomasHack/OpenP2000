@@ -13,16 +13,34 @@ To release, add bullets under "Unreleased" and run
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.11.0 (2026-12-29)
+
+A test image with these changes worked well *on the car* (BMW M3 with CIC, 29 December 2026, by my own report). Not every setting below was noted there.
+
+The telemetry pages and the wheel buttons need a vehicle MCU with a separate extension, [openp2000-mcu](https://github.com/gozmanyoni/openp2000-mcu), as in 0.10.0. With the original MCU firmware those settings do not show; the rest works without it. [Pictures](docs/SCREENSHOTS.md).
+
 - Settings > Car > Telemetry in three pages with larger numbers and metal icons: Engine, Performance and Trip. The pages and their change by a button of the steering wheel worked on the car.
-- Settings > Car > Wheel buttons: up to four buttons of the steering wheel, chosen by pressing them, each with an action: next or previous telemetry page, next or previous track, play or pause, or the Home screen. Needed to change the telemetry page: no button is set at first. Each can be cleared, or all at once. An MCU that can hold a button back keeps it from the original radio; with any other the radio gets the press too. *On the car*, the mapping and the holding back. While a button is being chosen, such an MCU keeps all of them from the radio (*offline*, simulator only).
-- Settings > Screen: brightness, contrast and saturation of the whole screen, and separately of the reverse camera, on top of the screen's (*offline*).
-- Reverse view: the camera picture covered the guide lines and the parking sensors. The camera driver now sets another layer order, meant to put them on top (*offline*, not yet seen on a screen).
-- Settings > Car > Music in reverse: not changed, lower, much lower or off (*offline*).
+- Settings > Car > Wheel buttons: up to four buttons of the steering wheel, chosen by pressing them, each with an action: next or previous telemetry page, next or previous track, play or pause, or the Home screen. Needed to change the telemetry page: no button is set at first. Each can be cleared, or all at once. *On the car.* An MCU that can hold buttons back keeps such a button from the original radio, and all of them while you choose one (*on the car*, with a build of the extension that is not published yet); with any other the radio gets the press too.
+- Settings > Screen: brightness, contrast and saturation of the whole screen, and separately of the reverse camera, on top of the screen's. In the test image; each step was not noted.
+- Reverse view: the camera picture covered the guide lines and the parking sensors. They now stay on top of it. *On the car.*
+- Settings > Car > Music in reverse: not changed, lower, much lower or off. In the test image; not noted on its own.
 - Microphone boost is now called Call microphone boost, because only phone calls go through it.
 - For builders: what differs between cars is in one directory per car, `kernel-boot/k612/cars/`, and `CAR` names it for the build. The BMW image does the same as before (*offline*).
 - For builders: `CAR=pcm30 sh release/build-release.sh` makes an image for the Porsche PCM 3.0 (400x240, touch). The releases stay for the BMW CIC only (*offline*).
 - For testers: the untested `main-latest` also has `openp2000-<version>-pcm30.zip`, the files for the Porsche PCM 3.0. `zImage` and `rootfs.img` beside it are for the BMW CIC only (*offline*).
 - PCM 3.0 profile: Settings > Car > Camera shape now uses that car's own screen, 400x240. Before, it asked the camera driver for 848x480, which the driver refuses there, so a choice counted only from the next start (*offline*). Nothing changes for the CIC.
+
+Known issues:
+
+- An install can write the kernel but not the system: CarPlay then does not connect and the screen can freeze. Seen once, cause not known; installing again with the same stick fixed it. If the stick still has a file named `update` after the unit has started, the install is not complete.
+- With an old `p2000-revcam.conf` on a stick that is plugged in at the start, that file replaces the camera choices made on the screen. Take the stick out.
+- USB drives formatted as NTFS do not work.
+- One user reports a very low volume on 0.8.0, cause not known. Settings > Audio > Overall volume may help: move it down a step, then up to 30.
+- After pairing again, CarPlay can show the connecting spinner with no picture until Bluetooth or Wi-Fi is switched off and on at the phone. Cause not known yet.
+- Music starts a few seconds after the picture, by design.
+- The connecting spinner is not perfectly steady.
 
 ## 0.10.0 (2026-12-28)
 

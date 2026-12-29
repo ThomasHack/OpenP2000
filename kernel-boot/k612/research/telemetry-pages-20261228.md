@@ -136,6 +136,6 @@ day, as in the design. No limits are drawn for temperatures or voltage.
 - **On the car [owner's report, no log read]:** a second unit, in line with the CIC, with an image of patch 0554 and
   the MCU extension's build 05: "it all worked". It is the first run of build 05 on a real MCU.
 - **Seen there:** the press that is to be learned still went to the CIC, which switched to its radio.
-- **Patch 0555, simulator only:** while a row waits, two rules hold back all of `1D6` that is 0 at rest (`3F` of the
+- **Patch 0555, in the simulator and then on the car with build 05 [owner's report, no log read]:** while a row waits, two rules hold back all of `1D6` that is 0 at rest (`3F` of the
   first byte, `F3` of the second), and they stay until the learned button is let go. With build 05 the CIC gets nothing
   of a press of 2 s, with build 04 it gets it as before. 161 tests of the UI pass, `--check` at both sizes too.

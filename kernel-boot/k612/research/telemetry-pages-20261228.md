@@ -1,8 +1,9 @@
 # Telemetry in three pages (patches 0553 and 0554)
 
 2026-12-28, 2026-12-29. **On the car:** a test image with patch 0553 and MCU build 04 showed the pages, and a
-wheel button changed them (owner's report and log, 2026-12-29). **Simulator only:** all of patch 0554, the wheel
-buttons' settings and Settings > Screen. The simulator is the UI as built for the unit
+wheel button changed them (owner's report and log, 2026-12-29). So did the
+learned wheel buttons of patch 0554 (owner's report, same day). **Simulator only:** the rest of 0554: clearing
+them, holding them back, Settings > Screen. The simulator is the UI as built for the unit
 (another processor), the unit's own MCU listener and sender, and an emulated MCU with the
 [extension](https://github.com/gozmanyoni/openp2000-mcu) (build 04). The phone's picture was a drawing.
 
@@ -34,12 +35,13 @@ differs, so none is built in. (Patch 0553 had Source built in; before that it wa
 | --- | --- |
 | Button | "Press the button now", then the driver presses it; or not set |
 | Action | nothing, next or previous telemetry page, play or pause, next or previous track, Home screen |
-| Original radio | gets it too (as it is at first), or does not get it |
+| Original radio | only with an MCU that cannot hold a button back: says that the radio gets it too |
+| Clear this button | at once; the row is there only with a button set. Clear all buttons, on the page before, asks first |
 
 - The decoder of the car says which messages have such buttons: 1D6 for a BMW of the E series. A button is one bit that
   rises. Two at once, or one that was down already, are not taken. Leaving the page ends the waiting.
 - A button that another row had moves to the new one. The choices are in `telemetry.conf`
-  (`button1=1d6:1:10:next-page:hold`) and so kept over a power-off.
+  (`button1=1d6:1:10:next-page`; test image screen1 wrote `:pass` or `:hold` after it, which is still read) and so kept over a power-off.
 - The rows are there only with an MCU that passes on the car's messages. 1D6 is asked for only while a button has an
   action or a row waits.
 - One press is one action, however long it is held. A press whose message is more than 2 s old does nothing, nor
@@ -49,7 +51,8 @@ differs, so none is built in. (Patch 0553 had Source built in; before that it wa
 Seen on the car (E90 M3, 2026-12-29): at rest `C0 0C`; `C0 4C` changed the page; `C8 0C`, `C4 0C` and `C0 1C` came
 as well. Which button is which is not noted; public lists call the first two volume up and down.
 
-**What the original radio gets.** Without 0554's "does not get it", every press, as always. With it:
+**What the original radio gets.** A button that has an action is always taken from it where the MCU can do that: the
+same press doing something else in the background helps nobody (the owner's decision, 2026-12-29). There is no setting.
 
 | MCU | We hear the button | The CIC hears it |
 | --- | --- | --- |

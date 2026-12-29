@@ -5,9 +5,10 @@ Subject: [PATCH 554/554] OpenP2000: wheel buttons of the driver's choice,
  Settings > Screen
 
 Settings > Car > Wheel buttons: up to four, learned by pressing them, each with
-an action (telemetry page, track, play or pause, Home) and whether the original
-radio gets the press as well. That needs an MCU application that can hold a
-button back. Source is no longer built in as the button for the next page.
+an action (telemetry page, track, play or pause, Home), cleared one by one or
+all at once. A button that does something here is taken from the original radio,
+which needs an MCU application that can hold it back. Source is no longer built
+in as the button for the next page.
 
 Settings > Screen: brightness, contrast and saturation of the whole screen, the
 menus and gauges too, and on its page Camera those of the camera on top. They
@@ -16,29 +17,30 @@ take the place of the pages Picture and Camera picture.
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 Signed-off-by: Yoni Gozman <70152912+gozmanyoni@users.noreply.github.com>
 ---
- .../livi-ui-model/src/settings/buttons.rs     | 342 ++++++++++++++++++
+ .../livi-ui-model/src/settings/buttons.rs     | 365 ++++++++++++++++++
  .../livi-ui-model/src/settings/car_setting.rs |   3 +-
  .../crates/livi-ui-model/src/settings/mod.rs  |   1 +
- .../livi-ui-model/src/settings/picture.rs     | 106 +++---
+ .../livi-ui-model/src/settings/picture.rs     | 106 ++---
  .../livi-ui-model/src/settings/profile.rs     |  16 +-
  .../src/settings/schemas/appearance.rs        |   4 +-
  .../livi-ui-model/src/settings/schemas/car.rs |   1 -
  .../livi-ui-model/src/settings/telemetry.rs   |  69 +++-
+ .../crates/livi-ui-model/src/settings/view.rs |   8 +-
  .../crates/livi-ui/examples/openp2000/bmw.rs  |  71 +---
  .../livi-ui/examples/openp2000/cardata.rs     |  60 ++-
  .../livi-ui/examples/openp2000/telemetry.rs   |  21 +-
- .../livi-ui/examples/openp2000/wheel.rs       | 142 ++++++++
- .../livi-ui/examples/openp2000_simulator.rs   | 136 +++++--
- 13 files changed, 785 insertions(+), 187 deletions(-)
+ .../livi-ui/examples/openp2000/wheel.rs       | 142 +++++++
+ .../livi-ui/examples/openp2000_simulator.rs   | 148 +++++--
+ 14 files changed, 827 insertions(+), 188 deletions(-)
  create mode 100644 native/crates/livi-ui-model/src/settings/buttons.rs
  create mode 100644 native/crates/livi-ui/examples/openp2000/wheel.rs
 
 diff --git a/native/crates/livi-ui-model/src/settings/buttons.rs b/native/crates/livi-ui-model/src/settings/buttons.rs
 new file mode 100644
-index 0000000..b481ecd
+index 0000000..82bf455
 --- /dev/null
 +++ b/native/crates/livi-ui-model/src/settings/buttons.rs
-@@ -0,0 +1,342 @@
+@@ -0,0 +1,365 @@
 +// SPDX-FileCopyrightText: 2026 Yoni Gozman
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +// Additional terms: see NOTICE
@@ -46,19 +48,22 @@ index 0000000..b481ecd
 +// OpenP2000 (fork only): Settings > Car > Wheel buttons. Which buttons a car
 +// has, and which its original radio has no use for, differs from car to car. So
 +// none is built in: the driver chooses "Press the button now" and presses it,
-+// then what it does here and whether the original radio gets the press as well.
-+// Only an MCU application that can hold a button back can keep it from that
-+// (openp2000-mcu, minor number 1), and only while our picture is on the screen.
-+// No other part of the car is kept from it.
++// then what it does here. A button that does something here is taken from the
++// original radio, or that would do its own thing with the press in the background.
++// Only an MCU application that can hold a button back does so (openp2000-mcu,
++// minor number 1), and only while our picture is on the screen; with another the
++// page says that the radio gets it too. No other part of the car is kept from it.
 +//
 +// A line for each in the telemetry settings' file (telemetry.rs):
 +//
-+//   button1=1d6:1:10:next-page:hold    message, byte, the button's bit there
-+//                                      (hex), action, `pass` or `hold`
++//   button1=1d6:1:10:next-page    message, byte, the button's bit there (hex),
++//                                 action; `:pass` or `:hold` after it is a test
++//                                 build's and says nothing now
 +
 +use serde_json::{Map, Value, json};
 +
-+use crate::settings::node::{Label, Node, text_choice};
++use crate::settings::node::{Condition, Label, Node, text_choice};
++use crate::settings::view::Change;
 +
 +/// The config object of the rows (never sent to core).
 +pub const CONFIG_KEY: &str = "openp2000Buttons";
@@ -131,11 +136,9 @@ index 0000000..b481ecd
 +pub struct Slot {
 +    pub button: Option<Button>,
 +    pub act: Act,
-+    /// The original radio shall not get it.
-+    pub hold: bool,
 +}
 +
-+pub const EMPTY: Slot = Slot { button: None, act: Act::Nothing, hold: false };
++pub const EMPTY: Slot = Slot { button: None, act: Act::Nothing };
 +
 +/// The driver's choices, and the row that waits for a press.
 +#[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -158,6 +161,9 @@ index 0000000..b481ecd
 +    button: [&'static str; 2],
 +    act: [&'static str; 2],
 +    radio: [&'static str; 2],
++    /// "no" with nothing to clear: the row is not there.
++    clear: [&'static str; 2],
++    nothing: Condition,
 +}
 +
 +macro_rules! keys {
@@ -169,15 +175,20 @@ index 0000000..b481ecd
 +            button: [concat!("button", $n), concat!("openp2000Buttons.button", $n)],
 +            act: [concat!("act", $n), concat!("openp2000Buttons.act", $n)],
 +            radio: [concat!("radio", $n), concat!("openp2000Buttons.radio", $n)],
++            clear: [concat!("clear", $n), concat!("openp2000Buttons.clear", $n)],
++            nothing: Condition::Matches(&[(concat!("openp2000Buttons.clear", $n), &["no"])]),
 +        }
 +    };
 +}
 +
 +const KEYS: [Keys; SLOTS] = [keys!("1"), keys!("2"), keys!("3"), keys!("4")];
-+const NONE: &str = "none";
++const CLEAR_ALL: &str = "clearAll";
++const CLEAR_ALL_PATH: &str = "openp2000Buttons.clearAll";
++const NOTHING_SET: Condition = Condition::Matches(&[(CLEAR_ALL_PATH, &["no"])]);
++/// What the rows that clear read with something to clear, and send.
++const YES: &str = "yes";
++const NOW: &str = "now";
 +const LEARN: &str = "learn";
-+const PASS: &str = "pass";
-+const HOLD: &str = "hold";
 +
 +impl Buttons {
 +    /// Takes a line of the file, if it is one of ours and whole.
@@ -186,18 +197,13 @@ index 0000000..b481ecd
 +            let (n, rest) = line.strip_prefix("button")?.split_once('=')?;
 +            let slot = KEYS.iter().position(|k| k.button[0].strip_prefix("button") == Some(n))?;
 +            let parts: Vec<&str> = rest.split(':').collect();
-+            let [id, byte, bit, act, radio] = parts[..] else { return None };
++            let ([id, byte, bit, act] | [id, byte, bit, act, "pass" | "hold"]) = parts[..] else { return None };
 +            let button = Button {
 +                id: u32::from_str_radix(id, 16).ok().filter(|id| *id < 0x800)?,
 +                byte: byte.parse().ok().filter(|b| *b < 8)?,
 +                bit: u8::from_str_radix(bit, 16).ok().filter(|b| b.is_power_of_two())?,
 +            };
-+            let hold = match radio {
-+                HOLD => true,
-+                PASS => false,
-+                _ => return None,
-+            };
-+            Some((slot, Slot { button: Some(button), act: Act::from_key(act)?, hold }))
++            Some((slot, Slot { button: Some(button), act: Act::from_key(act)? }))
 +        };
 +        if let Some((slot, read)) = parse() {
 +            self.slots[slot] = read;
@@ -208,8 +214,7 @@ index 0000000..b481ecd
 +    pub fn lines(&self) -> String {
 +        let line = |(keys, slot): (&Keys, &Slot)| {
 +            let b = slot.button?;
-+            let radio = if slot.hold { HOLD } else { PASS };
-+            Some(format!("{}={:x}:{}:{:02x}:{}:{radio}\n", keys.button[0], b.id, b.byte, b.bit, slot.act.key()))
++            Some(format!("{}={:x}:{}:{:02x}:{}\n", keys.button[0], b.id, b.byte, b.bit, slot.act.key()))
 +        };
 +        KEYS.iter().zip(&self.slots).filter_map(line).collect()
 +    }
@@ -249,13 +254,11 @@ index 0000000..b481ecd
 +            };
 +            out.insert(keys.sum[0].into(), json!(sum));
 +            out.insert(keys.button[0].into(), json!(name));
++            out.insert(keys.clear[0].into(), json!(if slot.button.is_some() { YES } else { "no" }));
 +            out.insert(keys.act[0].into(), json!(slot.act.key()));
-+            out.insert(keys.radio[0].into(), json!(match (holds, slot.hold) {
-+                (false, _) => "Gets it too (needs a newer MCU)",
-+                (true, false) => PASS,
-+                (true, true) => HOLD,
-+            }));
++            out.insert(keys.radio[0].into(), json!(if holds { "" } else { "Gets it too (needs a newer MCU)" }));
 +        }
++        out.insert(CLEAR_ALL.into(), json!(if self.slots == [EMPTY; SLOTS] { "no" } else { YES }));
 +        Value::Object(out)
 +    }
 +
@@ -264,21 +267,15 @@ index 0000000..b481ecd
 +        let before = self.slots;
 +        for (i, keys) in KEYS.iter().enumerate() {
 +            let text = |key: &str| ours.get(key).and_then(Value::as_str);
-+            match text(keys.button[0]) {
-+                Some(LEARN) => self.learning = Some(i),
-+                Some(NONE) => {
-+                    self.learning = None;
-+                    self.slots[i] = EMPTY;
-+                }
-+                _ => {}
++            if text(keys.button[0]) == Some(LEARN) {
++                self.learning = Some(i);
++            }
++            if [keys.clear[0], CLEAR_ALL].iter().any(|key| text(key) == Some(NOW)) {
++                self.learning = None;
++                self.slots[i] = EMPTY;
 +            }
 +            let slot = &mut self.slots[i];
 +            slot.act = text(keys.act[0]).and_then(Act::from_key).unwrap_or(slot.act);
-+            slot.hold = match text(keys.radio[0]) {
-+                Some(HOLD) => true,
-+                Some(PASS) => false,
-+                _ => slot.hold,
-+            };
 +        }
 +        before != self.slots
 +    }
@@ -290,20 +287,31 @@ index 0000000..b481ecd
 +        let row = |title, path, choices| {
 +            Node::select(Label::plain(title), path, choices).icon("steering").display_value().page(Label::plain(title))
 +        };
-+        let button = vec![text_choice("Press the button now", LEARN), text_choice("Not set", NONE)];
++        let button = vec![text_choice("Press the button now", LEARN)];
 +        let acts = ACTS.iter().map(|a| text_choice(a.2, a.1)).collect();
-+        // (without choices the row only says why)
-+        let radio = if holds {
-+            vec![text_choice("Gets it too", PASS), text_choice("Does not get it", HOLD)]
-+        } else {
-+            Vec::new()
-+        };
-+        let rows = vec![row("Button", keys.button[1], button), row("Action", keys.act[1], acts), row("Original radio", keys.radio[1], radio)];
++        let clear = Node::select(Label::plain("Clear this button"), keys.clear[1], Vec::new()).icon("steering").hidden(keys.nothing);
++        let mut rows = vec![row("Button", keys.button[1], button), row("Action", keys.act[1], acts)];
++        if !holds {
++            // (without choices: it only says so)
++            rows.push(row("Original radio", keys.radio[1], Vec::new()));
++        }
++        rows.push(clear);
 +        let mut node = Node::route(keys.route, Label::plain(keys.title), rows).icon("steering").display_value();
 +        node.path = keys.sum[1];
 +        node
 +    };
-+    Node::route(ROUTE, Label::plain("Wheel buttons"), KEYS.iter().map(page).collect()).icon("steering")
++    // (a page of its own, so that one push too many does not clear them)
++    let all = Node::select(Label::plain("Clear all buttons"), CLEAR_ALL_PATH, vec![text_choice("Clear all buttons now", NOW)])
++        .icon("steering")
++        .page(Label::plain("Clear all buttons"))
++        .hidden(NOTHING_SET);
++    Node::route(ROUTE, Label::plain("Wheel buttons"), KEYS.iter().map(page).chain([all]).collect()).icon("steering")
++}
++
++/// What a push on the row does at once, if it is one that clears its button.
++pub fn press(node: &Node) -> Option<Change> {
++    let keys = KEYS.iter().find(|k| k.clear[1] == node.path)?;
++    Some(Change::Config(json!({ CONFIG_KEY: { keys.clear[0]: NOW } })))
 +}
 +
 +/// Whether the node is one button's page or a row's on it: where a press can be waited for.
@@ -331,22 +339,22 @@ index 0000000..b481ecd
 +    #[test]
 +    fn the_file_says_what_was_chosen() {
 +        for (act, ..) in ACTS {
-+            for hold in [true, false] {
-+                let mut all = Buttons::default();
-+                all.slots[0] = Slot { button: Some(RECIRCULATE), act, hold };
-+                all.slots[3] = Slot { button: Some(Button { byte: 0, bit: 0x80, ..RECIRCULATE }), act, hold };
-+                assert_eq!(read(&all.lines()), all);
-+            }
++            let mut all = Buttons::default();
++            all.slots[0] = Slot { button: Some(RECIRCULATE), act };
++            all.slots[3] = Slot { button: Some(Button { byte: 0, bit: 0x80, ..RECIRCULATE }), act };
++            assert_eq!(read(&all.lines()), all);
 +        }
-+        assert_eq!(read("button1=1d6:1:10:next-page:hold").lines(), "button1=1d6:1:10:next-page:hold\n");
++        for old in ["", ":pass", ":hold"] {
++            assert_eq!(read(&format!("button1=1d6:1:10:next-page{old}")).lines(), "button1=1d6:1:10:next-page\n");
++        }
 +        for bad in [
 +            "button1=", "button0=1d6:1:10:home:hold", "button5=1d6:1:10:home:hold", "button1=800:1:10:home:hold", "button1=1d6:8:10:home:hold",
-+            "button1=1d6:1:30:home:hold", "button1=1d6:1:00:home:hold", "button1=1d6:1:10:fly:hold", "button1=1d6:1:10:home:maybe", "button1=1d6:1:10:home",
++            "button1=1d6:1:30:home:hold", "button1=1d6:1:00:home:hold", "button1=1d6:1:10:fly:hold", "button1=1d6:1:10:home:maybe", "button1=1d6:1:10",
 +        ] {
 +            assert_eq!(read(bad), Buttons::default(), "{bad}");
 +        }
 +        // The file as long as it can be, with the telemetry's own lines, is still read.
-+        let long = "button1=7ff:7:80:previous-track:hold\n".repeat(SLOTS);
++        let long = "button1=7ff:7:80:previous-track\n".repeat(SLOTS);
 +        assert!(long.len() < 1024 - 300);
 +    }
 +
@@ -359,10 +367,10 @@ index 0000000..b481ecd
 +        assert_eq!(b.value(true)["button2"], "Press the button now...");
 +        b.learned(RECIRCULATE);
 +        assert!(!b.learning());
-+        assert!(b.change(&json!({"act2": "next-page"})) && b.change(&json!({"radio2": "hold"})));
-+        assert_eq!(b.lines(), "button2=1d6:1:10:next-page:hold\n");
++        assert!(b.change(&json!({"act2": "next-page"})));
++        assert_eq!(b.lines(), "button2=1d6:1:10:next-page\n");
 +        let v = b.value(true);
-+        assert_eq!((v["sum2"].as_str(), v["button2"].as_str(), v["radio2"].as_str()), (Some("Next telemetry page"), Some("Button 1D6-1-10"), Some("hold")));
++        assert_eq!((v["sum2"].as_str(), v["button2"].as_str()), (Some("Next telemetry page"), Some("Button 1D6-1-10")));
 +        assert_eq!(b.value(false)["radio2"], "Gets it too (needs a newer MCU)");
 +        // Another button for the same row keeps the row's choices; the same one elsewhere moves.
 +        b.change(&json!({"button1": "learn"}));
@@ -370,14 +378,31 @@ index 0000000..b481ecd
 +        assert_eq!((b.slots[0].button, b.slots[1]), (Some(RECIRCULATE), EMPTY));
 +        b.change(&json!({"button1": "learn"}));
 +        assert!(b.stop_learning() && !b.stop_learning() && b.slots[0].button.is_some(), "given up: as it was");
-+        assert!(b.change(&json!({"button1": "none"})));
-+        assert_eq!(b, Buttons::default());
++    }
++
++    #[test]
++    fn buttons_are_cleared() {
++        let set = read("button1=1d6:1:10:next-page\nbutton3=1d6:1:40:home");
++        let shown = |b: &Buttons| ["clear1", "clear2", "clear3", "clearAll"].map(|k| b.value(true)[k] == "yes");
++        assert_eq!((shown(&set), shown(&Buttons::default())), ([true, false, true, true], [false; 4]));
++        // What the rows read is not what they send.
++        let mut b = set;
++        assert!(!b.change(&set.value(true)) && b == set);
++        let page = node(true);
++        let Some(Change::Config(one)) = press(&page.children()[0].children()[2]) else { panic!("no row that clears") };
++        assert!(b.change(&one[CONFIG_KEY]));
++        assert_eq!(b.lines(), "button3=1d6:1:40:home\n");
++        b.change(&json!({"button2": "learn"}));
++        assert!(b.change(&json!({"clearAll": "now"})));
++        assert_eq!(b, Buttons::default(), "none waits either");
++        assert!(page.children().iter().all(|c| press(c).is_none()), "all of them only on their page");
 +    }
 +
 +    #[test]
 +    fn the_page_has_a_row_for_each() {
 +        let page = node(true);
-+        assert_eq!(page.children().len(), SLOTS);
++        assert_eq!(page.children().len(), SLOTS + 1, "and the one that clears them all");
++        assert_eq!([true, false].map(|holds| node(holds).children()[0].children().len()), [3, 4], "what an MCU without it cannot do is said");
 +        assert!(is_page(&page) && !of_one(&page) && page.children().iter().all(|c| is_page(c) && c.children().iter().all(is_page)));
 +    }
 +}
@@ -717,7 +742,7 @@ index ca3bdee..c96a736 100644
      }
      // Which picture of the car Home shows: only where the build has both.
 diff --git a/native/crates/livi-ui-model/src/settings/telemetry.rs b/native/crates/livi-ui-model/src/settings/telemetry.rs
-index c43c343..37d0d6e 100644
+index c43c343..3c1201b 100644
 --- a/native/crates/livi-ui-model/src/settings/telemetry.rs
 +++ b/native/crates/livi-ui-model/src/settings/telemetry.rs
 @@ -30,6 +30,7 @@
@@ -897,12 +922,45 @@ index c43c343..37d0d6e 100644
 +        assert!(wheel_buttons().learning() && !text().contains("button"));
 +        learned(buttons::Button { id: 0x1d6, byte: 1, bit: 0x10 });
 +        pick("act1", "next-page");
-+        assert!(text().contains("button1=1d6:1:10:next-page:pass\n"), "{}", text());
++        assert!(text().contains("button1=1d6:1:10:next-page\n"), "{}", text());
 +        assert_eq!(parse(&text()).buttons, wheel_buttons());
 +        assert!(set_holds(true) && !set_holds(true) && set_holds(false));
          assert_eq!(areas(arrange(&config(0, 392, 0))), None);
          switch(false);
          assert_eq!(areas(arrange(&config(0, 392, 0))), Some((0, 0)));
+diff --git a/native/crates/livi-ui-model/src/settings/view.rs b/native/crates/livi-ui-model/src/settings/view.rs
+index 1f4e425..030a2e0 100644
+--- a/native/crates/livi-ui-model/src/settings/view.rs
++++ b/native/crates/livi-ui-model/src/settings/view.rs
+@@ -11,7 +11,7 @@ use crate::icons::settings_icon;
+ use crate::settings::calibration;
+ use crate::settings::car_setting;
+ use crate::settings::dsp_eq;
+-use crate::settings::{camera_format, camera_view, mic_boost, overall_volume, picture, reverse_volume, telemetry, tyres, web_setting};
++use crate::settings::{buttons, camera_format, camera_view, mic_boost, overall_volume, picture, reverse_volume, telemetry, tyres, web_setting};
+ use crate::settings::custom::{self, rows as custom_rows};
+ use crate::settings::mask;
+ use crate::settings::node::{
+@@ -484,6 +484,9 @@ fn row(node: &Node, state: &Value, t: &Strings) -> Row {
+         Kind::BtDeviceList => RowKind::Devices,
+         _ => RowKind::Value,
+     };
++    // OpenP2000: a wheel button's row that clears it acts at once.
++    let press = buttons::press(node);
++    let kind = if press.is_some() { RowKind::Button } else { kind };
+     Row {
+         kind,
+         label: label(t, &node.label),
+@@ -506,6 +509,9 @@ fn row(node: &Node, state: &Value, t: &Strings) -> Row {
+             Kind::Custom(p) => Some(p),
+             _ => None,
+         },
++        button: if press.is_some() { "Clear".into() } else { String::new() },
++        outlined: press.is_some(),
++        change: press,
+         ..Row::default()
+     }
+ }
 diff --git a/native/crates/livi-ui/examples/openp2000/bmw.rs b/native/crates/livi-ui/examples/openp2000/bmw.rs
 index a919987..f308ffd 100644
 --- a/native/crates/livi-ui/examples/openp2000/bmw.rs
@@ -1266,7 +1324,7 @@ index bcf462d..8502b7a 100644
      }
 diff --git a/native/crates/livi-ui/examples/openp2000/wheel.rs b/native/crates/livi-ui/examples/openp2000/wheel.rs
 new file mode 100644
-index 0000000..633f211
+index 0000000..23ccfcc
 --- /dev/null
 +++ b/native/crates/livi-ui/examples/openp2000/wheel.rs
 @@ -0,0 +1,142 @@
@@ -1340,10 +1398,10 @@ index 0000000..633f211
 +    chosen.learning() || chosen.slots.iter().any(|s| s.button.is_some() && s.act != Act::Nothing)
 +}
 +
-+/// Those the original radio shall not get now. `gauges`: they are up. A button that
-+/// would do nothing here is left to the radio, and so is every one while a row waits.
++/// Those the original radio does not get now: all that do something here. `gauges`: they
++/// are up. A button that would do nothing here is left to the radio, and so is every one while a row waits.
 +pub fn held(chosen: &Buttons, gauges: bool) -> Vec<Button> {
-+    let now = |s: &&Slot| s.hold && s.act != Act::Nothing && (gauges || !s.act.of_gauges());
++    let now = |s: &&Slot| s.act != Act::Nothing && (gauges || !s.act.of_gauges());
 +    let held = chosen.slots.iter().filter(now).filter_map(|s| s.button);
 +    if chosen.learning() { Vec::new() } else { held.collect() }
 +}
@@ -1362,7 +1420,7 @@ index 0000000..633f211
 +    #[test]
 +    fn a_press_is_heard_once() {
 +        let t = Instant::now() + Duration::from_secs(1000);
-+        let all = chosen(&["button1=1d6:1:10:next-page:hold", "button3=1d6:0:01:nothing:hold", "button4=1d6:1:40:home:pass"]);
++        let all = chosen(&["button1=1d6:1:10:next-page", "button3=1d6:0:01:nothing", "button4=1d6:1:40:home"]);
 +        let mut wheel = Wheel::default();
 +        let mut said = |hex, at: u64, age| {
 +            let now = t + Duration::from_millis(at);
@@ -1390,7 +1448,7 @@ index 0000000..633f211
 +    #[test]
 +    fn the_row_that_waits_gets_the_button() {
 +        let t = Instant::now() + Duration::from_secs(1000);
-+        let mut all = chosen(&["button1=1d6:1:10:home:hold"]);
++        let mut all = chosen(&["button1=1d6:1:10:home"]);
 +        all.change(&serde_json::json!({"button2": "learn"}));
 +        let mut wheel = Wheel::default();
 +        let mut said = |hex| wheel.hear(&message(0, 0x1d6, 0, hex, t), &all, t);
@@ -1403,17 +1461,17 @@ index 0000000..633f211
 +
 +    #[test]
 +    fn only_what_does_something_is_held() {
-+        let all = chosen(&["button1=1d6:1:10:next-page:hold", "button2=1d6:1:40:next-track:hold", "button3=1d6:0:08:nothing:hold", "button4=1d6:0:04:home:pass"]);
++        let all = chosen(&["button1=1d6:1:10:next-page", "button2=1d6:1:40:next-track", "button3=1d6:0:08:nothing", "button4=1d6:0:04:home"]);
 +        let bits = |b: Vec<Button>| b.iter().map(|b| b.bit).collect::<Vec<_>>();
-+        assert_eq!((bits(held(&all, true)), bits(held(&all, false))), (vec![0x10, 0x40], vec![0x40]));
-+        assert!(wanted(&all) && !wanted(&Buttons::default()) && !wanted(&chosen(&["button3=1d6:0:08:nothing:hold"])));
++        assert_eq!((bits(held(&all, true)), bits(held(&all, false))), (vec![0x10, 0x40, 0x04], vec![0x40, 0x04]));
++        assert!(wanted(&all) && !wanted(&Buttons::default()) && !wanted(&chosen(&["button3=1d6:0:08:nothing"])));
 +        let mut learning = all;
 +        learning.change(&serde_json::json!({"button4": "learn"}));
 +        assert!(held(&learning, true).is_empty() && wanted(&learning));
 +    }
 +}
 diff --git a/native/crates/livi-ui/examples/openp2000_simulator.rs b/native/crates/livi-ui/examples/openp2000_simulator.rs
-index 53e2c8c..a6656cb 100644
+index 53e2c8c..436eec1 100644
 --- a/native/crates/livi-ui/examples/openp2000_simulator.rs
 +++ b/native/crates/livi-ui/examples/openp2000_simulator.rs
 @@ -22,6 +22,7 @@ use livi_core_proto::state::Screen as CoreScreen;
@@ -1567,21 +1625,21 @@ index 53e2c8c..a6656cb 100644
      }
      let switch = || c.borrow().rows.iter().find(|r| r.label == "Telemetry").map(|r| r.checked);
      for on in [true, false] {
-@@ -4686,12 +4700,51 @@ fn car_rows_checks(
+@@ -4686,12 +4700,63 @@ fn car_rows_checks(
          assert!(std::fs::read_to_string(reverse_volume::file_path())?.ends_with(&format!("\nvolume={percent}\n")));
          assert_eq!((reverse_volume::level(true), reverse_volume::level(false)), (f64::from(percent) / 100.0, 1.0));
      }
 -    let node = c.borrow().rows.iter().find(|r| r.label == "Camera picture").ok_or("Camera picture")?.node;
 -    c.borrow_mut().open_touch(ui, node);
 -    picture_page_checks(ui, c, "Camera picture", "CAMERA", capture)?;
-+    // The wheel's buttons: pressed for the row, then what it does and who else gets it.
++    // The wheel's buttons: pressed for the row, then what it does.
 +    let open = |label: &str| -> Result<(), Box<dyn std::error::Error>> {
 +        let node = c.borrow().rows.iter().find(|r| r.label == label).ok_or_else(|| label.to_string())?.node;
 +        c.borrow_mut().open_touch(ui, node);
 +        Ok(())
 +    };
 +    let press = livi_ui_model::settings::buttons::Button { id: 0x1d6, byte: 1, bit: 0x10 };
-+    for (holds, radio, line) in [(false, "Gets it too (needs a newer MCU)", "pass"), (true, "Does not get it", "hold")] {
++    for (holds, radio) in [(false, Some("Gets it too (needs a newer MCU)")), (true, None)] {
 +        telemetry_setting::set_holds(holds);
 +        c.borrow_mut().telemetry_fitted(ui);
 +        open("Wheel buttons")?;
@@ -1596,13 +1654,10 @@ index 53e2c8c..a6656cb 100644
 +        assert_eq!(value_of("Button").as_deref(), Some("Button 1D6-1-10"));
 +        choose("Action", 1)?;
 +        assert_eq!(value_of("Action").as_deref(), Some("Next telemetry page"));
-+        if holds {
-+            choose("Original radio", 1)?;
-+        }
-+        assert_eq!(value_of("Original radio").as_deref(), Some(radio));
++        assert_eq!(value_of("Original radio").as_deref(), radio);
 +        capture(if holds { "wheel-button-held" } else { "wheel-button-passed" })?;
 +        let text = std::fs::read_to_string(telemetry_setting::file_path())?;
-+        assert!(text.contains(&format!("button1=1d6:1:10:next-page:{line}\n")), "{text}");
++        assert!(text.contains("button1=1d6:1:10:next-page\n"), "{text}");
 +        // Left while it waits: the button it had stays.
 +        choose("Button", 0)?;
 +        assert!(telemetry_setting::wheel_buttons().learning());
@@ -1611,20 +1666,35 @@ index 53e2c8c..a6656cb 100644
 +        assert_eq!(telemetry_setting::wheel_buttons().slots[0].button, Some(press));
 +        tap(ui, "Escape")?;
 +    }
++    // One is cleared at once, all of them on a page that asks. The rows are there only with something to clear.
 +    open("Wheel buttons")?;
 +    open("Button 1")?;
-+    choose("Button", 1)?;
-+    assert_eq!((value_of("Button").as_deref(), value_of("Action").as_deref()), (Some("Not set"), Some("Nothing")));
++    open("Clear this button")?;
++    assert_eq!((title().as_str(), value_of("Button").as_deref(), value_of("Action").as_deref()), ("Button 1", Some("Not set"), Some("Nothing")));
++    assert!(value_of("Clear this button").is_none() && ui.global::<Focus>().get_main_index() <= 3);
++    capture("wheel-button-cleared")?;
++    let saved = || std::fs::read_to_string(telemetry_setting::file_path());
++    assert!(!saved()?.contains("button1="));
++    choose("Button", 0)?;
++    telemetry_setting::learned(press);
++    c.borrow_mut().redraw_settings(ui);
 +    tap(ui, "Escape")?;
++    open("Clear all buttons")?;
++    capture("wheel-buttons-clear-all")?;
      tap(ui, "Escape")?;
 -    assert_eq!(title(), "Car");
 -    assert!(!file.exists() && calls().is_empty(), "neither is the car's");
++    assert!(saved()?.contains("button1="), "only looked at");
++    choose("Clear all buttons", 0)?;
++    assert_eq!((title().as_str(), value_of("Button 1").as_deref()), ("Wheel buttons", Some("Not set")));
++    assert!(value_of("Clear all buttons").is_none() && !saved()?.contains("button1="));
++    tap(ui, "Escape")?;
 +    telemetry_setting::set_holds(false);
 +    c.borrow_mut().telemetry_fitted(ui);
      // The engine: a list for each kind, all of them one choice.
      let node = c.borrow().rows.iter().find(|r| r.label == "Engine").ok_or("Engine")?.node;
      c.borrow_mut().open_touch(ui, node);
-@@ -6793,6 +6846,7 @@ fn run_with_core(
+@@ -6793,6 +6858,7 @@ fn run_with_core(
      let mut asker = cardata::Asker::default();
      // the MCU can keep a button from the car's own head unit
      let mut holds = false;
@@ -1632,7 +1702,7 @@ index 53e2c8c..a6656cb 100644
      let mut warnings = notice::Notice::default();
      // The MCU says what it can do when the unit starts, and the listener again to
      // each UI; one that has not by then has no car data.
-@@ -7031,6 +7085,9 @@ fn run_with_core(
+@@ -7031,6 +7097,9 @@ fn run_with_core(
                          car = decoder;
                      }
                      holds = cardata::holds(&event);
@@ -1642,7 +1712,7 @@ index 53e2c8c..a6656cb 100644
                      // (the panel is drawn for the wide screen only)
                      if ui.window().size().width == 1280 && telemetry_setting::set_mcu(mcu) {
                          println!("[ui] telemetry: the MCU and the car's messages: {mcu:?} ({event})");
-@@ -7047,6 +7104,21 @@ fn run_with_core(
+@@ -7047,6 +7116,21 @@ fn run_with_core(
                      let (Some(decoder), Some(message)) = (&mut car, message) else {
                          continue;
                      };
@@ -1664,7 +1734,7 @@ index 53e2c8c..a6656cb 100644
                      let news = decoder.hear(&message, now);
                      // (what it needs next may follow from what it heard)
                      ask_car(&mut asker, &car, &gauges, holds);
-@@ -7057,10 +7129,6 @@ fn run_with_core(
+@@ -7057,10 +7141,6 @@ fn run_with_core(
                          continue;
                      }
                      // (which they draw themselves, if they are up)
@@ -1675,7 +1745,7 @@ index 53e2c8c..a6656cb 100644
                      // The gauges draw it on their own layer: no frame here.
                      gauges.hear(car.readings());
                      if news == cardata::News::Gauges {
-@@ -7400,16 +7468,34 @@ fn nothing_over_page(ui: &AppWindow, c: &Controller, reversing: bool) -> bool {
+@@ -7400,16 +7480,34 @@ fn nothing_over_page(ui: &AppWindow, c: &Controller, reversing: bool) -> bool {
          && c.pairing.is_none()
  }
  

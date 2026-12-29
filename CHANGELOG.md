@@ -14,7 +14,7 @@ To release, add bullets under "Unreleased" and run
 ## Unreleased
 
 - Settings > Car > Telemetry in three pages with larger numbers and metal icons: Engine, Performance and Trip. The pages and their change by a button of the steering wheel worked on the car.
-- Settings > Car > Wheel buttons: up to four buttons of the steering wheel, chosen by pressing them, each with an action: next or previous telemetry page, next or previous track, play or pause, or the Home screen. Needed to change the telemetry page: no button is set at first. With an MCU that can hold a button back, the original radio can be kept from getting it (*offline*, simulator only).
+- Settings > Car > Wheel buttons: up to four buttons of the steering wheel, chosen by pressing them, each with an action: next or previous telemetry page, next or previous track, play or pause, or the Home screen. Needed to change the telemetry page: no button is set at first. *Mapping on the car.* Each can be cleared, or all at once (*offline*). An MCU that can hold a button back keeps it from the original radio (*offline*, simulator only); with any other the radio gets the press too.
 - Settings > Screen: brightness, contrast and saturation of the whole screen, and separately of the reverse camera, on top of the screen's (*offline*).
 - Settings > Car > Music in reverse: not changed, lower, much lower or off (*offline*).
 - Microphone boost is now called Call microphone boost, because only phone calls go through it.

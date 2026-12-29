@@ -14,8 +14,9 @@ To release, add bullets under "Unreleased" and run
 ## Unreleased
 
 - Settings > Car > Telemetry in three pages with larger numbers and metal icons: Engine, Performance and Trip. The pages and their change by a button of the steering wheel worked on the car.
-- Settings > Car > Wheel buttons: up to four buttons of the steering wheel, chosen by pressing them, each with an action: next or previous telemetry page, next or previous track, play or pause, or the Home screen. Needed to change the telemetry page: no button is set at first. *Mapping on the car.* Each can be cleared, or all at once (*offline*). An MCU that can hold a button back keeps it from the original radio (*offline*, simulator only); with any other the radio gets the press too.
+- Settings > Car > Wheel buttons: up to four buttons of the steering wheel, chosen by pressing them, each with an action: next or previous telemetry page, next or previous track, play or pause, or the Home screen. Needed to change the telemetry page: no button is set at first. Each can be cleared, or all at once. An MCU that can hold a button back keeps it from the original radio; with any other the radio gets the press too. *On the car*, the mapping and the holding back. While a button is being chosen, such an MCU keeps all of them from the radio (*offline*, simulator only).
 - Settings > Screen: brightness, contrast and saturation of the whole screen, and separately of the reverse camera, on top of the screen's (*offline*).
+- Reverse view: the camera picture covered the guide lines and the parking sensors. The camera driver now sets another layer order, meant to put them on top (*offline*, not yet seen on a screen).
 - Settings > Car > Music in reverse: not changed, lower, much lower or off (*offline*).
 - Microphone boost is now called Call microphone boost, because only phone calls go through it.
 - For builders: what differs between cars is in one directory per car, `kernel-boot/k612/cars/`, and `CAR` names it for the build. The BMW image does the same as before (*offline*).

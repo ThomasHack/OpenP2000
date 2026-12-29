@@ -1,9 +1,9 @@
-# Telemetry in three pages (patches 0553 and 0554)
+# Telemetry in three pages (patches 0553 to 0555)
 
 2026-12-28, 2026-12-29. **On the car:** a test image with patch 0553 and MCU build 04 showed the pages, and a
 wheel button changed them (owner's report and log, 2026-12-29). So did the
-learned wheel buttons of patch 0554 (owner's report, same day). **Simulator only:** the rest of 0554: clearing
-them, holding them back, Settings > Screen. The simulator is the UI as built for the unit
+learned wheel buttons of patch 0554 (owner's report, same day), then an image with all of 0554 and build 05 (last
+section; not each part was noted). The checks below are from the simulator. It is the UI as built for the unit
 (another processor), the unit's own MCU listener and sender, and an emulated MCU with the
 [extension](https://github.com/gozmanyoni/openp2000-mcu) (build 04). The phone's picture was a drawing.
 
@@ -58,7 +58,7 @@ same press doing something else in the background helps nobody (the owner's deci
 | --- | --- | --- |
 | Original firmware | no, and there are no such rows | yes |
 | Extension, build 04 (minor number 0) | yes | yes; the row says that a newer MCU is needed |
-| Extension, build 05 (minor number 1; simulator only, not released) | yes | not while our picture is on the screen and the action can be done |
+| Extension, build 05 (minor number 1; on the car 2026-12-29, not released) | yes | not while our picture is on the screen and the action can be done |
 
 - The app sends the MCU a rule for each and a time (16/C2, 16/C3; `p2000-mcu-ready --hold 6 --rules
   000001d6811000`): 6 s, every 3 s, and 0 as soon as none is to be held. If the app stops for whatever reason, the
@@ -130,3 +130,12 @@ Fonts, sizes and places were fitted to the design's own files; letters differ by
 says nothing about these, so they are choices made here: the flat tyre heading, the small notes beside the
 title, the smaller big number. The glass is the design's (93 %); before it was 70 %. The panel stays dark by
 day, as in the design. No limits are drawn for temperatures or voltage.
+
+## Later on 2026-12-29: build 05 on the car, choosing a button
+
+- **On the car [owner's report, no log read]:** a second unit, in line with the CIC, with an image of patch 0554 and
+  the MCU extension's build 05: "it all worked". It is the first run of build 05 on a real MCU.
+- **Seen there:** the press that is to be learned still went to the CIC, which switched to its radio.
+- **Patch 0555, simulator only:** while a row waits, two rules hold back all of `1D6` that is 0 at rest (`3F` of the
+  first byte, `F3` of the second), and they stay until the learned button is let go. With build 05 the CIC gets nothing
+  of a press of 2 s, with build 04 it gets it as before. 161 tests of the UI pass, `--check` at both sizes too.

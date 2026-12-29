@@ -13,7 +13,7 @@ To release, add bullets under "Unreleased" and run
 
 ## Unreleased
 
-Nothing yet.
+- First-start setup follows the vehicle. With a modified MCU it shows a notice to accept, and on the BMW it then asks for the engine and a supercharger. Nothing is asked of such an MCU before that. A unit that is already set up shows only these steps, once. With the original MCU firmware nothing changes (*offline*, simulator only).
 
 ## 0.11.0 (2026-12-29)
 

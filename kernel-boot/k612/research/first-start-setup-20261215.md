@@ -203,3 +203,20 @@ drive follow the phone only at the next session.
    phone's local time and changes with the minute. The helper's log has
    `device time: system clock stepped`.
 8. Next cold start: no setup (the record was kept in the state partition).
+
+## 8. Steps by vehicle and MCU (2026-12-29, patch 0556, simulator only)
+
+- **The plan.** `plan(car)` in `examples/openp2000/setup.rs` lists the steps a vehicle can have. CIC: welcome,
+  country, clock, MCU notice, engine, supercharger, done. PCM 3.0: the same without engine and supercharger, since
+  the gauges are not made for it (`Car::gauges`). Another vehicle is a line there.
+- **When.** The notice shows once the MCU announces itself (`16/41`); the maker's says nothing, and no step is
+  added. The engine steps need an MCU this build can read. A turbo engine has no supercharger step.
+- **A unit that is set up** gets only the new steps, once core is there. Behind CarPlay they wait, as the setup does.
+- **Before it is accepted** the UI asks nothing of the MCU, and Settings > Car > Telemetry says "See System > Setup".
+  So a unit that has the gauges now shows none until the notice is accepted. "Not now" shows it at the next start.
+- **The record** (`setup.conf`): `done=`, `mcu=` (the wording that was accepted, `MCU_NOTICE`) and `engine=`. An MCU
+  that may do more, such as sending on the car's bus, needs a new wording and a higher number: then all are asked again.
+- **Checks that ran:** 167 unit tests of the UI and 307 of the settings model; the screen checks at 1280x480 (CIC)
+  and 400x240 (PCM); a live run with a pretend core and MCU. `ui-0003-setup-smoke.py` fails 13 of its 25 checks with
+  and without this patch: it reads `state.json`, which the UI no longer writes with `--core`. Not run: the build for
+  the unit, the car.

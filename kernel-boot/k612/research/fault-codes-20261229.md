@@ -1,9 +1,10 @@
 # Fault codes: Home > Vehicle (2026-12-29)
 
-**Simulator only.** Nothing of this has run on a unit or been near a car. It needs
+**First run on a car: 2026-12-29** (the owner's report, no log). Reading works: every unit
+answered except engine, gearbox and stability control. After clearing, the codes were still
+there. See "After the first run" below. It needs
 build 06 of the MCU extension, a separate project
-([openp2000-mcu](https://github.com/gozmanyoni/openp2000-mcu)), which is not published
-and which nobody has run on a unit. Its first version needed one flash page more than the
+([openp2000-mcu](https://github.com/gozmanyoni/openp2000-mcu)), which is not published. Its first version needed one flash page more than the
 vendor's application; since the evening of 2026-12-29 it fits into the same pages (1636
 bytes of 1680). Most of its code was rewritten for that, the relay and the buttons
 that run on a car since builds 04 and 05 included.
@@ -73,10 +74,43 @@ that run on a car since builds 04 and 05 included.
 The listener is in the start-up kernel, so both cars' `BASE` changed. In the CIC's, that
 program is the only one of 87 files that differs from the pinned one before.
 
-Not run: the unit, a car.
 
 ## Not known
 
 - Whether engine, gearbox and brakes are reached from the bus the P2000 is on.
 - Whether every unit takes these forms of the requests; sources differ for clearing.
 - What the status byte means for each unit. It is shown as it comes.
+
+## After the first run: compared with others (2026-12-29)
+
+**The requests are the usual ones.**
+
+| | Ours | Others |
+| --- | --- | --- |
+| Clear | `14 FF FF` | the same in Klemme15 and superwofy's E9X-M-CAN-Integration-Module, and in the latter's recordings of a BMW tool with a CIC (63), an MSD80 engine (12) and a cluster (60) |
+| Read | `18 02 FF FF` | the same in Klemme15 |
+| Session | none | none: the published job descriptions of junction box and footwell module say default session |
+
+**What others do and we do not:**
+
+- After `7F xx 21` (busy) Klemme15 asks again, for clearing as well: the unit did nothing.
+  We take it for a refusal.
+- They name the unit's reason, `7F 14 xx`. We drop it, in the log too.
+- superwofy's tool ends with the advice to switch terminal R off and on.
+- Both also clear a second list, the shadow or info memory (`31 06`), which we neither read
+  nor clear. It is not what a repeated `18 02` shows.
+- The request goes out once at the MCU. A read is repeated by the UI, a clear is not.
+
+**Status byte.** Klemme15 reads bits 5 and 6 as ISO 14230 has them: `01` stored, `10` comes
+and goes, `11` present now; bit 7 asks for the warning lamp. It says itself that this is not
+confirmed for BMW. So `6x`, `7x`, `Ex` and `Fx` would be present, `2x`, `3x`, `Ax` and `Bx`
+stored only. A present fault coming back after clearing is right; a stored one is not.
+
+**Engine, gearbox, stability control.** They are on the PT-CAN, the P2000 on the K-CAN.
+superwofy's code says in a comment that the junction box passes `6F1` from the K-CAN on to the
+PT-CAN; the same project, though, asks the engine on the PT-CAN itself, and nothing
+says that an answer comes back to the K-CAN. No source found has tested it. Ours got none in
+one test, three tries each. So: not reached from here, as far as known, with the reason open.
+The OBD socket (D-CAN) reaches them; that would take an adapter there.
+
+**Open:** which of three it was with the clearing: present faults, a refusal, or a lost request.

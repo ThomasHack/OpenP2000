@@ -1,0 +1,70 @@
+# Fault codes: Home > Vehicle (2026-12-29)
+
+**Simulator only.** Nothing of this has run on a unit or been near a car. It needs
+build 06 of the MCU extension, a separate project
+([openp2000-mcu](https://github.com/gozmanyoni/openp2000-mcu)), which is not published
+and must not be flashed: it needs one flash page more than the vendor's application,
+and whether the boot loader writes that one is not known.
+
+## What it does
+
+- Home gets a fourth entry, Vehicle, only with an MCU that says it can ask the car
+  (`16/41`, minor number 2) and whose notice was accepted. Wide screen only.
+- Fault codes > Read asks 11 units of a BMW E9x, one after the other, and shows the
+  codes of each. One that gives no answer is not in the car or not reached.
+- Clear, for one unit or all with codes, is a page of its own that asks first. The
+  units are read again afterwards, so a fault that is still there shows again.
+- The airbags' codes are shown and not cleared. The MCU refuses that too, and it refuses
+  clearing while the engine runs, and both jobs while another tester is on the bus.
+- Tyre pressures would be the second page. Not built: they need sensors in the wheels.
+
+## The way of a request
+
+1. UI (patch 0559, `examples/openp2000/faults.rs`) runs
+   `p2000-mcu-ready --fault-codes read --unit 12 --send`: one `16/C4`.
+2. The MCU puts the fixed KWP2000 request on the car's bus and passes on what the unit
+   sends, `16/44`.
+3. `mculisten` makes a line of it, without reading it:
+   `{"signal":"faults","unit":18,"job":1,"result":0,"parts":[[8,16,8,88,2,39,158,36]]}`
+4. The UI puts the parts together: `58 n`, then number (2 bytes) and status (1) each.
+
+## Texts and values
+
+- **Texts** for 458 codes of the 11 units come with it (`fault_texts.tsv`), from
+  `bmw-codes.json` of [Klemme15](https://github.com/Expos-AI/Klemme15) (GPL-3.0-or-later),
+  written in that project's own words with the source of each. A push on a code shows
+  the whole text, what to check and the status. The other codes show as a number.
+- **The engine matters.** Most of the engine unit's texts are for some engines only (14
+  name the M3's S65). They show for the engine chosen in Settings > Car; without a choice
+  the page says so and gives no guess. A text can still be wrong for another
+  version of a unit. None was compared with a car.
+- **The owner's own list** goes first if there is one, `fault-texts.txt` in
+  `/var/lib/openp2000`: `29F4 text`, or `12:29F4 text` for one unit. Open: a way
+  to put it there, and `NAND_STATE_COPY`, without which it is gone after a restart.
+- **Looked at and not used** (2026-12-29): a database under the MIT licence has generic P
+  codes only, which a BMW's units do not give; other BMW lists have no licence or are made
+  from BMW's own files.
+- **Stored values** (mileage and conditions when the fault came) are not read. Public
+  descriptions of the M3's engine unit name the KWP2000 request `17` for the details of
+  one fault. It would be a third job in the MCU. The mileage may be the same in many
+  units; the rest differs from unit to unit and needs a recording from a car.
+
+## Checks that ran
+
+- The two C programs: `p2000-mcu-ready-test.py`, `p2000-mculisten-test.py`, no failure.
+- UI: 313 tests of the settings model, 172 of the UI; the screen checks at 1280x480 (CIC)
+  and 400x240 (PCM).
+- All together, in a private simulator: the vendor's MCU application with build 06, the
+  two programs, the UI and made-up units. Read, clear with the engine running (refused)
+  and off, a fault that comes back, another tester (refused), units that are silent, refuse
+  or ask for time.
+- The same application with and without build 06 on the same traffic, a recorded M3
+  drive included: what the vendor's code sends stays the same.
+
+Not run: the build for the unit, an image, the unit, a car.
+
+## Not known
+
+- Whether engine, gearbox and brakes are reached from the bus the P2000 is on.
+- Whether every unit takes these forms of the requests; sources differ for clearing.
+- What the status byte means for each unit. It is shown as it comes.

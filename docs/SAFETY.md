@@ -47,6 +47,12 @@ Settings > Car > Telemetry is switched on. An MCU that does not say it can do
 this is never sent these. OpenP2000 does not contain, install or change MCU
 firmware.
 
+A newer build of that project, not published and tried in a simulator only, can also
+put messages on the car's bus: requests to read a unit's fault codes and to clear
+them. The unit asks for that only when you choose it in Home > Vehicle, after you have
+accepted the notice about the modified MCU. Clearing erases what a workshop would look
+for, so read and note the codes first.
+
 ## What OpenP2000 never writes
 
 - The boot loaders: Nboot and Stepldr (mtd0) and both copies of U-Boot

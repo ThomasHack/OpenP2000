@@ -358,6 +358,18 @@ def main():
                  ["--hold", "0", "--settings-only"]):
         rc, out, err, got = run_reading(tool, [*args, "--send", "--tty", name], master)
         check(rc == 2 and got == b"", "%s: usage error, nothing written (rc %d)" % (" ".join(args)[:60], rc))
+
+    # 5d the fault codes of one unit of the car (minor number 2)
+    for args, payload in ((["read", "--unit", "12"], b"\x02\x12\x01"), (["clear", "--unit", "7a"], b"\x02\x7a\x02")):
+        rc, out, err, got = run_reading(tool, ["--fault-codes", *args, "--send", "--tty", name], master)
+        check(rc == 0 and got == wire(0xc4, payload), "--fault-codes %s: one frame, nothing else (got %s)" % (args[0], got.hex(" ")))
+    rc, out, err, got = run_reading(tool, ["--fault-codes", "clear", "--unit", "12", "--tty", name], master)
+    check(rc == 0 and got == b"" and "16/c4 fault codes" in out, "--fault-codes dry run: printed, nothing written")
+    for args in (["--fault-codes", "read"], ["--unit", "12"], ["--fault-codes", "erase", "--unit", "12"], ["--fault-codes", "read", "--unit", "112"],
+                 ["--fault-codes", "read", "--unit", "1"], ["--fault-codes", "read", "--unit", "0x"], ["--fault-codes", "read", "--unit", "12", "--car-data", "3"],
+                 ["--fault-codes", "read", "--unit", "12", "--hold", "0"], ["--fault-codes", "read", "--unit", "12", "--settings-only"]):
+        rc, out, err, got = run_reading(tool, args + ["--send", "--tty", name], master)
+        check(rc == 2 and got == b"", "refused: %s" % " ".join(args))
     os.close(master)
     os.close(slave)
 

@@ -15,6 +15,7 @@ To release, add bullets under "Unreleased" and run
 
 - First-start setup follows the vehicle. With a modified MCU it shows a notice to accept, and on the BMW it then asks for the engine and a supercharger. Nothing is asked of such an MCU before that. Another build of the MCU has to be accepted again; the engine stays as chosen. A unit that is already set up shows only these steps, once. With the original MCU firmware nothing changes (*offline*, simulator only).
 - Settings > Screen > Camera > Sharpness: how much the reverse camera's picture is sharpened by the camera decoder. 0 %, the default, is as before. It is meant to make edges crisper, at the price of more visible noise; it adds no detail (*offline*).
+- Home > Vehicle > Fault codes: reads the fault codes of the car's units and clears them if you choose it, with a text for 458 of them from the Klemme15 project. Not usable yet: it needs a build of the separate MCU extension that is not published. Without it Home is as before (*offline*, simulator only).
 
 ## 0.11.0 (2026-12-29)
 

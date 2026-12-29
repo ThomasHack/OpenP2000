@@ -183,6 +183,15 @@ def main():
     got = feed()
     check(got == [can(0x0aa, 0, "%02x" % n * 8) for n in range(12)], "16/42: none lost in a row (%d)" % len(got))
 
+    # 16/44: a unit's fault codes, for the UI to put together
+    part = [[8, 0x10, 10, 0x58, 3, 0x27, 0x9e, 0x24], [6, 0x21, 0x27, 0xa7, 0x24, 0x29, 0, 0]]
+    faults = lambda unit, job, result, *parts: {"signal": "faults", "unit": unit, "job": job, "result": result, "parts": list(parts)}
+    fault = lambda *head, parts=(): frame(0x16, 0x44, bytes(head) + b"".join(map(bytes, parts)))
+    got = feed(fault(2, 0x12, 1, 0), fault(2, 0x12, 1, 0, parts=part), fault(2, 0x01, 2, 1), fault(2, 0x72, 1, 0, parts=[[255] * 8] * 6))
+    check(got == [faults(0x12, 1, 0), faults(0x12, 1, 0, *part), faults(1, 2, 1), faults(0x72, 1, 0, *[[255] * 8] * 6)], "16/44: result and parts (%s)" % got)
+    got = feed(fault(1, 0x12, 1, 0), fault(2, 0x12, 1), fault(2, 0x12, 1, 0, 9), fault(2, 0x12, 1, 0, parts=[[1] * 8] * 7), frame(0x16, 0x44, []))
+    check(got == [], "16/44 of another format, or not whole: ignored (%s)" % got)
+
     bad = bytearray(frame(0x16, 0x11, [0, 0, 9]))
     bad[-2] ^= 0xff
     got = feed(bytes(bad))

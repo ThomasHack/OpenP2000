@@ -221,6 +221,7 @@ drive follow the phone only at the next session.
   package made with `patch.py --untested`.
 - **The record** (`setup.conf`): `done=`, `mcu=` (the wording that was accepted, `MCU_NOTICE`), `mcu_build=` and `engine=`. An MCU
   that may do more, such as sending on the car's bus, needs a new wording and a higher number: then all are asked again.
+  Patch 0559 did so (2, fault codes).
 - **Checks that ran:** 167 unit tests of the UI and 307 of the settings model; the screen checks at 1280x480 (CIC)
   and 400x240 (PCM); a live run with a pretend core and MCU. `ui-0003-setup-smoke.py` fails 13 of its 25 checks with
   and without this patch: it reads `state.json`, which the UI no longer writes with `--core`. Not run: the build for

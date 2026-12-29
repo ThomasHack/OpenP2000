@@ -5,7 +5,7 @@ wheel button changed them (owner's report and log, 2026-12-29). So did the
 learned wheel buttons of patch 0554 (owner's report, same day), then an image with all of 0554 and build 05 (last
 section; not each part was noted). The checks below are from the simulator. It is the UI as built for the unit
 (another processor), the unit's own MCU listener and sender, and an emulated MCU with the
-[extension](https://github.com/gozmanyoni/openp2000-mcu) (build 04). The phone's picture was a drawing.
+[extension](https://github.com/ygoz88/openp2000-mcu) (build 04). The phone's picture was a drawing.
 
 ## The pages
 

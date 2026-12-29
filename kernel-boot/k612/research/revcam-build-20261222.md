@@ -261,11 +261,11 @@ values, the camera (VIDEO1) over the UI with the first swap. These values put th
 
 ## 9. Sharpness (2026-12-29)
 
-**Offline only.** The decoder's register 0x05 is its sharpness (SDK `drivers/soc/arkmicro/itu656/rn6752.[ch]`:
+**In a test image that worked well on the car (2026-12-29, the owner's report).** The decoder's register 0x05 is its sharpness (SDK `drivers/soc/arkmicro/itu656/rn6752.[ch]`:
 `RN6752_SHARPNESS_ADDR`, seven bits, bit 7 is its `enh_LFS` switch) [V code]. Stock's tables for the RN6752 write 0 there,
 those for the RN6752M's and V1's analogue formats 3 [V]. The driver takes a percentage (`sharpness`, parameter and sysfs
 file): 0 leaves the table's value, 1 to 100 give 1 to 127, bit 7 kept. It is written again after every table (a format
 change), and from the driver's work queue when the setting changes, so the UI never waits for I2C.
 The UI's row is Settings > Screen > Camera > Sharpness (fork patch 0557), kept as `REVCAM_SHARPNESS`.
 
-What a step looks like, and from where noise gets worse, is [U]: it needs the car.
+What each step looks like, and from where noise gets worse, was not noted [U].

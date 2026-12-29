@@ -204,7 +204,10 @@ drive follow the phone only at the next session.
    `device time: system clock stepped`.
 8. Next cold start: no setup (the record was kept in the state partition).
 
-## 8. Steps by vehicle and MCU (2026-12-29, patch 0556, simulator only)
+## 8. Steps by vehicle and MCU (2026-12-29, patches 0556 and 0558)
+
+A test image with it worked well on the car on 2026-12-29 (the owner's report). A change to another build of the MCU
+ran in the simulator only.
 
 - **The plan.** `plan(car)` in `examples/openp2000/setup.rs` lists the steps a vehicle can have. CIC: welcome,
   country, clock, MCU notice, engine, supercharger, done. PCM 3.0: the same without engine and supercharger, since

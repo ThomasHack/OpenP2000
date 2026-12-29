@@ -12,7 +12,7 @@ works on the car is in [STATUS.md](STATUS.md).
 
 A button of the steering wheel, chosen in Settings, goes to the next page. The pictures
 are from the simulator. The values and the map are made up, boost is an estimate, and the gauges need
-[the MCU extension](https://github.com/gozmanyoni/openp2000-mcu).
+[the MCU extension](https://github.com/ygoz88/openp2000-mcu).
 
 | Engine | Performance, with a supercharger chosen |
 | --- | --- |
@@ -42,7 +42,7 @@ In Settings > Car and in Settings. From the simulator.
 
 These need a vehicle MCU that reports car data. The original MCU firmware does
 not; the extension that adds it is
-[a separate project](https://github.com/gozmanyoni/openp2000-mcu). **With the original
+[a separate project](https://github.com/ygoz88/openp2000-mcu). **With the original
 MCU firmware nothing changes**: no gauges, no warnings and no new settings.
 
 The values are made up, the blue area stands in for the phone's picture, and

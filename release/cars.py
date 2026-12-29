@@ -32,7 +32,7 @@ can leave it without a picture.
 
 {status}Copy zImage, rootfs.img and update into the top directory of the USB stick, not the folder.
 Read docs/INSTALL.md and docs/SAFETY.md first:
-https://github.com/gozmanyoni/OpenP2000
+https://github.com/ygoz88/OpenP2000
 
 The source is in the two source archives of the same release; BUILDINFO names the commit.
 """

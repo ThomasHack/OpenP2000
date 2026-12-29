@@ -40,7 +40,7 @@ Known issues:
 
 A test image with these changes worked well *on the car* (BMW M3 with CIC, 29 December 2026, by my own report). Not every setting below was noted there.
 
-The telemetry pages and the wheel buttons need a vehicle MCU with a separate extension, [openp2000-mcu](https://github.com/gozmanyoni/openp2000-mcu), as in 0.10.0. With the original MCU firmware those settings do not show; the rest works without it. [Pictures](docs/SCREENSHOTS.md).
+The telemetry pages and the wheel buttons need a vehicle MCU with a separate extension, [openp2000-mcu](https://github.com/ygoz88/openp2000-mcu), as in 0.10.0. With the original MCU firmware those settings do not show; the rest works without it. [Pictures](docs/SCREENSHOTS.md).
 
 - Settings > Car > Telemetry in three pages with larger numbers and metal icons: Engine, Performance and Trip. The pages and their change by a button of the steering wheel worked on the car.
 - Settings > Car > Wheel buttons: up to four buttons of the steering wheel, chosen by pressing them, each with an action: next or previous telemetry page, next or previous track, play or pause, or the Home screen. Needed to change the telemetry page: no button is set at first. Each can be cleared, or all at once. *On the car.* An MCU that can hold buttons back keeps such a button from the original radio, and all of them while you choose one (*on the car*, with build 05 of the extension); with any other the radio gets the press too.
@@ -65,7 +65,7 @@ Known issues:
 
 ## 0.10.0 (2026-12-28)
 
-**With the original MCU firmware nothing changes in this release.** The new parts are an experiment and need a vehicle MCU with a separate extension, [openp2000-mcu](https://github.com/gozmanyoni/openp2000-mcu), which is not part of OpenP2000. [Pictures with and without it](https://github.com/gozmanyoni/OpenP2000/blob/v0.10.0-alpha/docs/SCREENSHOTS.md).
+**With the original MCU firmware nothing changes in this release.** The new parts are an experiment and need a vehicle MCU with a separate extension, [openp2000-mcu](https://github.com/ygoz88/openp2000-mcu), which is not part of OpenP2000. [Pictures with and without it](https://github.com/ygoz88/OpenP2000/blob/v0.10.0-alpha/docs/SCREENSHOTS.md).
 
 - Settings > Car > Telemetry: gauges beside CarPlay and Android Auto and on Home. Live values ran *on the car* (BMW M3 with CIC, 28 December 2026), but were not each compared with the car's own displays; beside Android Auto is *offline*.
 - Warnings of the car over the phone's picture. Seen *on the car* with an earlier test build.

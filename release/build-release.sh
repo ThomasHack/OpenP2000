@@ -113,7 +113,7 @@ CACHE=${RELEASE_CACHE:-$(default_cache "$REPO")}
 GSTREG=${GST_REGISTRY:-auto}
 CAR=${CAR:-cic}
 IMGCACHE=${RELEASE_IMAGE_CACHE:-}
-SOURCE_URL=https://github.com/gozmanyoni/OpenP2000
+SOURCE_URL=https://github.com/ygoz88/OpenP2000
 # The LIVI upstream commit the patch series applies to (patches-proposed/README.md) and the
 # Rust toolchain the fork's platform/p2000/build.sh names (rustc commit of that dated beta).
 LIVI_URL=https://github.com/f-io/LIVI

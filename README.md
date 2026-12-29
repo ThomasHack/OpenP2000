@@ -36,7 +36,7 @@ what carries over, what is specific to the P2000, and how to start safely.
 | <img src="kernel-boot/k612/research/screens-openp2000/9-media/media-menu-sources-usb.png" width="270" alt="Media menu with the phone, DAB+ radio, two USB drives and AirPlay"> | <img src="kernel-boot/k612/research/screens-openp2000/9-media/media-usb-playing-plain.png" width="270" alt="A song from a USB drive playing, with shuffle, previous, pause, next, repeat and a seek bar"> | <img src="kernel-boot/k612/research/screens-openp2000/9-media/media-radio-stations.png" width="270" alt="DAB+ radio page with a scan button, a station list and favourite stars"> |
 
 Telemetry and car warnings (0.10.0, experiment) need a vehicle MCU with
-[a separate extension](https://github.com/gozmanyoni/openp2000-mcu). With the original MCU
+[a separate extension](https://github.com/ygoz88/openp2000-mcu). With the original MCU
 firmware the screens stay as they are:
 
 | Original MCU firmware | With the MCU extension | A warning of the car |
@@ -77,7 +77,7 @@ station names are samples. More in [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md).
 
 ## Install
 
-Releases are on the [Releases page](https://github.com/gozmanyoni/OpenP2000/releases).
+Releases are on the [Releases page](https://github.com/ygoz88/OpenP2000/releases).
 All of them are alpha. Follow [docs/INSTALL.md](docs/INSTALL.md): BMW CIC
 only, and keep the original vendor update package before you start.
 
@@ -140,7 +140,7 @@ never run on a unit.
 | Web interface at `http://openp2000.local` (plain http) | Confirmed on the car |
 | 5 GHz Wi-Fi access point on the mainline `rtw88` driver | Confirmed on the car (20 MHz; 80 MHz not yet) |
 | UI and CarPlay on upstream LIVI 11.0.0 (0.9.1) | A test image worked well on the car; its new parts were not each tried |
-| Telemetry beside CarPlay and car warnings (0.10.0, experiment), only with [an extended MCU](https://github.com/gozmanyoni/openp2000-mcu) | Live gauges confirmed on my car; the warnings with an earlier test build |
+| Telemetry beside CarPlay and car warnings (0.10.0, experiment), only with [an extended MCU](https://github.com/ygoz88/openp2000-mcu) | Live gauges confirmed on my car; the warnings with an earlier test build |
 | Telemetry in three pages and wheel buttons of your choice (0.11.0), only with the extended MCU | Confirmed on my car |
 | Screen and camera brightness, contrast and saturation, music in reverse (0.11.0) | In a test image that worked well on the car; not each setting was noted |
 | Setup by vehicle with a notice for a modified MCU, camera sharpness (0.12.0) | A test image worked well on my car |

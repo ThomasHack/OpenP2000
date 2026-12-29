@@ -3,8 +3,10 @@
 **Simulator only.** Nothing of this has run on a unit or been near a car. It needs
 build 06 of the MCU extension, a separate project
 ([openp2000-mcu](https://github.com/gozmanyoni/openp2000-mcu)), which is not published
-and must not be flashed: it needs one flash page more than the vendor's application,
-and whether the boot loader writes that one is not known.
+and which nobody has run on a unit. Its first version needed one flash page more than the
+vendor's application; since the evening of 2026-12-29 it fits into the same pages (1620
+bytes of 1680). Most of its code was rewritten for that, the relay and the buttons
+that run on a car since builds 04 and 05 included.
 
 ## What it does
 

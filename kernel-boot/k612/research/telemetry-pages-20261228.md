@@ -61,8 +61,12 @@ as well. Which button is which is not noted; public lists call the first two vol
   000001d6811000`): 6 s, every 3 s, and 0 as soon as none is to be held. If the app stops for whatever reason, the
   buttons are the CIC's again within 6 s. The MCU has the last word: it holds nothing back while the car's picture is
   shown, and refuses the messages the car needs.
-- **Only the CIC does not hear it.** Other parts of the car hear the wheel directly: the recirculation button would
-  most likely still switch the recirculation.
+- **Only the CIC does not hear it.** Other parts of the car hear the wheel directly and act as before.
+- On the owner's E90 the wheel button with the recirculation sign (`1D6`, `C0 1C`) puts the CIC's radio on the
+  screen; it does nothing to the air. In the two presses the MCU's log covers, the change to the car's picture came
+  0.6 to 0.9 s after the press. The emulated MCU does not change the picture at this message by itself, so the change
+  most likely starts in the CIC, and holding the button back should prevent it: to be confirmed on the car. `C0 4C`
+  turned the pages and the picture stayed.
 - To hold a button back, the MCU has to be in line between the car and the CIC.
 - An MCU that says minor number 0 is never sent these. No MCU file is part of this repository. Nothing in the kernel
   image is needed for it.
